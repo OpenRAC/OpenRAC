@@ -12,6 +12,9 @@ to Live and the game runs on under it, for filming.
 It needs the level on screen. With the game's own pause menu open it says "Close the game's menu
 first".
 
+An online match cannot wait, so photo mode does not start in one. The menu, pause and slow motion do
+not stop an online match either.
+
 It works in levels and cutscenes of Ratchet & Clank, Going Commando and Up Your Arsenal.
 Deadlocked does not reach its levels in the port yet.
 

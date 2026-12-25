@@ -1198,6 +1198,14 @@ bool visible() {
     return s.visible || s.enhanced_settings || s.meat_proxy_review || s.material_settings;
 }
 
+bool online_match() {
+    return openrac_online.active && openrac_online.match;
+}
+
+bool takes_input() {
+    return free_camera_enabled() || (online_match() && (s.menu_open || s.touch_editing));
+}
+
 bool wants_cursor() {
     return chat_captures() || s.menu_open || s.menu_at > 0.0f || visible() || s.object_viewer.open
            || picker_enabled() || s.touch_editing || (s.photo.on && !s.photo.hidden);
@@ -2294,6 +2302,19 @@ bool photo_holding() {
 }  // namespace
 
 bool holding() {
+    // The other players' game goes on, so an online match never stops or slows down here.
+    if (online_match()) {
+        leave_photo_mode();
+        stop_step_glide();
+        s.step = false;
+        s.stretch = 1.0;
+
+        // The menu keeps its own mark until it closes, and then nothing is paused.
+        s.keep_paused = false;
+        s.paused = s.menu_open || s.touch_editing;
+        return false;
+    }
+
     // Photo mode holds the game for as long as it is on, no scripted resume; only Live, its Next
     // tick and its slow motion let ticks through, a step or a slow tick shown as a glide.
     if (s.photo.on) {

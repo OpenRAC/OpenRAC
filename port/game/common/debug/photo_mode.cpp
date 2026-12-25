@@ -3126,6 +3126,12 @@ void enter_photo_mode() {
         return;
     }
 
+    // The match cannot wait, and a free camera would show where the others are.
+    if (online_match()) {
+        notify({.id = "photo", .title = "No photo mode in an online match", .seconds = 3.0});
+        return;
+    }
+
     const bool has_hero =
         openrac_game_hero != nullptr && openrac_game_hero(position, rotation, &state) != 0;
     // Developer tools can inspect a world such as the title screen without a playable hero.

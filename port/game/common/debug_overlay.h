@@ -48,6 +48,10 @@ bool meat_proxy_review_skips_scenes();
 void camera_debug_event(const SDL_Event& event);
 // Freecam takes gameplay input but leaves developer shortcuts available.
 bool free_camera_enabled();
+// Whether an online match is on. It cannot be paused, slowed down or photographed from a free camera.
+bool online_match();
+// Whether the game gets no input: the free camera flies, or a menu is open over an online match.
+bool takes_input();
 // The picture comes from freecam: it is on, or the view is still gliding back from it.
 bool free_camera_drawn();
 // A gamepad's L3+R3 toggles freecam, held back from the game's pad (no map on its R3).

@@ -21,15 +21,23 @@ public:
 
     void bind(std::uint64_t sequence, std::int64_t now);
     bool acknowledge(std::uint64_t sequence, std::int64_t now);
+    // Whether the next probe may go: a late reply to the last one still has time to come.
+    bool due(std::int64_t now) const;
     Probe probe(std::int64_t now);
     bool reply(Bytes body, std::int64_t now);
     bool bound(std::int64_t now) const;
     bool healthy(std::int64_t now) const;
+    // A datagram from the server proves that it still knows this endpoint.
+    void heard(std::int64_t now);
+    // Whether it was healthy not long ago: a few lost probes do not mean that nothing passes.
+    bool worked(std::int64_t now) const;
 
 private:
     bool pending_ = false;
     std::uint64_t binding_ = 0;
     std::uint32_t probe_ = 0, echo_ = 0;
+    unsigned unanswered_ = 0;
+    std::int64_t round_trip_ = 0;
     std::int64_t sent_bind_ = 0, sent_probe_ = 0, bound_until_ = 0, healthy_until_ = 0;
 };
 

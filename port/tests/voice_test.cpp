@@ -94,18 +94,57 @@ void movement_path() {
     CHECK(read32(Bytes(path.probe(1500)).subspan(4)) == 0x12345678);
     CHECK(!path.reply(probe, 1520));
     const auto late = path.probe(2000);
-    CHECK(!path.reply(late, 2500));
+    CHECK(!path.reply(late, 3000));
     CHECK(path.healthy(2999));
     path.bind(2, 3000);
     CHECK(path.acknowledge(2, 3050) && !path.healthy(3050));
     const auto recovery = path.probe(3500);
     CHECK(path.reply(recovery, 3550) && path.healthy(3550));
     CHECK(!path.reply(recovery, 3560));
+    CHECK(!path.due(3999) && path.due(4000));
     CHECK(path.reply(path.probe(8500), 8600));
     CHECK(path.healthy(8999) && !path.healthy(9000));
     path.bind(3, 9000);
     CHECK(!path.acknowledge(3, 11'000));
     CHECK(!path.healthy(11'000));
+
+    // Lost probes and binds: a bundle still tries the path for a while, as long as the server is heard.
+    StatePath lossy;
+    lossy.bind(1, 1000);
+    CHECK(lossy.acknowledge(1, 1050) && !lossy.worked(1100));
+    CHECK(lossy.reply(lossy.probe(1100), 1200));
+    lossy.heard(6900);
+    CHECK(!lossy.healthy(8000) && lossy.worked(8000) && !lossy.worked(8900));
+    lossy.heard(8850);
+    CHECK(lossy.worked(10'800) && !lossy.worked(11'100));
+    lossy.heard(20'000);
+    CHECK(!lossy.bound(20'000));
+
+    // A round trip of 900 ms, longer than the time between two probes, still keeps the path.
+    StatePath slow;
+    slow.bind(1, 10'000);
+    CHECK(slow.acknowledge(1, 10'900));
+    std::int64_t sent = 11'000, answer = 0;
+    auto question = slow.probe(sent);
+    for (std::int64_t now = sent; now < 16'000; now += 4) {
+        if (now == sent + 900 && slow.reply(question, now)) {
+            answer = answer ? answer : now;
+        }
+        if (slow.due(now)) {
+            sent = now;
+            question = slow.probe(now);
+        }
+        if (answer) {
+            CHECK(slow.healthy(now));
+        }
+    }
+    CHECK(answer && answer < 14'000);
+
+    // On a fast link a lost probe is asked again after 500 ms, as before.
+    StatePath fast;
+    CHECK(fast.reply(fast.probe(1000), 1100));
+    fast.probe(1500);
+    CHECK(!fast.due(1999) && fast.due(2000));
 
     // The service keeps only a bounded, recent tail while a map is loading.
     auto inbox = std::make_unique<Inbox<256>>();

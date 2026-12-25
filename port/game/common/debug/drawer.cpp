@@ -533,7 +533,8 @@ void draw_header_ground(ImDrawList* front, ImVec2 top, ImVec2 bottom, const Draw
 void draw_paused_badge(ImDrawList* front, ImVec2 top, const DrawerFrame& frame, float resume) {
     const ImGuiIO& io = ImGui::GetIO();
     const float right = frame.right;
-    const char* state = s.keep_paused ? "Paused" : "Paused while open";
+    const char* wide = s.keep_paused ? "Paused" : "Paused while open";
+    const char* state = online_match() ? "Not paused" : wide;
 
     // Where the logo ends: a long badge that would reach it says only "Paused".
     const float logo_end =
@@ -541,7 +542,7 @@ void draw_paused_badge(ImDrawList* front, ImVec2 top, const DrawerFrame& frame, 
         + (s.logo_rect >= 0 ? io.Fonts->GetCustomRectByIndex(s.logo_rect)->Width : dp(120.0f));
 
     // The long text would run into the logo.
-    if (right - ImGui::CalcTextSize(state).x - dp(20.0f) < logo_end + dp(12.0f)) {
+    if (state == wide && right - ImGui::CalcTextSize(state).x - dp(20.0f) < logo_end + dp(12.0f)) {
         state = "Paused";
     }
 

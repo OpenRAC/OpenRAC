@@ -18,6 +18,8 @@
         }                                                                                          \
     } while (0)
 
+struct net_dme_state dme = {.sender = -1};
+
 #define HERO 0x1000u
 #define NET 0x7000u
 #define DATA 0x8000u
@@ -56,16 +58,16 @@ static int waits;
 static int spawns;
 static int destroys;
 
-/* Enable the packet diagnostics and the default pad option. */
+/* Enable the packet diagnostics. */
 int mp_net_log(void) {
     return 1;
 }
 
+/* None of what is tested here is a setting. */
 const unsigned char* openrac_game_fix(const char* key) {
-    static const unsigned char enabled = 1;
-
-    CHECK(strcmp(key, "fix_mp_input_delay") == 0);
-    return &enabled;
+    (void)key;
+    CHECK(0);
+    return NULL;
 }
 
 /* Count the same records as the multi-client run. */
@@ -181,6 +183,13 @@ gaddr rac3_mp_wide_hero(int slot) {
     return 0;
 }
 
+static gaddr wide_player;
+
+gaddr rac3_mp_wide_player(int slot) {
+    CHECK(slot == 0 || slot == 2);
+    return wide_player;
+}
+
 int rac3_mp_wide_slots(void) {
     return 12;
 }
@@ -277,6 +286,8 @@ static float enqueue(int box, int type, int stamp, int gadget, int slot, int mes
 
         if (message) {
             memcpy(G(event + GADGET_MESSAGE), G(message), 36);
+        } else {
+            GREF(int32_t, event + GADGET_MESSAGE + GADGET_EVENT_TIME) = stamp;
         }
     }
 
@@ -290,7 +301,7 @@ static void receive_event(int type, int stamp) {
     CHECK(GREF(int32_t, MESSAGE + GADGET_EVENT_TIME) == stamp);
 }
 
-/* Check the local lead, reverse and equal remote stamps, outliers, and a full queue. */
+/* Check the own shot at once with its sent lead, reverse and equal remote stamps, outliers, and a full queue. */
 static void check_events(void) {
     GREF(gaddr, BOX + GADGET_PLAYER) = HERO;
     GREF(gaddr, HERO + PLAYER_PAD) = PAD;
@@ -299,7 +310,12 @@ static void check_events(void) {
     CHECK(!fix_pad_delay(40, PAD + 0x800, 2, set_delay));
     CHECK(fix_gadget_event(40, BOX, 1, -1, -1, 0, 0, enqueue) == 3.5f);
     CHECK(!GREF(int32_t, PAD + PAD_DELAY));
-    CHECK(GREF(int32_t, GREF(gaddr, BOX + GADGET_HEAD) + GADGET_EVENT_TIME) == 10100);
+    /* All games of a match must say the same, or the server ends it. */
+    CHECK(rac3_mp_fix_flags() == 3);
+
+    const gaddr own = GREF(gaddr, BOX + GADGET_HEAD);
+    CHECK(GREF(int32_t, own + GADGET_EVENT_TIME) == 10000);
+    CHECK(GREF(int32_t, own + GADGET_MESSAGE + GADGET_EVENT_TIME) == 10100);
 
     GREF(gaddr, BOX + GADGET_HEAD) = 0;
     GREF(uint8_t, BOX + GADGET_COUNT) = 0;
@@ -314,7 +330,7 @@ static void check_events(void) {
 
     for (int i = 0; i < 5; ++i) {
         CHECK(node);
-        CHECK(GREF(int32_t, node + GADGET_EVENT_TIME) == stamps[i]);
+        CHECK(GREF(int32_t, node + GADGET_EVENT_TIME) == stamps[i] - SHOT_EARLY_MS);
         CHECK(GREF(int32_t, node + GADGET_MESSAGE + GADGET_EVENT_TIME) == stamps[i]);
         CHECK(GREF(uint8_t, node + 3) == types[i]);
         node = GREF(gaddr, node + GADGET_NEXT);
@@ -563,6 +579,381 @@ static void check_collision(void) {
     CHECK(GREF(int, 0x120) == 23);
 }
 
+#define MINE 0x30000u
+#define MINE_VARS 0x30100u
+#define MINE_EVENT 0x30200u
+#define RAY 0x30300u
+#define RAY_VARS 0x30400u
+
+static gaddr thrown; /* the mine the shot list holds, 0 for none */
+static int game_mine_events;
+
+static gaddr find_mine(int player, int shot) {
+    CHECK(player == 2 && shot == 77);
+    return thrown;
+}
+
+static void game_mine_event(gaddr event) {
+    CHECK(event == MINE_EVENT);
+    ++game_mine_events;
+}
+
+/* A mine of player 2 at x, in the given state. */
+static void put_mine(float x, int state) {
+    memset(openrac_guest_base + MINE, 0, 0x200);
+    GREF(gaddr, MINE + MOBY_VARS) = MINE_VARS;
+    GREF(float, MINE + MOBY_POSITION) = x;
+    GREF(uint8_t, MINE + MOBY_STATE) = (uint8_t)state;
+    GREF(float, MINE_VARS + 8u) = -0.1f;
+    GREF(int16_t, MINE_VARS + MINE_ARM_TIMER) = 9;
+}
+
+static void mine_event(int type, float x) {
+    GREF(float, MINE_EVENT) = x;
+    GREF(int32_t, MINE_EVENT + MINE_EVENT_TYPE) = type;
+    GREF(uint32_t, MINE_EVENT + MINE_EVENT_KEY) = 2u << 16 | 77u;
+    fix_mine_event(40, MINE_EVENT, game_mine_event, find_mine);
+}
+
+/* Whether the mine was put at x, at rest and with its time to land started again. */
+static int put_down_at(float x) {
+    return GREF(float, MINE + MOBY_POSITION) == x && GREF(float, MINE_VARS + 8u) == 0.0f
+           && GREF(uint8_t, MINE + MOBY_STATE) == MINE_FLYING
+           && GREF(int16_t, MINE_VARS + MINE_ARM_TIMER) == MINE_ARM_TICKS
+           && GREF(uint8_t, MINE + MOBY_EXPLODE) == 0;
+}
+
+static void game_mine_flight(gaddr moby) {
+    CHECK(moby == MINE);
+}
+
+/* The mine's ticks left to land after its update, from one. */
+static int flight(int state) {
+    put_mine(9.0f, state);
+    GREF(int16_t, MINE_VARS + MINE_ARM_TIMER) = 1;
+    fix_mine_flight(40, MINE, game_mine_flight);
+    return GREF(int16_t, MINE_VARS + MINE_ARM_TIMER);
+}
+
+/* Only another player's mine in the air is kept flying. */
+static void check_mine_flight(void) {
+    wide_player = HERO;
+    GREF(uint8_t, HERO + PLAYER_IS_LOCAL) = 0;
+    CHECK(flight(MINE_FLYING) == MINE_FLIGHT_HELD);
+    CHECK(flight(0) == 1 && flight(MINE_FLYING | MINE_SETTLED) == 1);
+    GREF(uint8_t, HERO + PLAYER_IS_LOCAL) = 1;
+    CHECK(flight(MINE_FLYING) == 1);
+    wide_player = 0;
+    CHECK(flight(MINE_FLYING) == 1);
+}
+
+/* A copy goes where its thrower's mine landed, now or once it is thrown. */
+static void check_mines(void) {
+    thrown = MINE;
+    GREF(int32_t, NET_TIME) = 10000;
+
+    /* In the air and far away, armed at rest a little off, then at rest close by. */
+    put_mine(9.0f, MINE_FLYING);
+    mine_event(MINE_LANDED, 20.0f);
+    CHECK(put_down_at(20.0f));
+    put_mine(18.0f, MINE_FLYING | MINE_SETTLED | 2);
+    mine_event(MINE_LANDED, 20.0f);
+    CHECK(put_down_at(20.0f));
+    put_mine(19.75f, MINE_FLYING | MINE_SETTLED);
+    mine_event(MINE_LANDED, 20.0f);
+    CHECK(GREF(float, MINE + MOBY_POSITION) == 19.75f);
+
+    /* After a target, carried, exploding or being removed: left alone. */
+    put_mine(9.0f, MINE_FLYING | MINE_SETTLED | MINE_HOMING);
+    mine_event(MINE_LANDED, 20.0f);
+    put_mine(9.0f, MINE_FLYING | MINE_SETTLED);
+    GREF(gaddr, MINE_VARS + MINE_CARRIER) = HERO;
+    mine_event(MINE_LANDED, 20.0f);
+    CHECK(GREF(float, MINE + MOBY_POSITION) == 9.0f);
+    put_mine(9.0f, MINE_FLYING);
+    GREF(uint8_t, MINE + MOBY_EXPLODE) = 1;
+    mine_event(MINE_LANDED, 20.0f);
+    CHECK(GREF(float, MINE + MOBY_POSITION) == 9.0f);
+    put_mine(9.0f, MINE_FLYING);
+    GREF(int32_t, MINE_VARS + MINE_LAUNCH_TICK) = -2;
+    mine_event(MINE_LANDED, 20.0f);
+    CHECK(GREF(float, MINE + MOBY_POSITION) == 9.0f);
+
+    /* The game's own code takes every other event of a mine that is here. */
+    CHECK(game_mine_events == 0);
+    mine_event(MINE_EXPLODED, 20.0f);
+    mine_event(0x20, 20.0f);
+    CHECK(game_mine_events == 2);
+
+    /* An explosion far from the mine at rest counts only from its thrower's console. */
+    wide_player = HERO;
+    GREF(int32_t, NET + NET_PLAYER_CLIENT) = 3;
+    put_mine(9.0f, MINE_FLYING | MINE_SETTLED);
+    dme.sender = 1;
+    mine_event(MINE_EXPLODED, 20.0f);
+    CHECK(game_mine_events == 2);
+    mine_event(MINE_EXPLODED, 11.0f);
+    dme.sender = 3;
+    mine_event(MINE_EXPLODED, 20.0f);
+    dme.sender = 1;
+    put_mine(9.0f, MINE_FLYING | MINE_SETTLED | MINE_HOMING);
+    mine_event(MINE_EXPLODED, 20.0f);
+    CHECK(GREF(float, MINE + MOBY_POSITION) == 9.0f);
+
+    /* One in the air explodes in the place of the event, unless it is only taken away. */
+    put_mine(9.0f, MINE_FLYING);
+    mine_event(MINE_EXPLODED, 20.0f);
+    CHECK(GREF(float, MINE + MOBY_POSITION) == 20.0f && GREF(float, MINE_VARS + 8u) == 0.0f);
+    put_mine(9.0f, MINE_FLYING);
+    GREF(int32_t, MINE_EVENT + MINE_EVENT_QUIET) = 1;
+    mine_event(MINE_EXPLODED, 20.0f);
+    CHECK(GREF(float, MINE + MOBY_POSITION) == 9.0f && game_mine_events == 7);
+    dme.sender = -1;
+
+    /* Landed before it was thrown here. */
+    thrown = 0;
+    mine_event(MINE_LANDED, 30.0f);
+    early_mines_due(40, find_mine);
+    thrown = MINE;
+    put_mine(9.0f, MINE_FLYING);
+    early_mines_due(40, find_mine);
+    CHECK(put_down_at(30.0f));
+    put_mine(9.0f, MINE_FLYING);
+    early_mines_due(40, find_mine);
+    CHECK(GREF(float, MINE + MOBY_POSITION) == 9.0f);
+
+    /* Landed and exploded before it was thrown here: the last word counts. */
+    for (int quiet = 0; quiet < 2; ++quiet) {
+        thrown = 0;
+        GREF(int32_t, MINE_EVENT + MINE_EVENT_QUIET) = 0;
+        mine_event(MINE_LANDED, 30.0f);
+        GREF(int32_t, MINE_EVENT + MINE_EVENT_QUIET) = quiet;
+        mine_event(MINE_EXPLODED, 32.0f);
+        thrown = MINE;
+        put_mine(9.0f, MINE_FLYING);
+        early_mines_due(40, find_mine);
+        CHECK(GREF(int32_t, MINE_VARS + MINE_LAUNCH_TICK) == (quiet ? MINE_REMOVE_QUIETLY : 0));
+        CHECK(GREF(uint8_t, MINE + MOBY_EXPLODE) == !quiet);
+        CHECK(GREF(float, MINE + MOBY_POSITION) == (quiet ? 9.0f : 32.0f));
+    }
+
+    /* Too old, and from a match before (the clock started again). */
+    for (int i = 0; i < 2; ++i) {
+        thrown = 0;
+        GREF(int32_t, NET_TIME) = 10000;
+        mine_event(MINE_LANDED, 30.0f);
+        GREF(int32_t, NET_TIME) = i ? 100 : 10001 + EARLY_MINE_MS;
+        thrown = MINE;
+        put_mine(9.0f, MINE_FLYING);
+        early_mines_due(40, find_mine);
+        GREF(int32_t, NET_TIME) = 10000;
+        early_mines_due(40, find_mine);
+        CHECK(GREF(float, MINE + MOBY_POSITION) == 9.0f);
+    }
+
+    /* A full table lets its oldest go. */
+    memset(g_early_mines, 0, sizeof g_early_mines);
+
+    for (int i = 0; i <= EARLY_MINE_EVENTS; ++i) {
+        GREF(int32_t, NET_TIME) = 10000 + i;
+        GREF(uint32_t, MINE_EVENT + MINE_EVENT_KEY) = (uint32_t)i;
+        keep_mine_event(MINE_EVENT);
+    }
+
+    CHECK(g_early_mines[0].key == EARLY_MINE_EVENTS && g_early_mines[1].key == 1);
+    memset(g_early_mines, 0, sizeof g_early_mines);
+}
+
+static int sounds_played;
+static gaddr ray_next_target;
+
+static int play_sound(int sound, int flags, gaddr moby) {
+    CHECK(flags == 0 && moby != 0 && sound >= 0);
+    return ++sounds_played;
+}
+
+/* The ray's update as the game's: at zero it plays the end sound. */
+static void ray_update(gaddr ray) {
+    if (ray_next_target != 0) {
+        GREF(gaddr, RAY_VARS + MORPH_TARGET) = ray_next_target;
+        GREF(float, RAY_VARS + MORPH_LEFT) = 0.0f;
+        ray_next_target = 0;
+    }
+
+    fix_moby_sound(40, 1, 0, ray, play_sound);
+    fix_moby_sound(40, MORPH_END_SOUND, 0, MINE, play_sound);
+
+    if (GREF(gaddr, RAY_VARS + MORPH_TARGET) != 0 && GREF(float, RAY_VARS + MORPH_LEFT) <= 0.0f) {
+        fix_moby_sound(40, MORPH_END_SOUND, 0, ray, play_sound);
+    }
+}
+
+/* Runs one update and returns whether the end sound played: two others always do. */
+static int end_sound(void) {
+    sounds_played = 0;
+    fix_morph_ray(RAY, ray_update);
+    CHECK(sounds_played >= 2);
+    return sounds_played - 2;
+}
+
+/* The end sound plays once a target. */
+static void check_morph_sound(void) {
+    GREF(gaddr, RAY + MOBY_VARS) = RAY_VARS;
+    GREF(uint8_t, RAY + MOBY_STATE) = 1;
+    CHECK(end_sound() == 0);
+    ray_next_target = HERO;
+    CHECK(end_sound() == 1);
+    CHECK(end_sound() == 0);
+    CHECK(end_sound() == 0);
+    ray_next_target = NET;
+    CHECK(end_sound() == 1);
+    CHECK(end_sound() == 0);
+
+    /* Let go of, then drained again. */
+    GREF(gaddr, RAY_VARS + MORPH_TARGET) = 0;
+    CHECK(end_sound() == 0);
+    ray_next_target = NET;
+    CHECK(end_sound() == 1);
+
+    /* Outside the ray's update nothing is held back. */
+    sounds_played = 0;
+    fix_moby_sound(40, MORPH_END_SOUND, 0, RAY, play_sound);
+    CHECK(sounds_played == 1);
+}
+
+/* ---- A flag's carrier ---- */
+void rac3_mp_playback_update(int map, gaddr player, void (*game)(gaddr), void (*apply_pad)(gaddr)) {
+    (void)map;
+    (void)apply_pad;
+    game(player);
+}
+
+static int told_in_update;
+
+static void read_told(gaddr player) {
+    (void)player;
+    told_in_update = GREF(int32_t, RAY_VARS + DATA_HELD);
+}
+
+/* What the game is told a remote player holds. Its data keeps what the packet said. */
+static int told(int flag, int held, int said) {
+    GREF(gaddr, HERO + PLAYER_NET) = NET;
+    GREF(gaddr, NET + NET_PLAYER_DATA) = RAY_VARS;
+    GREF(int32_t, RAY_VARS + DATA_HELD) = said;
+    GREF(gaddr, HERO + PLAYER_FLAG) = flag ? RAY : 0;
+    GREF(int32_t, HERO + PLAYER_HELD) = held;
+    GREF(uint8_t, HERO + PLAYER_WANTS_WRENCH) = 0;
+    fix_remote_update(40, HERO, read_told, NULL);
+    CHECK(GREF(int32_t, RAY_VARS + DATA_HELD) == said);
+    return told_in_update;
+}
+
+static void check_flag_hand(void) {
+    const int gun = 1;
+
+    CHECK(told(0, GADGET_WRENCH, gun) == gun);
+    CHECK(!GREF(uint8_t, HERO + PLAYER_WANTS_WRENCH));
+
+    /* An old packet names the gun. */
+    CHECK(told(1, GADGET_WRENCH, gun) == GADGET_WRENCH);
+    CHECK(!GREF(uint8_t, HERO + PLAYER_WANTS_WRENCH));
+
+    /* An empty hand takes the wrench out. */
+    CHECK(told(1, 0, GADGET_WRENCH) == 0);
+    CHECK(GREF(uint8_t, HERO + PLAYER_WANTS_WRENCH) == 1);
+
+    CHECK(told(1, GADGET_WRENCH, GADGET_HYPERSHOT) == GADGET_HYPERSHOT);
+    CHECK(!GREF(uint8_t, HERO + PLAYER_WANTS_WRENCH));
+}
+
+/* ---- Vehicles ---- */
+static int vehicle_sends, vehicle_off_path;
+
+/* The game's own rule: off the path, and 67 ms after the last send. */
+static void move_vehicle(gaddr vehicle, int now) {
+    if (vehicle_off_path && now >= GREF(int32_t, vehicle + VEHICLE_SENT) + 0x43) {
+        GREF(int32_t, vehicle + VEHICLE_SENT) = now;
+        vehicle_sends++;
+    }
+}
+
+static int vehicle_second(void) {
+    vehicle_sends = 0;
+
+    for (int i = 0; i < 60; i++) {
+        fix_vehicle_motion(RAY, 100000 + i * 1000 / 60, move_vehicle);
+    }
+
+    return vehicle_sends;
+}
+
+static void check_vehicle_sends(void) {
+    GREF(int32_t, RAY + VEHICLE_SENT) = 99990;
+    CHECK(vehicle_second() == 0);
+    CHECK(GREF(int32_t, RAY + VEHICLE_SENT) == 99990);
+
+    vehicle_off_path = 1;
+    CHECK(vehicle_second() >= 19 && vehicle_sends <= 30);
+}
+
+/* ---- Node turrets ---- */
+static float turret_damage;
+static int turret_thinks, turret_destroyed;
+
+static void turret_update(gaddr turret) {
+    (void)turret;
+}
+
+static int turret_think(gaddr turret, int skip) {
+    const gaddr vars = GREF(gaddr, turret + MOBY_VARS);
+    float* const health = &GREF(float, vars + TURRET_HEALTH);
+
+    CHECK(!skip && GREF(int32_t, vars + TURRET_NEXT_LOOK) == INT32_MAX);
+    turret_thinks++;
+    *health = fmaxf(*health - turret_damage, 0);
+    turret_destroyed += *health == 0;
+
+    return 0;
+}
+
+static gaddr turret_guber(gaddr turret) {
+    (void)turret;
+    return NET;
+}
+
+static float turret_after(float damage) {
+    turret_damage = damage;
+    fix_turret_update(40, RAY, turret_update, turret_think, turret_guber);
+
+    return GREF(float, RAY_VARS + TURRET_HEALTH);
+}
+
+/* A console that is not in charge counts the hits and never destroys the turret. */
+static void check_turret(void) {
+    GREF(gaddr, RAY + MOBY_VARS) = RAY_VARS;
+    GREF(uint8_t, RAY + MOBY_STATE) = 1;
+    GREF(float, RAY_VARS + TURRET_HEALTH) = 20;
+    GREF(int32_t, RAY_VARS + TURRET_NEXT_LOOK) = 77;
+    GREF(int32_t, RAY_VARS + TURRET_DEAD) = 0;
+    GREF(int32_t, NET_ME) = 1;
+    GREF(int32_t, NET + GUBER_IN_CHARGE) = 0;
+
+    CHECK(turret_after(0) == 20);
+    CHECK(turret_after(5) == 15);
+    CHECK(turret_after(500) == TURRET_LEAST);
+    CHECK(turret_after(5) == TURRET_LEAST);
+    CHECK(turret_destroyed == 0 && turret_thinks == 4);
+    CHECK(GREF(int32_t, RAY_VARS + TURRET_NEXT_LOOK) == 77);
+
+    /* In charge, and destroyed: the game's own code alone. */
+    GREF(int32_t, NET + GUBER_IN_CHARGE) = 1;
+    turret_after(5);
+    GREF(int32_t, NET + GUBER_IN_CHARGE) = 0;
+    GREF(int32_t, RAY_VARS + TURRET_DEAD) = 1;
+    turret_after(5);
+    CHECK(turret_thinks == 4);
+}
+
 int main(void) {
     openrac_guest_base = calloc(1, GUEST_RAM_SIZE);
     CHECK(openrac_guest_base != NULL);
@@ -576,6 +967,12 @@ int main(void) {
     check_events();
     check_units();
     check_movement();
+    check_mines();
+    check_mine_flight();
+    check_morph_sound();
+    check_flag_hand();
+    check_vehicle_sends();
+    check_turret();
     free(openrac_guest_base);
     return 0;
 }

@@ -4,7 +4,7 @@
  * Up Your Arsenal's multiplayer maps: the port's fixes to the game's own functions, made in C
  * around them. Most are stock bugs of the retail game that show in online play (the Horizon
  * Private Server project's UYA patch works around many of them; read for reference only,
- * CREDITS.md; the fixes here are the port's own). Three are player game fixes and two serve the
+ * CREDITS.md; the fixes here are the port's own). Two are player game fixes and two serve the
  * keyboard and mouse.
  *
  * Each map carries its own copy of the engine (mp/maps.py), so each map's copy of each function is
@@ -15,11 +15,11 @@
  *
  * The sections, one a fix: the gadget moby with no class, kill stealing, dead shooting and dead
  * jumping, the flux rifle's muzzle light, collision flags, the net clock (turret targets, lagging
- * out, a silent host), unit spawns and movement, gadget event times, the end of a match in a
- * wide room, the camera's first frame, input lag, the camera's ease-in, and
- * the camera's settings. Each says which game function it wraps (rac3-decomp's name, source file
- * and level 39's address), what that function does, what the fix changes, and whether it can make
- * one client's world differ from another's.
+ * out, a silent host), unit spawns and movement, gadget event times, the end of a match in a wide
+ * room, the camera's first frame, input lag, the camera's ease-in, the camera's settings, mines
+ * that land somewhere else, and the Morph-o-Ray's end sound. Each says which game function it
+ * wraps (rac3-decomp's name, source file and level 39's address), what that function does, what
+ * the fix changes, and whether it can make one client's world differ from another's.
  *
  * Every wrap runs on every client, for local and remote players alike, unless its section says it
  * acts on this console's players only. The fixes keep their state in this file, and the translated
@@ -27,9 +27,8 @@
  * observations to mp_fairplay.c after the game's work and any temporary restoration.
  *
  * OPENRAC_RAC3_MP_STOCK=1 runs the game's own code with none of these; OPENRAC_RAC3_MP_FIXES_LOG=1
- * logs each fix the first times it acts. The last three of the fixes above are also the player's
- * game fixes (port/game/rac3/differences.json): on by default, and the launcher can turn each
- * off. */
+ * logs each fix the first times it acts. The ease-in and the camera's settings are also the player's
+ * game fixes (port/game/rac3/differences.json): on by default, and the launcher can turn each off. */
 #include <rac3_version.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -37,8 +36,10 @@
 #include "mouse_cameras.h"
 #include "mp/game_protos.h"
 #include "mp_fairplay.h"
+#include "mp_hits.h"
 #include "mp_log.h"
 #include "mp_net_internal.h"
+#include "mp_playback.h"
 #include "mp_probe.h"
 #include "mp_wide.h"
 #include "openrac/game_host.h"
@@ -48,6 +49,7 @@
 /* ---- The game's net state ---- */
 
 /* Members of the Session, as offsets from NET_BLOCK (seen in game code: src/mp_core/net/update.c). */
+#define NET_ME (NET_BLOCK + 0x8u)           /* this console's client index */
 #define NET_TIME (NET_BLOCK + 0x128u)       /* `time`: the net time in milliseconds */
 #define NET_PLAYERS (NET_BLOCK + 0x12Cu)    /* `clientCount`: the players in the game */
 #define NET_NO_WAIT (NET_BLOCK + 0x170u)    /* `offline`: nonzero, never wait on the host */
@@ -97,6 +99,7 @@
 #define GADGET_EVENT_TIME 0x4u
 #define GADGET_NEXT 0x20u
 #define GADGET_MESSAGE 0x24u
+#define SHOT_EARLY_MS 50 /* before its stamp, as the shooter's body is seen that much sooner too */
 #define PAD_DELAY 0x568u
 #define LOCAL_PLAYERS 4
 
@@ -122,6 +125,10 @@ enum fix_kind {
     FIX_CAMERA_EASE,
     FIX_CAMERA_PROFILE,
     FIX_DROID_HANDOVER,
+    FIX_MINE_LANDING,
+    FIX_MORPH_SOUND,
+    FIX_TURRET_HITS,
+    FIX_FLAG_HAND,
     FIX_KINDS
 };
 
@@ -142,6 +149,10 @@ static const char* const FIX_NAMES[FIX_KINDS] = {
     "the camera's slow ease-in",
     "a camera setting kept in the player's profile",
     "Shock Droid handed to its target's console on one console only",
+    "a mine that landed somewhere else on this console",
+    "the Morph-o-Ray's end sound started again every tick",
+    "a hit on a node turret another console is in charge of",
+    "the wrench in the hand of a remote player with a flag",
 };
 
 /* Returns 0 when OPENRAC_RAC3_MP_STOCK asks for the game's own code, 1 otherwise. The setting is
@@ -159,13 +170,10 @@ static int fixes_on(void) {
     return on;
 }
 
-/* Compare the switches that affect simulation. Camera easing and profiles only change the view.
- * Use the same cached stock switch as the wrappers and the input delay hook. */
+/* The switches all players must share, as the server compares them and ends the match if they differ.
+ * Bit 2 was the setting for the input delay, which is always off now. */
 int rac3_mp_fix_flags(void) {
-    if (!fixes_on()) {
-        return 0;
-    }
-    return 1 | (*openrac_game_fix("fix_mp_input_delay") != 0 ? 2 : 0);
+    return fixes_on() ? 1 | 2 : 0;
 }
 
 /* Logs a fix's first few acts, when OPENRAC_RAC3_MP_FIXES_LOG asks for it. */
@@ -729,6 +737,7 @@ static int fix_net_apply(int map, int player, int (*game)(int), int (*in_session
  * its state, which is the stock behaviour for a player that is not stalled. */
 
 static void droid_handovers_due(int map);
+static int removed_delay(gaddr pad);
 
 /* Runs the local player's update with the host taken as heard 3 s ago at most, so it does not
  * stall. `player` is the local hero struct; the result is the game's. */
@@ -755,7 +764,9 @@ static float fix_local_update(int map, int player, float (*game)(int)) {
         GREF(int32_t, NET_HOST_HEARD) = oldest;
     }
 
+    rac3_mp_playback_own_begin((gaddr)player, removed_delay(GREF(gaddr, player + PLAYER_PAD)));
     const float result = game(player);
+    rac3_mp_playback_own_end();
 
     /* Put back, unless the update heard from the host meanwhile. */
     if (silent && GREF(int32_t, NET_HOST_HEARD) == oldest) {
@@ -1213,19 +1224,31 @@ static void fix_unit_destroy(int map, gaddr moby, void (*game)(gaddr)) {
 /* ---- Gadget event enqueue ---- */
 
 /* func_L39_00661A40 sets the delay once per local pad at construction. Remember the requested
- * delays even when the input option makes the sample reader use the current tick. Keep the most
+ * delays even though the sample reader uses the current tick. Keep the most
  * recent four calls, newest first, so reusing a pad next match replaces its old delay. */
 static struct {
     gaddr pad;
     int ticks;
+    int removed; /* the ticks taken away: all or none */
 } g_pad_delays[LOCAL_PLAYERS];
 
-/* Restore the constructor's lead for online shots only. Let func_L39_00672DD8 perform its own
- * frame-to-ms conversion and weapon callback so the local and transmitted events agree. */
+/* The constructor's lead goes into the stamp of an online shot's message. func_L39_00672DD8 does its
+ * own frame-to-ms conversion and weapon callback. */
 static int event_delay(gaddr pad) {
     for (int i = 0; i < LOCAL_PLAYERS; i++) {
         if (g_pad_delays[i].pad == pad) {
             return g_pad_delays[i].ticks;
+        }
+    }
+
+    return 0;
+}
+
+/* The ticks of input delay taken away from a local pad. */
+static int removed_delay(gaddr pad) {
+    for (int i = 0; i < LOCAL_PLAYERS; i++) {
+        if (g_pad_delays[i].pad == pad) {
+            return g_pad_delays[i].removed;
         }
     }
 
@@ -1252,7 +1275,7 @@ static void insert_gadget_event(gaddr box, gaddr event) {
 /* func_L39_00672DD8 (L39_00672828.c) stamps local events with net time plus the pad delay.
  * func_L39_00677A20 passes the sender's stamp back here on the other consoles. They already
  * share DME's server clock. Preserve even late stamps for ordering and func_L39_00672C30's
- * expiry check. Only a remote -1 (the local sentinel) or an implausible future stamp could
+ * expiry check, only a little sooner in the queue. Only a remote -1 (the local sentinel) or an implausible future stamp could
  * block playback. Keep the incoming message intact and correct just the queued copy. */
 static float fix_gadget_event(
     int map,
@@ -1338,7 +1361,14 @@ static float fix_gadget_event(
 
     if (event) {
         if (message) {
+            /* The stamp is five ticks after the press, but the others see the press after about two
+             * on a good line. A shot that waited for its stamp would leave a body that moved on. */
             GREF(int32_t, event + GADGET_MESSAGE + GADGET_EVENT_TIME) = time;
+            GREF(int32_t, event + GADGET_EVENT_TIME) = time - SHOT_EARLY_MS;
+        } else if (lead > 0 && GREF(int32_t, event + GADGET_EVENT_TIME) > now) {
+            /* The player's own weapon acts at the press. The message keeps the stamp it was sent
+             * with, so the other consoles still play the shot in step with this player's body. */
+            GREF(int32_t, event + GADGET_EVENT_TIME) = now;
         }
 
         insert_gadget_event(box, event);
@@ -1359,7 +1389,7 @@ static float fix_gadget_event(
                 GREF(int16_t, event),
                 type,
                 message != 0,
-                GREF(int32_t, event + GADGET_EVENT_TIME),
+                GREF(int32_t, event + GADGET_MESSAGE + GADGET_EVENT_TIME),
                 now
             );
         }
@@ -1450,19 +1480,19 @@ static int game_fix_on(const unsigned char** flag, const char* key) {
 }
 
 /* func_L39_005C2FA8 (L39_005C2F48.c) sets pad +0x568 to five samples, or two with three
- * or four local heroes. Zero keeps the immediate pad samples requested by fix_mp_input_delay.
+ * or four local heroes. Zero hands the game each pad sample at once.
  * Save the original for online event scheduling, which uses the same word. */
 static int fix_pad_delay(int map, int pad, int delay, int (*game)(int, int)) {
-    static const unsigned char* fix;
-
     for (int i = LOCAL_PLAYERS - 1; i > 0; i--) {
         g_pad_delays[i] = g_pad_delays[i - 1];
     }
 
     g_pad_delays[0].pad = (gaddr)pad;
     g_pad_delays[0].ticks = delay;
+    g_pad_delays[0].removed = 0;
 
-    if (delay > 0 && game_fix_on(&fix, "fix_mp_input_delay")) {
+    if (delay > 0 && fixes_on()) {
+        g_pad_delays[0].removed = delay;
         delay = 0;
         fixed(FIX_INPUT_DELAY, map);
     }
@@ -1800,6 +1830,452 @@ static int fix_camera_commit(int map, int (*game)(void)) {
     return result;
 }
 
+/* ---- Mines that land somewhere else ----
+ * Stock bug: a mine explodes, or is never seen, on every console but its thrower's.
+ *
+ * Game: each console flies its own copy of a thrown mine (func_L39_00539398,
+ * src/levels/shared/weapons/mine_thrown_update_mp.c). When the thrower's lands it tells the others
+ * where (event 0x40). They handle it in func_L39_0053BED0 (mine_aim_marker_draw.c): a copy more
+ * than 3.9 units away, which also means one still in the air, is blown up, and its explosion tells
+ * every console, the thrower's too, to blow up theirs (event 0x10). A nearer copy stays where it
+ * is, up to 3.9 units off, though a mine's blast reaches 2. An event for a mine not thrown here
+ * yet is noted in a list that nothing reads, so that mine never gets its place, or stays after it
+ * exploded everywhere else. A copy that has not landed in 100 ticks, say because it missed the
+ * ledge the thrower's lies on, explodes too (seen in game code, not measured in a match).
+ *
+ * Fix: the copy goes where the thrower's landed, at rest, and the game's own flight settles it
+ * there on its next ticks. An event that comes before its mine is kept until the mine is thrown.
+ * Another console's copy flies until the thrower's console says where it landed or exploded, and
+ * its explosion far from where the mine lies here is not taken. A copy still in the air explodes
+ * where the first one did, or a player hit from close by would not be hurt.
+ *
+ * Clients: every copy lies in the thrower's place, which is what the event is for. */
+#define MINE_PLAYERS 8
+#define MINE_EVENT_TYPE 0x10u  /* a mine event's kind; its position is at +0 */
+#define MINE_EVENT_QUIET 0x14u /* of an explosion: 1 for a mine only taken away */
+#define MINE_EVENT_KEY 0x18u   /* the thrower's slot << 16 | the shot's id */
+#define MINE_EXPLODED 0x10
+#define MINE_LANDED 0x40
+#define MOBY_POSITION 0x10u
+#define MOBY_STATE 0x20u
+#define MOBY_UPDATE_RANGE 0x30u /* 0xFF: updated at any distance */
+#define MOBY_EXPLODE 0xBCu      /* a mine's byte: explodes on its next update */
+#define MINE_FLYING 1
+#define MINE_SETTLED 4
+#define MINE_HOMING 0x10
+#define MINE_ARM_TIMER 0x34u /* a short: ticks left to land in */
+#define MINE_ARM_TICKS 100
+#define MINE_FLIGHT_HELD 2     /* short of the tick that ends the flight */
+#define MINE_CARRIER 0x4Cu     /* the moving moby it lies on */
+#define MINE_LAUNCH_TICK 0x5Cu /* below 0: removed, -1 without telling the others */
+#define MINE_REMOVE_QUIETLY (-1)
+#define MINE_OWNER 0x7Cu  /* a u16: the thrower's slot */
+#define MINE_ASTRAY 15.0f /* the game's own limit, squared: this far off is another place */
+#define MINE_CLOSE 0.5f   /* a settled copy this near is left alone */
+#define EARLY_MINE_EVENTS 32
+#define EARLY_MINE_MS 5000
+
+/* Mine events that came before their mine was thrown here. */
+struct early_mine_event {
+    uint32_t key;
+    int32_t type, quiet, time;
+    float position[3];
+    int used;
+};
+
+static struct early_mine_event g_early_mines[EARLY_MINE_EVENTS];
+
+/* Keeps an event for a mine not found here, in place of an older one for the same mine. */
+static void keep_mine_event(gaddr event) {
+    const uint32_t key = GREF(uint32_t, event + MINE_EVENT_KEY);
+
+    struct early_mine_event* slot = &g_early_mines[0];
+
+    /* The same mine's entry, or else a free one, or else the oldest. */
+    for (int i = 0; i < EARLY_MINE_EVENTS; i++) {
+        struct early_mine_event* e = &g_early_mines[i];
+
+        if (e->used && e->key == key) {
+            slot = e;
+            break;
+        }
+
+        if (slot->used && (!e->used || e->time < slot->time)) {
+            slot = e;
+        }
+    }
+
+    slot->used = 1;
+    slot->key = key;
+    slot->type = GREF(int32_t, event + MINE_EVENT_TYPE);
+    slot->quiet = GREF(int32_t, event + MINE_EVENT_QUIET);
+    slot->time = GREF(int32_t, NET_TIME);
+
+    /* Where it landed or exploded. */
+    for (int i = 0; i < 3; i++) {
+        slot->position[i] = GREF(float, event + 4u * (gaddr)i);
+    }
+}
+
+/* The squared distance from a mine to a place. */
+static float mine_distance(gaddr moby, const float position[3]) {
+    float distance = 0.0f;
+
+    /* Each axis. */
+    for (int i = 0; i < 3; i++) {
+        const float d = GREF(float, moby + MOBY_POSITION + 4u * (gaddr)i) - position[i];
+
+        distance += d * d;
+    }
+
+    return distance;
+}
+
+/* Whether the message handled now came from the thrower's console, or nobody can tell. */
+static int mine_event_from_thrower(int slot) {
+    const gaddr hero = rac3_mp_wide_player(slot);
+    const gaddr net = hero != 0 ? GREF(gaddr, hero + PLAYER_NET) : 0;
+
+    return dme.sender < 0 || net == 0 || GREF(int32_t, net + NET_PLAYER_CLIENT) == dme.sender;
+}
+
+/* Moves a mine to a place, without speed (the velocity is its variables' first vector). */
+static void place_mine(gaddr moby, const float position[3]) {
+    const gaddr vars = GREF(gaddr, moby + MOBY_VARS);
+
+    for (int i = 0; i < 3; i++) {
+        GREF(float, moby + MOBY_POSITION + 4u * (gaddr)i) = position[i];
+        GREF(float, vars + 4u * (gaddr)i) = 0.0f;
+    }
+}
+
+/* Puts this console's copy of a mine where its thrower's landed. */
+static void land_mine(int map, gaddr moby, const float position[3]) {
+    const gaddr vars = GREF(gaddr, moby + MOBY_VARS);
+    const int state = GREF(uint8_t, moby + MOBY_STATE);
+
+    /* A mine after a target, exploding or being removed no longer lies where it landed, one on a
+     * moving moby went on with it, and one at rest close by is right. */
+    if ((state & MINE_HOMING) != 0 || GREF(uint8_t, moby + MOBY_EXPLODE) != 0
+        || GREF(int32_t, vars + MINE_LAUNCH_TICK) < 0
+        || ((state & MINE_SETTLED) != 0
+            && (GREF(gaddr, vars + MINE_CARRIER) != 0
+                || mine_distance(moby, position) <= MINE_CLOSE * MINE_CLOSE))) {
+        return;
+    }
+
+    place_mine(moby, position);
+    GREF(uint8_t, moby + MOBY_STATE) = MINE_FLYING;
+    GREF(uint8_t, moby + MOBY_UPDATE_RANGE) = 0xFF;
+    GREF(int16_t, vars + MINE_ARM_TIMER) = MINE_ARM_TICKS;
+    fixed(FIX_MINE_LANDING, map);
+}
+
+/* Applies a mine's net event: the game's own code, but a landing moves the copy and an event
+ * whose mine is not here yet is kept. */
+static void fix_mine_event(int map, gaddr event, void (*game)(gaddr), gaddr (*find)(int, int)) {
+    const uint32_t key = GREF(uint32_t, event + MINE_EVENT_KEY);
+    const int type = GREF(int32_t, event + MINE_EVENT_TYPE);
+
+    /* The other events (a mine's new target), and a slot out of range, stay the game's. */
+    if (!fixes_on() || key >> 16 >= MINE_PLAYERS
+        || (type != MINE_LANDED && type != MINE_EXPLODED)) {
+        game(event);
+        return;
+    }
+
+    const gaddr moby = find((int)(key >> 16), (int)(key & 0xFFFFu));
+
+    if (moby == 0) {
+        keep_mine_event(event);
+        return;
+    }
+
+    const float position[3] =
+        {GREF(float, event), GREF(float, event + 4u), GREF(float, event + 8u)};
+    const int state = GREF(uint8_t, moby + MOBY_STATE);
+
+    if (type == MINE_LANDED) {
+        land_mine(map, moby, position);
+    } else if ((state & MINE_SETTLED) != 0 && (state & MINE_HOMING) == 0
+               && mine_distance(moby, position) > MINE_ASTRAY
+               && !mine_event_from_thrower((int)(key >> 16))) {
+        /* That console's copy had gone astray, the mine still lies here. */
+        fixed(FIX_MINE_LANDING, map);
+    } else {
+        /* A copy still in the air is behind the others. The blast is where the mine hit. */
+        if ((state & MINE_SETTLED) == 0 && GREF(int32_t, event + MINE_EVENT_QUIET) == 0) {
+            place_mine(moby, position);
+        }
+
+        game(event);
+    }
+}
+
+/* Runs a thrown mine's update. Another player's mine never runs out of time in the air: the
+ * console it was thrown on always tells how the flight ended. */
+static void fix_mine_flight(int map, gaddr moby, void (*game)(gaddr)) {
+    const gaddr vars = GREF(gaddr, moby + MOBY_VARS);
+    const int state = GREF(uint8_t, moby + MOBY_STATE);
+    const gaddr thrower = rac3_mp_wide_player(GREF(uint16_t, vars + MINE_OWNER));
+
+    /* State 0 is a mine still in the hand. */
+    if (fixes_on() && thrower != 0 && GREF(uint8_t, thrower + PLAYER_IS_LOCAL) == 0 && state != 0
+        && (state & MINE_SETTLED) == 0 && GREF(int16_t, vars + MINE_ARM_TIMER) < MINE_FLIGHT_HELD) {
+        GREF(int16_t, vars + MINE_ARM_TIMER) = MINE_FLIGHT_HELD;
+        fixed(FIX_MINE_LANDING, map);
+    }
+
+    game(moby);
+}
+
+/* Applies the kept events whose mine has been thrown since, and drops those too old. */
+static void early_mines_due(int map, gaddr (*find)(int, int)) {
+    const int32_t now = GREF(int32_t, NET_TIME);
+
+    /* Each kept event. */
+    for (int i = 0; i < EARLY_MINE_EVENTS; i++) {
+        struct early_mine_event* e = &g_early_mines[i];
+
+        if (!e->used) {
+            continue;
+        }
+
+        /* The clock starts again with each match. */
+        if (now < e->time || now - e->time > EARLY_MINE_MS) {
+            e->used = 0;
+            continue;
+        }
+
+        const gaddr moby = find((int)(e->key >> 16), (int)(e->key & 0xFFFFu));
+
+        if (moby == 0) {
+            continue;
+        }
+
+        e->used = 0;
+
+        if (e->type == MINE_LANDED) {
+            land_mine(map, moby, e->position);
+            continue;
+        }
+
+        /* It explodes here too, in the same place: only this console hurts its own player, whom a
+         * mine from close by may have hit at once. */
+        if (e->quiet) {
+            GREF(int32_t, GREF(gaddr, moby + MOBY_VARS) + MINE_LAUNCH_TICK) = MINE_REMOVE_QUIETLY;
+        } else {
+            place_mine(moby, e->position);
+            GREF(uint8_t, moby + MOBY_EXPLODE) = 1;
+        }
+
+        GREF(uint8_t, moby + MOBY_UPDATE_RANGE) = 0xFF;
+        fixed(FIX_MINE_LANDING, map);
+    }
+}
+
+/* ---- The Morph-o-Ray's end sound ----
+ * Stock bug: the sound of a finished morph stutters, started again on every tick.
+ *
+ * Game: the ray's update (func_L39_00525690, src/levels/shared/network/mp_is_valid_target.c)
+ * drains its target and, at zero, plays sound 3 of its class. It then lets go of a target that is
+ * not a player. A player it holds until that player is seen morphed, which for a remote player is
+ * a round trip later, and a player who cannot be morphed is never let go. The sound starts again
+ * on each of those ticks (seen in game code, not heard in a match).
+ *
+ * Fix: the sound plays on the tick the drain ends, once a target.
+ *
+ * Clients: sound only. */
+#define MORPH_TARGET 0x10u /* the ray's variables: the moby it drains */
+#define MORPH_LEFT 0x18u   /* a float: what is left to drain */
+#define MORPH_END_SOUND 3
+
+/* The ray whose update runs now with a target drained on an earlier tick, and that target. */
+static gaddr g_morph_ray, g_morph_drained;
+
+/* Runs the ray's update, noting a target that was already drained before it. */
+static void fix_morph_ray(gaddr ray, void (*game)(gaddr)) {
+    const gaddr vars = GREF(gaddr, ray + MOBY_VARS);
+
+    /* In state 0 the variables are not set yet. */
+    if (fixes_on() && GREF(uint8_t, ray + MOBY_STATE) != 0 && GREF(gaddr, vars + MORPH_TARGET) != 0
+        && GREF(float, vars + MORPH_LEFT) <= 0.0f) {
+        g_morph_ray = ray;
+        g_morph_drained = GREF(gaddr, vars + MORPH_TARGET);
+    }
+
+    game(ray);
+    g_morph_ray = 0;
+}
+
+/* Plays a sound of a moby's class, except the ray's end sound for a target that had it. */
+static int fix_moby_sound(int map, int sound, int flags, gaddr moby, int (*game)(int, int, gaddr)) {
+    if (g_morph_ray != 0 && moby == g_morph_ray && sound == MORPH_END_SOUND
+        && GREF(gaddr, GREF(gaddr, moby + MOBY_VARS) + MORPH_TARGET) == g_morph_drained) {
+        fixed(FIX_MORPH_SOUND, map);
+        return -1; /* no sound slot */
+    }
+
+    return game(sound, flags, moby);
+}
+
+/* ---- Remote players' playback (mp_playback.c) ---- */
+#define PLAYER_HELD 0x478u          /* the gadget in the player's hand, the wrench too */
+#define PLAYER_FLAG 0x251Cu         /* the flag it carries, or 0 */
+#define PLAYER_WANTS_WRENCH 0x1A0Eu /* a byte: the wrench is to be taken out */
+#define NET_PLAYER_DATA 0x4u        /* what its own console told about it */
+#define DATA_HELD 0x48u             /* the gadget in its hand there */
+#define GADGET_WRENCH 10
+#define GADGET_HYPERSHOT 11
+
+static void play_remote(int map, gaddr player, void (*game)(gaddr), void (*apply_pad)(gaddr)) {
+    if (!GREF(int32_t, NET_NO_WAIT)) {
+        rac3_mp_playback_update(map, player, game, apply_pad);
+    } else {
+        game(player);
+    }
+}
+
+/* A flag is held with the wrench, and each console takes the carrier's wrench out by itself. Packets
+ * sent before that still name the old weapon. The game then empties the hand for good, and the flag
+ * stays on the ground there while the carrier runs. So the carrier's old weapon does not count. */
+static void fix_remote_update(
+    int map, gaddr player, void (*game)(gaddr), void (*apply_pad)(gaddr)
+) {
+    const gaddr net = GREF(gaddr, player + PLAYER_NET);
+    const gaddr data = net != 0 ? GREF(gaddr, net + NET_PLAYER_DATA) : 0;
+
+    if (!fixes_on()) {
+        game(player);
+        return;
+    }
+
+    if (GREF(gaddr, player + PLAYER_FLAG) == 0 || data == 0
+        || GREF(int32_t, data + DATA_HELD) == GADGET_HYPERSHOT) {
+        play_remote(map, player, game, apply_pad);
+        return;
+    }
+
+    const int32_t held = GREF(int32_t, player + PLAYER_HELD);
+    const int32_t told = GREF(int32_t, data + DATA_HELD);
+
+    if (held != GADGET_WRENCH && held != GADGET_HYPERSHOT) {
+        fixed(FIX_FLAG_HAND, map);
+        GREF(uint8_t, player + PLAYER_WANTS_WRENCH) = 1;
+    }
+
+    GREF(int32_t, data + DATA_HELD) = held;
+    play_remote(map, player, game, apply_pad);
+    GREF(int32_t, data + DATA_HELD) = told;
+}
+
+/* ---- Direct hits (mp_hits.c) ---- */
+
+/* func_L39_005B60C8 takes the same hit in pieces. As a record for func_L39_005B5FD0. */
+static void fix_damage_add(
+    const struct mp_hits_map* hits,
+    gaddr moby,
+    gaddr source,
+    int flags,
+    gaddr position,
+    gaddr push,
+    float damage,
+    void (*game)(gaddr, gaddr, int, gaddr, gaddr, float)
+) {
+    if (!fixes_on() || rac3_mp_hits_add(hits, moby, source, flags, push, damage)) {
+        game(moby, source, flags, position, push, damage);
+    }
+}
+
+/* ---- Vehicles ----
+ * Game: func_L39_0066A690 (vehicle_update_motion) sends the vehicle this console drives when it has
+ * left the path the others guess for it, and not again within 67 ms (+0x2E0 is the last send). The
+ * others show the wrong path until then.
+ *
+ * Fix: 34 ms, so a turn shows two frames sooner. A vehicle on its path still sends nothing.
+ *
+ * Clients: every console takes any rate. */
+#define VEHICLE_SENT 0x2E0u
+#define VEHICLE_SEND_MS 67
+#define VEHICLE_SEND_SOONER_MS 33
+
+static void fix_vehicle_motion(gaddr vehicle, int now, void (*game)(gaddr, int)) {
+    int32_t* const sent = &GREF(int32_t, vehicle + VEHICLE_SENT);
+    const int32_t before = *sent;
+
+    if (!fixes_on() || GREF(int32_t, NET_NO_WAIT) || now - before >= VEHICLE_SEND_MS) {
+        game(vehicle, now);
+        return;
+    }
+
+    *sent = before - VEHICLE_SEND_SOONER_MS;
+    game(vehicle, now);
+
+    /* The game wrote the time of a new send, or none was due. */
+    if (*sent == before - VEHICLE_SEND_SOONER_MS) {
+        *sent = before;
+    }
+}
+
+/* ---- Node turrets ----
+ * Game: only the console in charge of a node turret (func_L39_0055E2E0, node_turret_think) counts
+ * the hits on it, and it tells nobody. When another console takes charge, because its player is
+ * nearer now, the turret has its full health again (seen in game code).
+ *
+ * Fix: the others count the hits too, with the game's own think, but never destroy the turret: that
+ * stays with the console in charge.
+ *
+ * Clients: each counts for itself. */
+#define TURRET_HEALTH 0x30u /* float */
+#define TURRET_DEAD 0x204u
+#define TURRET_NEXT_LOOK 0x224u /* the frame of the next look for a target */
+#define TURRET_SPARE 1024.0f    /* keeps the think from destroying it */
+#define TURRET_LEAST 1.0f
+#define GUBER_IN_CHARGE 0x4u /* a client's index, -1 for none */
+
+static void fix_turret_update(
+    int map, gaddr turret, void (*game)(gaddr), int (*think)(gaddr, int), gaddr (*guber_of)(gaddr)
+) {
+    game(turret);
+
+    if (!fixes_on() || GREF(int32_t, NET_NO_WAIT) || GREF(uint8_t, turret + MOBY_STATE) == 0) {
+        return;
+    }
+
+    const gaddr vars = GREF(gaddr, turret + MOBY_VARS), guber = guber_of(turret);
+
+    if (!guber || GREF(int32_t, guber + GUBER_IN_CHARGE) == GREF(int32_t, NET_ME)
+        || GREF(int32_t, vars + TURRET_DEAD) != 0) {
+        return;
+    }
+
+    float* const health = &GREF(float, vars + TURRET_HEALTH);
+    int32_t* const next_look = &GREF(int32_t, vars + TURRET_NEXT_LOOK);
+    const float before = *health;
+    const int32_t look = *next_look;
+
+    if (before <= 0) {
+        return;
+    }
+
+    *health = before + TURRET_SPARE;
+    *next_look = INT32_MAX;
+    think(turret, 0);
+    *next_look = look;
+    *health -= TURRET_SPARE;
+
+    if (*health >= before) {
+        *health = before;
+        return;
+    }
+
+    fixed(FIX_TURRET_HITS, map);
+
+    if (*health < TURRET_LEAST) {
+        *health = before < TURRET_LEAST ? before : TURRET_LEAST;
+    }
+}
+
 /* ---- Level 39's wraps ---- */
 
 /* Fills a new profile record (the profile editor's new record) as the game does, then gives it the
@@ -1881,6 +2357,21 @@ void mp_func_L39_006AE3D8(gaddr screen) {
     unit_destroy,                                                                                  \
     ball_update,                                                                                   \
     random_range,                                                                                  \
+    mine_event,                                                                                    \
+    find_mine,                                                                                     \
+    mine_flight,                                                                                   \
+    morph_ray,                                                                                     \
+    moby_sound,                                                                                    \
+    remote_update,                                                                                 \
+    remote_pad,                                                                                    \
+    damage_queue,                                                                                  \
+    damage_add,                                                                                    \
+    hit_attacker,                                                                                  \
+    vehicle_motion,                                                                                \
+    turret_update,                                                                                 \
+    turret_think,                                                                                  \
+    moby_guber,                                                                                    \
+    weapon_give,                                                                                   \
     ...                                                                                            \
 )                                                                                                  \
     int mp_func_L##m##_##equip(int a0) {                                                           \
@@ -1926,11 +2417,42 @@ void mp_func_L39_006AE3D8(gaddr screen) {
         return result;                                                                             \
     }                                                                                              \
     float mp_func_L##m##_##local_update(int a0) {                                                  \
+        early_mines_due(m, mp_func_L##m##_##find_mine);                                            \
         const float result = fix_local_update(m, a0, mp_func_L##m##_##local_update##__game);       \
         mp_fairplay_local((gaddr)a0);                                                              \
         return result;                                                                             \
     }                                                                                              \
+    static const struct mp_hits_map k_hits_L##m =                                                  \
+        {mp_func_L##m##_##damage_queue##__game, mp_func_L##m##_##hit_attacker##__game};            \
+    void mp_func_L##m##_##damage_queue(gaddr a0, gaddr a1) {                                       \
+        if (!fixes_on() || rac3_mp_hits_queue(&k_hits_L##m, a0, a1)) {                             \
+            mp_func_L##m##_##damage_queue##__game(a0, a1);                                         \
+        }                                                                                          \
+    }                                                                                              \
+    void mp_func_L##m##_##damage_add(gaddr a0, gaddr a1, int a2, gaddr a3, gaddr a4, float a5) {   \
+        fix_damage_add(&k_hits_L##m, a0, a1, a2, a3, a4, a5, mp_func_L##m##_##damage_add##__game); \
+    }                                                                                              \
+    int mp_func_L##m##_##hit_attacker(int a0, int a1, int a2) {                                    \
+        const int result = mp_func_L##m##_##hit_attacker##__game(a0, a1, a2);                      \
+        rac3_mp_hits_credit((gaddr)a0, (gaddr)a1);                                                 \
+        return result;                                                                             \
+    }                                                                                              \
+    void mp_func_L##m##_##turret_update(gaddr a0) {                                                \
+        fix_turret_update(                                                                         \
+            m,                                                                                     \
+            a0,                                                                                    \
+            mp_func_L##m##_##turret_update##__game,                                                \
+            mp_func_L##m##_##turret_think,                                                         \
+            mp_func_L##m##_##moby_guber                                                            \
+        );                                                                                         \
+    }                                                                                              \
+    void mp_func_L##m##_##vehicle_motion(gaddr a0, int a1) {                                       \
+        fix_vehicle_motion(a0, a1, mp_func_L##m##_##vehicle_motion##__game);                       \
+    }                                                                                              \
     int mp_func_L##m##_##player_update(int a0) {                                                   \
+        rac3_mp_hits_update(&k_hits_L##m, (gaddr)a0);                                              \
+        rac3_mp_probe_arm((gaddr)a0, mp_func_L##m##_##weapon_give, mp_func_L##m##_##gadget_equip); \
+        rac3_mp_probe_flags(m, (gaddr)a0, mp_func_L##m##_##damage_add##__game);                    \
         return fix_player_update(m, a0, mp_func_L##m##_##player_update##__game);                   \
     }                                                                                              \
     float mp_func_L##m##_##gadget_event(int a0, int a1, int a2, int a3, int a4, int a5) {          \
@@ -1993,6 +2515,27 @@ void mp_func_L39_006AE3D8(gaddr screen) {
     int mp_func_L##m##_##random_range(int a0, int a1) {                                            \
         return fix_ball_timer(m, a0, a1, mp_func_L##m##_##random_range##__game);                   \
     }                                                                                              \
+    void mp_func_L##m##_##mine_event(gaddr a0) {                                                   \
+        fix_mine_event(m, a0, mp_func_L##m##_##mine_event##__game, mp_func_L##m##_##find_mine);    \
+    }                                                                                              \
+    void mp_func_L##m##_##mine_flight(gaddr a0) {                                                  \
+        rac3_mp_probe_mine(a0);                                                                    \
+        fix_mine_flight(m, a0, mp_func_L##m##_##mine_flight##__game);                              \
+    }                                                                                              \
+    void mp_func_L##m##_##morph_ray(gaddr a0) {                                                    \
+        fix_morph_ray(a0, mp_func_L##m##_##morph_ray##__game);                                     \
+    }                                                                                              \
+    int mp_func_L##m##_##moby_sound(int a0, int a1, gaddr a2) {                                    \
+        return fix_moby_sound(m, a0, a1, a2, mp_func_L##m##_##moby_sound##__game);                 \
+    }                                                                                              \
+    void mp_func_L##m##_##remote_update(gaddr a0) {                                                \
+        fix_remote_update(                                                                         \
+            m, a0, mp_func_L##m##_##remote_update##__game, mp_func_L##m##_##remote_pad##__game     \
+        );                                                                                         \
+    }                                                                                              \
+    void mp_func_L##m##_##remote_pad(gaddr a0) {                                                   \
+        rac3_mp_playback_pad(a0, mp_func_L##m##_##remote_pad##__game);                             \
+    }                                                                                              \
     __VA_OPT__(DROID_WRAP(m, __VA_ARGS__))                                                         \
     void mp_func_L##m##_##camera_stick(int a0, int a1, int a2) {                                   \
         mp_func_L##m##_##camera_stick##__game(a0, a1, a2);                                         \
@@ -2006,7 +2549,7 @@ void mp_func_L39_006AE3D8(gaddr screen) {
  * the gadget only when the player owns it and says whether it did; Horizon's playerEquipWeapon
  * calls it the same way (online play keeps working). Each map's copy, by the map's number. */
 #define PLAYER_GADGET_BOX 0x1A40u /* the player's gadget box */
-#define PLAYER_HELD 0x478u        /* the gadget in the player's hand, the wrench too */
+
 #define PLAYER_LAST_WEAPON 0x18D0u /* the weapon held last, 0 for none (Horizon's) */
 #define PLAYER_CAMERA 0x2530u      /* the player's camera entry */
 #define CAMERA_FOV 0x424u          /* a camera entry's field of view, in radians */

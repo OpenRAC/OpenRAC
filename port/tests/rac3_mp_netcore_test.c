@@ -62,6 +62,21 @@ int mp_func_L39_006D4ED8__game(int, int, int, int, int, int, int);
 /* Every name and chat string in the online handlers must be a value in a literal format. */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic error "-Wformat-nonliteral"
+
+/* mp_playback.c has a test of its own. */
+void rac3_mp_playback_own_send(uint8_t* packet, size_t length) {
+    (void)packet;
+    (void)length;
+}
+
+void rac3_mp_playback_receive(int client, uint8_t* packet, size_t length) {
+    (void)client;
+    (void)packet;
+    (void)length;
+}
+
+void rac3_mp_playback_received(void) {}
+
 #include "../game/rac3-pal/host/mp_admin.c"
 #include "../game/rac3-pal/host/mp_chat.c"
 #include "../game/rac3-pal/host/mp_connection.c"
@@ -78,6 +93,7 @@ int mp_func_L39_006D4ED8__game(int, int, int, int, int, int, int);
 
 /* Keep the observation module's file-local names out of the filter declarations. */
 #include "../game/rac3-pal/host/mp_fairplay.c"
+#include "../game/rac3-pal/host/mp_hits.c"
 #include "../game/rac3-pal/host/mp_integrity.c"
 #include "../game/rac3-pal/host/mp_link.c"
 #include "../game/rac3-pal/host/mp_lobby.c"
@@ -87,6 +103,8 @@ int mp_func_L39_006D4ED8__game(int, int, int, int, int, int, int);
 #include "../game/rac3-pal/host/mp_packets.c"
 #include "../game/rac3-pal/host/mp_party.c"
 #include "../game/rac3-pal/host/mp_ping.c"
+#include "../game/rac3-pal/host/mp_repeat.c"
+#include "../game/rac3-pal/host/mp_replay.c"
 #include "../game/rac3-pal/host/mp_results.c"
 #include "../game/rac3-pal/host/mp_resume.c"
 #include "../game/rac3-pal/host/mp_room.c"
@@ -998,16 +1016,18 @@ static void hello(openrac_transport* stream) {
         assert(!strcmp(text, "none") && ERROR_MODS == 17);
         assert(
             mp_net_rd_i32(&r)
-            == (link == &srv ? 15 | EXT_RESULTS | EXT_FILTERS | EXT_FAIRPLAY | EXT_NOTICES
-                                   | EXT_ROOMS | EXT_INVITES | EXT_ADMIN | EXT_SCORE_PING
-                                   | EXT_MODERATOR | EXT_VOICE_MUTE | EXT_QUICK_MATCH | EXT_MAPS
-                             : EXT_RESULTS | EXT_FILTERS)
+            == (link == &srv
+                    ? 15 | EXT_RESULTS | EXT_FILTERS | EXT_FAIRPLAY | EXT_NOTICES | EXT_ROOMS
+                          | EXT_INVITES | EXT_ADMIN | EXT_SCORE_PING | EXT_MODERATOR
+                          | EXT_VOICE_MUTE | EXT_QUICK_MATCH | EXT_STATE_REPEAT | EXT_MAPS
+                    : EXT_RESULTS | EXT_FILTERS)
         );
         /* The hub extension mask stays unchanged. */
         assert(
             (15 | EXT_RESULTS | EXT_FILTERS | EXT_FAIRPLAY | EXT_NOTICES | EXT_ROOMS | EXT_INVITES
-             | EXT_ADMIN | EXT_SCORE_PING | EXT_MODERATOR | EXT_VOICE_MUTE | EXT_QUICK_MATCH)
-            == 32767
+             | EXT_ADMIN | EXT_SCORE_PING | EXT_MODERATOR | EXT_VOICE_MUTE | EXT_QUICK_MATCH
+             | EXT_STATE_REPEAT)
+            == 65535
         );
         assert((EXT_RESULTS | EXT_FILTERS) == 48);
         assert(!r.n);
@@ -1806,15 +1826,18 @@ static void burst(void) {
         queue_app(20, 0x50, 5, i);
     }
 
-    queue_app(20, 0x80, 9, 0);
-    queue_app(20, 0x80, 9, 1);
-    queue_app(20, 0xC0, 9, 2);
-    queue_app(20, 0x80, 9, 3);
-    assert(dme.queued == 99 && dme.dropped_channel[9] == 1);
+    /* 16 movement packets wait, the next drops the oldest. A reliable one starts again. */
+    for (int i = 0; i < MOVEMENT_BACKLOG + 1; i++) {
+        queue_app(20, 0x80, 9, i);
+    }
+
+    queue_app(20, 0xC0, 9, 9);
+    queue_app(20, 0x80, 9, 10);
+    assert(dme.queued == 98 + MOVEMENT_BACKLOG && dme.dropped_channel[9] == 1);
     GREF(gaddr, SETTINGS - 0x1058 + 9 * 4) = 1;
     dme.heroes_ready = 1;
     dme_deliver();
-    assert(event_count == 99 && !dme.first && !dme.bytes);
+    assert(event_count == 98 + MOVEMENT_BACKLOG && !dme.first && !dme.bytes);
     GREF(gaddr, SETTINGS) = 0;
     mp_net_party_gone();
 }
@@ -1906,6 +1929,42 @@ static void units(void) {
     queue_app(20, 0x50, 5, 0);
     dme_deliver();
     assert(event_count == 5 && events[4] == 5 && !dme.queued && dme.dropped_channel[7] == 3);
+    overlay = 39;
+    mp_net_party_gone();
+}
+
+/* Players keep moving while a unit message waits for its unit. Everything else keeps its place. */
+static void players_pass_units(void) {
+    setup();
+    overlay = 40;
+    dme.heroes_ready = 1;
+    GREF(gaddr, SETTINGS) = 0x50000;
+    memset(G(0x500E0), 0xFF, 16);
+    GREF(int16_t, 0x500E2) = GREF(int16_t, 0x500E8) = 1;
+    GREF(gaddr, SETTINGS - 0x1058 + 7 * 4) = 0x66C110;
+    GREF(gaddr, SETTINGS - 0x1058 + 9 * 4) = 1;
+    GREF(int, unit_classes[0]) = 0;
+    GREF(gaddr, unit_classes[0] + 12) = 0;
+    GREF(gaddr, mp_net_map_players() + 0x140) = 0x20000;
+    GREF(gaddr, 0x20084) = 0x20100;
+    unit_created = 0;
+    queue_app(20, 0x50, 7, 0);
+    queue_app(20, 0x80, 9, 0);
+    queue_app(20, 0x50, 5, 0);
+    queue_app(20, 0x80, 9, 1);
+    dme_deliver();
+    assert(event_count == 2 && events[0] == 9 && events[1] == 9);
+    assert(dme.queued == 2 && !dme.drops);
+
+    /* The unit's class is here now: its message and the one behind it run in order. */
+    GREF(int, unit_classes[0]) = 0x109A;
+    GREF(gaddr, unit_classes[0] + 12) = 1;
+    dme_deliver();
+    assert(event_count == 4 && events[2] == 7 && events[3] == 5 && !dme.queued);
+    GREF(gaddr, SETTINGS) = 0;
+    GREF(gaddr, SETTINGS - 0x1058 + 9 * 4) = 0;
+    GREF(gaddr, 0x21038) = 0;
+    unit_created = 0;
     overlay = 39;
     mp_net_party_gone();
 }
@@ -2987,7 +3046,8 @@ static void state_sends(void) {
     assert(state_calls == 3 && srv.out_len == 53 && srv.out[4] == PACKET_RELAY_STATE);
     assert(!memcmp(srv.out + 5, state_body, state_size));
     assert(!mp_func_0014AD08(0x80, 0, 1, 9, 32, pad));
-    assert(srv.out_len == 53 && state_body[7] == 4 && !memcmp(srv.out + 5, state_body, state_size));
+    assert(srv.out_len == 106 && state_body[7] == 4);
+    assert(!memcmp(srv.out + 58, state_body, state_size));
 
     assert(!room.m[1].kinds);
     state_writable = 1;
@@ -3051,9 +3111,9 @@ static void state_receive(void) {
     assert(mp_net_enqueue(PACKET_RELAY_STATE, r));
     state_size = r.n;
     mp_net_drain_state();
-    assert(dme.queued == 1 && !dme.last->state_sequence && dme.drops == 3);
+    assert(dme.queued == 2 && !dme.last->state_sequence && dme.drops == 2);
     dme_deliver();
-    assert(event_count == 1 && events[0] == 9);
+    assert(event_count == 2 && events[0] == 9 && events[1] == 9);
     state_word(state_body + 4, 2);
     assert(mp_net_enqueue(PACKET_RELAY_STATE, r));
     state_word(state_body + 4, 1);
@@ -3062,9 +3122,10 @@ static void state_receive(void) {
     state_body[39] = 2;
     assert(mp_net_enqueue(PACKET_RELAY_STATE, r));
     assert(dme.queued == 2);
+    /* A new generation of the same match still delivers what already arrived. */
     start_state(124);
     dme_deliver();
-    assert(!dme.queued && event_count == 1);
+    assert(!dme.queued && event_count == 4);
     assert(mp_net_enqueue(PACKET_RELAY_STATE, r) && !dme.queued);
     state_body[3] = 124;
     state_body[13] = 0xC0;
@@ -3081,7 +3142,7 @@ static void state_receive(void) {
     dme.bytes = 0;
     assert(mp_net_enqueue(PACKET_RELAY_STATE, r) && dme.queued == 1);
     dme_deliver();
-    assert(event_count == 2 && events[1] == 9);
+    assert(event_count == 5 && events[4] == 9);
     struct state_window window = {0};
 
     for (unsigned i = 0; i < 1024; i++) {
@@ -3094,6 +3155,314 @@ static void state_receive(void) {
     overlay = 39;
     srv.state_relay = 0;
     mp_net_party_gone();
+}
+
+/* Builds the 48-byte movement packet of session 20 that the bundle tests use. */
+static size_t movement_packet(uint8_t* out, uint32_t generation, uint32_t sequence) {
+    static const uint8_t bytes[48] =
+        {[11] = 20, [12] = RELAY_TYPED, [13] = 128, [14] = 2, [15] = 9};
+    memcpy(out, bytes, sizeof bytes);
+    state_word(out, generation);
+    state_word(out + 4, sequence);
+    out[NUMBER_BYTE] = (uint8_t)sequence;
+
+    return sizeof bytes;
+}
+
+/* Delivers a bundle of packets `first` to `last` with one ack of this console's own movement. */
+static void bundle_arrives(uint32_t generation, uint32_t first, uint32_t last, uint32_t acked) {
+    memset(state_body, 0, 5);
+    state_body[4] = 1;
+    state_word(state_body + 5, 0);
+    state_word(state_body + 9, generation);
+    state_word(state_body + 13, acked);
+    size_t n = 17;
+
+    for (uint32_t i = first; i <= last; i++) {
+        state_body[n] = 0;
+        state_body[n + 1] = (uint8_t)movement_packet(state_body + n + 2, generation, i);
+        n += 50;
+    }
+
+    state_size = n;
+    mp_net_drain_state();
+}
+
+/* A datagram repeats what is not confirmed, both ways, and a new generation loses nothing. */
+static void state_repeats(void) {
+    setup();
+    overlay = 41;
+    dme.heroes_ready = room.started = srv.state_relay = srv.state_repeat = 1;
+    GREF(gaddr, SETTINGS) = 0x50000;
+    memset(G(0x500E0), 0xFF, 16);
+    GREF(int16_t, 0x500E2) = GREF(int16_t, 0x500E8) = 1;
+    GREF(gaddr, SETTINGS - 0x1058 + 9 * 4) = 1;
+    openrac_online.state_receive = receive_state;
+    openrac_online.state_send = capture_state;
+    srv.out_len = srv.partial = srv.head = 0;
+    state_writable = 1;
+    start_state(5);
+    const gaddr pad = 0x52000;
+
+    memset(G(pad), 0, DME_PACKET_MAX);
+
+    /* Three sends without an answer: the third datagram holds all three, oldest first. */
+    for (int i = 0; i < 3; i++) {
+        assert(!mp_func_0014AD08(-128, 0, -1, 9, 32, pad));
+    }
+
+    assert(state_size == 5 + 3 * 50 && !state_body[4] && state_body[6] == 48);
+    assert(state_body[7 + 7] == 1 && state_body[57 + 7] == 2 && state_body[107 + 7] == 3);
+
+    /* An ack removes the packet it names and those before it. Packets 1 and 2 are new here. */
+    bundle_arrives(5, 1, 2, 2);
+    assert(dme.queued == 2 && dme.state_repaired == 1 && !dme.state_doubles && !dme.drops);
+    assert(!mp_func_0014AD08(-128, 0, -1, 9, 32, pad));
+    assert(state_size == 5 + 12 + 2 * 50 && state_body[4] == 1);
+    assert(state_body[5 + 3] == 20 && state_body[5 + 7] == 5 && state_body[5 + 11] == 2);
+    assert(state_body[17 + 2 + 7] == 3 && state_body[67 + 2 + 7] == 4);
+
+    /* Packet 3 was lost: the next datagram repairs it and the repeats of 1 and 2 do nothing. */
+    bundle_arrives(5, 1, 4, 4);
+    assert(dme.queued == 4 && dme.state_repaired == 2 && dme.state_doubles == 2);
+    assert(!dme.state_lost && !dme.drops && !repeats.count);
+
+    /* What is gone for good is counted. */
+    bundle_arrives(5, 7, 7, 4);
+    assert(dme.queued == 5 && dme.state_lost == 2);
+
+    /* A player joins: a packet of the last generation still counts until a newer one came. */
+    start_state(6);
+    bundle_arrives(5, 7, 8, 4);
+    assert(dme.queued == 6 && !dme.drops);
+    bundle_arrives(6, 1, 1, 4);
+    assert(dme.queued == 7);
+    bundle_arrives(5, 9, 9, 4);
+    assert(dme.queued == 7 && !dme.drops);
+    dme_deliver();
+    assert(!dme.queued && event_count == 7);
+
+    /* A cut bundle is refused whole. */
+    bundle_arrives(6, 2, 3, 4);
+    dme_deliver();
+    movement_packet(state_body + 19, 6, 4);
+    movement_packet(state_body + 69, 6, 5);
+    state_size = 116;
+    mp_net_drain_state();
+    assert(!dme.queued && dme.drops == 1);
+
+    /* Without UDP the unconfirmed packets go over TCP once, in order. */
+    assert(!mp_func_0014AD08(-128, 0, -1, 9, 32, pad) && !srv.out_len);
+    state_writable = 0;
+    assert(!mp_func_0014AD08(-128, 0, -1, 9, 32, pad));
+    assert(srv.out_len == 2 * 53 && srv.out[5 + 7] == 1 && srv.out[58 + 7] == 2);
+    assert(repeats.count == 2 && repeats.over_tcp == 2);
+
+    /* The next one goes alone, and UDP brings along what the server has not confirmed yet. */
+    assert(!mp_func_0014AD08(-128, 0, -1, 9, 32, pad));
+    assert(srv.out_len == 3 * 53 && srv.out[2 * 53 + 5 + 7] == 3);
+    mp_repeat_confirm(6, 1, 0);
+    assert(repeats.count == 2 && repeats.over_tcp == 2);
+    state_writable = 1;
+    assert(!mp_func_0014AD08(-128, 0, -1, 9, 32, pad));
+    assert(repeats.count == 3 && srv.out_len == 3 * 53);
+
+    /* A match's end forgets everything. */
+    start_state(0);
+    assert(!repeats.count && !dme.movement[1].seen);
+    bundle_arrives(6, 9, 9, 4);
+    assert(!dme.queued);
+    openrac_online.state_receive = NULL;
+    openrac_online.state_send = NULL;
+    GREF(gaddr, SETTINGS) = 0;
+    overlay = 39;
+    srv.state_relay = srv.state_repeat = 0;
+    srv.out_len = state_size = 0;
+    mp_net_party_gone();
+}
+
+/* The hit claim of the player of slot 1 on that of slot 0, as session 20 sends it. */
+static size_t claim_message(uint8_t* out) {
+    struct claim c = {.shooter = 1, .weapon = HIT_BULLET, .number = 7, .damage = 2, .power = 2};
+
+    out[0] = 2;
+    out[1] = CHANNEL_HIT_CLAIM;
+    memcpy(out + 2, &c, sizeof c);
+
+    return 2 + sizeof c;
+}
+
+/* Delivers a message of session 20 as `packet`, stamped with `sequence` when it is a sample. */
+static void event_arrives(int packet, uint32_t sequence, const uint8_t* message, size_t length) {
+    uint8_t body[STATE_SAMPLE_MAX] = {0};
+    size_t n = 0;
+
+    if (packet == PACKET_RELAY_STATE) {
+        state_word(body, 5);
+        state_word(body + 4, sequence);
+        n = 8;
+    }
+
+    state_word(body + n, 20);
+    body[n + 4] = RELAY_TYPED;
+    body[n + 5] = 0x50;
+    memcpy(body + n + 6, message, length);
+    assert(mp_net_enqueue(packet, (reader){body, n + 6 + length}));
+}
+
+/* Events go over TCP, and their copies with the movement. Each counts once, whichever is first. */
+static void event_copies(void) {
+    setup();
+    overlay = 41;
+    dme.heroes_ready = room.started = srv.state_relay = srv.state_repeat = 1;
+    GREF(gaddr, SETTINGS) = 0x50000;
+    memset(G(0x500E0), 0xFF, 16);
+    GREF(int16_t, 0x500E0) = 0;
+    GREF(int16_t, 0x500E2) = GREF(int16_t, 0x500E8) = 1;
+    openrac_online.state_send = capture_state;
+    srv.out_len = srv.partial = srv.head = 0;
+    state_writable = 1;
+    start_state(5);
+    rac3_mp_hits_reset();
+    GREF(gaddr, mp_net_map_players()) = 0x60000;
+    GREF(uint8_t, 0x60000 + HERO_IS_LOCAL) = 1;
+
+    uint8_t claim[2 + sizeof(struct claim)];
+    const size_t length = claim_message(claim);
+
+    /* UDP first, then TCP, and the same event sent twice on purpose. */
+    event_arrives(PACKET_RELAY_STATE, 1, claim, length);
+    assert(dme.queued == 1);
+    event_arrives(PACKET_RELAY, 0, claim, length);
+    assert(dme.queued == 1 && dme.events_first == 1);
+    event_arrives(PACKET_RELAY, 0, claim, length);
+    assert(dme.queued == 2);
+    event_arrives(PACKET_RELAY_STATE, 2, claim, length);
+    assert(dme.queued == 2 && dme.events_first == 1 && !dme.drops);
+
+    /* A repeated copy is no new event. */
+    event_arrives(PACKET_RELAY_STATE, 2, claim, length);
+    assert(dme.queued == 2);
+    dme_deliver();
+    assert(!dme.queued && hits.count == 2);
+
+    /* Nobody claims for another player. */
+    const unsigned before = hits.count;
+
+    claim[3] = 0;
+    claim[2] = 1;
+    event_arrives(PACKET_RELAY, 0, claim, length);
+    dme_deliver();
+    assert(hits.count == before);
+
+    /* An event of this console goes both ways, and without UDP only over TCP. */
+    claim_message(claim);
+    mp_net_send_claim(20, claim + 2, length - 2);
+    assert(repeats.count == 1 && state_size == 5 + 12 + 2 + 14 + length);
+    assert(srv.out_len == 5 + 4 + 2 + length && srv.out[4] == PACKET_RELAY);
+    srv.out_len = 0;
+    state_writable = 0;
+    mp_net_send_claim(20, claim + 2, length - 2);
+    assert(repeats.count == 2 && srv.out_len == 5 + 4 + 2 + length);
+
+    /* An older server has no copies. */
+    srv.state_repeat = 0;
+    srv.out_len = 0;
+    mp_repeat_reset();
+    event_arrives(PACKET_RELAY_STATE, 3, claim, length);
+    assert(!dme.queued);
+    start_state(0);
+    rac3_mp_hits_reset();
+    GREF(gaddr, mp_net_map_players()) = 0;
+    openrac_online.state_send = NULL;
+    GREF(gaddr, SETTINGS) = 0;
+    overlay = 39;
+    srv.state_relay = 0;
+    srv.out_len = state_size = 0;
+    mp_net_party_gone();
+}
+
+/* A bundle never grows past the datagram, past 32 packets or past half a second. */
+static void repeat_limits(void) {
+    uint8_t sample[STATE_SAMPLE_MAX] = {0}, out[STATE_BODY_MAX];
+
+    mp_repeat_reset();
+
+    for (uint32_t i = 1; i <= 40; i++) {
+        state_word(sample, 1);
+        state_word(sample + 4, i);
+        mp_repeat_add(sample, 40, 1000);
+    }
+
+    assert(repeats.count == 32 && mp_repeat_pack(NULL, 0, out, sizeof out, 1000) == 5 + 27 * 42);
+    assert(mp_repeat_pack(NULL, 0, out, sizeof out, 1499) == 5 + 27 * 42);
+    mp_repeat_add(sample, 40, 1500);
+    assert(mp_repeat_pack(NULL, 0, out, sizeof out, 1500) == 5 + 42 && repeats.count == 1);
+
+    for (int i = 0; i < 4; i++) {
+        mp_repeat_add(sample, STATE_SAMPLE_MAX, 1500);
+    }
+
+    assert(mp_repeat_pack(NULL, 0, out, sizeof out, 1500) == 5 + 2 * (2 + STATE_SAMPLE_MAX));
+    mp_repeat_reset();
+}
+
+/* Part `flags` of movement packet `number`. */
+static void add_part(uint32_t sequence, uint8_t number, uint8_t flags, int64_t now) {
+    uint8_t sample[48];
+
+    movement_packet(sample, 1, sequence);
+    sample[NUMBER_BYTE] = number;
+    sample[FLAGS_BYTE] = flags;
+    mp_repeat_add(sample, sizeof sample, now);
+}
+
+/* A packet with more ticks takes the place of its parts, and answers tell of a line that fills up. */
+static void repeat_parts(void) {
+    mp_repeat_reset();
+
+    /* The first part ends with a state, which no other has. */
+    add_part(1, 7, FLAGS_PART | FLAGS_FULL, 0);
+    add_part(2, 7, FLAGS_PART, 0);
+    add_part(3, 7, FLAGS_PART | FLAGS_SEAT, 0);
+    add_part(4, 7, FLAGS_PART, 0);
+    assert(repeats.count == 3 && repeats.sample[1].bytes[7] == 3);
+    add_part(5, 7, 0, 0);
+    assert(repeats.count == 3 && repeats.sample[2].bytes[7] == 5);
+    add_part(6, 8, FLAGS_PART, 0);
+    assert(repeats.count == 4);
+
+    /* An ack of a part that is gone still counts for all before it. */
+    mp_repeat_confirm(1, 4, 20);
+    assert(repeats.count == 2 && repeats.sample[0].bytes[7] == 5);
+    assert(!repeats.best_ms);
+    mp_repeat_confirm(1, 6, 20);
+    assert(!repeats.count && repeats.best_ms == 20 && !mp_repeat_crowded(20));
+
+    /* One late answer is only a spike, late ones for a while are a line that fills up. */
+    for (uint32_t i = 0; i < 3; i++) {
+        assert(!mp_repeat_crowded(1000 + 100 * i));
+        add_part(7 + i, 9, 0, 1000 + 100 * i);
+        mp_repeat_confirm(1, 7 + i, 1100 + 100 * i);
+    }
+
+    assert(mp_repeat_crowded(1300) && !mp_repeat_crowded(1300 + CROWDED_FIRST_MS));
+    assert(!repeats.best_ms);
+
+    /* Such a line gets no old packets again. */
+    uint8_t out[STATE_BODY_MAX];
+
+    add_part(11, 9, 0, 1500);
+    add_part(12, 10, 0, 1500 + CROWDED_REPEAT_MS);
+    assert(mp_repeat_pack(NULL, 0, out, sizeof out, 1500 + CROWDED_REPEAT_MS) == 5 + 2 + 48);
+    mp_repeat_confirm(1, 12, 1700);
+
+    /* Without a new answer for a while TCP takes over. */
+    add_part(13, 11, 0, 2000);
+    assert(!mp_repeat_unanswered(2000));
+    add_part(14, 12, 0, 2000 + UNANSWERED_MS);
+    assert(mp_repeat_unanswered(2000 + UNANSWERED_MS));
+    mp_repeat_reset();
 }
 
 static void relay_limits(void) {
@@ -4195,14 +4564,14 @@ static void named_room_test(void) {
     assert(mp_whisper(64, "reply") && !mp_whisper(64, "reply"));
     assert(mp_room_block(64, 7, 1));
     assert(!city_frame(27, (reader){line, sizeof line}));
-    const uint8_t replay[] = {2, 0, 0, 0, 0, 65, 0, 1, 'B', 0, 0,   0,
-                              0, 0, 0, 0, 8, 0,  0, 0, 2,   0, 'H', 'i'};
+    const uint8_t repeated[] = {2, 0, 0, 0, 0, 65, 0, 1, 'B', 0, 0,   0,
+                                0, 0, 0, 0, 8, 0,  0, 0, 2,   0, 'H', 'i'};
     assert(city_frame(26, (reader){list, sizeof list}));
     const uint8_t history_receipt[48] = {0, 0, 0, 65, 0, 0, 0, 2};
 
     for (int i = 0; i < 2; ++i) {
         mp_filters_packet(PARTY_EVIDENCE, (reader){history_receipt, sizeof history_receipt});
-        assert(city_frame(26, (reader){replay, sizeof replay}));
+        assert(city_frame(26, (reader){repeated, sizeof repeated}));
     }
 
     assert(!strcmp(mp_room_lines(&count)[0].text, "Hi") && count == 1);
@@ -4281,6 +4650,473 @@ static unsigned test_network(uint64_t* received, uint64_t* expected) {
     *received = 95;
     *expected = 100;
     return 27;
+}
+
+/* A room message of the game's to every other member, told apart by its last byte. */
+static void send_event(int channel, int tag) {
+    static gaddr data;
+
+    if (!data) {
+        data = openrac_guest_static(16);
+    }
+
+    GREF(uint8_t, data) = 2;
+    GREF(uint8_t, data + 1) = (uint8_t)channel;
+    GREF(uint8_t, data + 7) = (uint8_t)tag;
+    assert(!dme_relay(0x50, -1, data, 8));
+}
+
+/* The last bytes of the game's messages that wait to be sent. */
+static int sent_tags(uint8_t* tags) {
+    int count = 0;
+
+    for (size_t at = 0; at < srv.out_len;) {
+        reader r = {srv.out + at, 4};
+        const size_t n = (size_t)mp_net_rd_i32(&r);
+
+        /* The room's own messages are another kind. */
+        if (srv.out[at + 4] == PACKET_RELAY
+            && (srv.out[at + 9] == RELAY_TYPED || srv.out[at + 9] == RELAY_ROOM_PACKET)) {
+            tags[count++] = srv.out[at + 4 + n - 1];
+        }
+
+        at += 4 + n;
+    }
+
+    return count;
+}
+
+/* After a resume each side gets the events the last connection lost, in order and once. */
+static void replay_test(void) {
+    static const uint8_t lost[] = {2, 4, 6}, later[] = {9, 6, 7};
+
+    setup();
+    openrac_transport stream = {.socket = -1};
+    srv.stream = &stream;
+    srv.state = srv.rooms = srv.verified_index = 1;
+    srv.login = LOGIN_READY;
+    memset(peer_key, 'a', 64);
+    strcpy(room.code, "ABCDEF");
+    openrac_online.active = 1;
+    openrac_online.count = 2;
+    dme.heroes_ready = 0;
+    mp_resume_clear();
+
+    const uint8_t token[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+
+    assert(!mp_resume_offer((reader){token, 8}, 1));
+    mp_resume_repeats();
+    srv.out_len = 0;
+    send_event(CHANNEL_UNIT_MESSAGE, 1);
+    send_event(CHANNEL_UNIT_MESSAGE, 2);
+    send_event(CHANNEL_WEAPON_FIRE, 3);
+
+    /* An event that waits here stays, movement does not. */
+    queue_app(20, 0x50, CHANNEL_UNIT_MESSAGE, 1);
+    mp_replay_receive();
+    assert(dme.queued == 1);
+    mp_net_link_close(&srv);
+    assert(dme.queued == 1 && !srv.out_len);
+
+    /* Meanwhile shots are dropped, and what lasts is kept. */
+    send_event(CHANNEL_UNIT_MESSAGE, 4);
+    send_event(CHANNEL_WEAPON_FIRE, 5);
+    send_event(CHANNEL_DAMAGE_EVENT, 6);
+    assert(!srv.out_len);
+
+    /* The request says how many frames came. */
+    srv.stream = &stream;
+    srv.state = srv.rooms = 1;
+    assert(mp_resume_hello(99) && mp_resume_offer((reader){token, 8}, 1));
+    assert(!memcmp(srv.out + srv.out_len - 4, (const uint8_t[]){0, 0, 0, 1}, 4));
+
+    /* The server has the first frame only. */
+    uint8_t tags[8];
+    const uint8_t info[] = {PARTY_INFO, 0, 6,  'A', 'B', 'C', 'D', 'E', 'F', 0,  0, 0, 10,  2, 0,
+                            0,          0, 10, 0,   1,   'A', 0,   0,   0,   20, 0, 1, 'B', 0, 0};
+    const uint8_t seats[] = {PARTY_SLOTS, 2, 0, 0, 0, 10, 0, 0, 0, 0, 20, 1, 8};
+
+    assert(mp_resume_hello(10) && mp_resume_offer((reader){token, 8}, 1));
+    mp_resume_delivered(1);
+    srv.out_len = 0;
+    mp_net_on_party(&(reader){info, sizeof info});
+    mp_net_on_party(&(reader){seats, sizeof seats});
+    assert(!mp_resume_active() && room.count == 2);
+    assert(sent_tags(tags) == 3 && !memcmp(tags, lost, 3));
+
+    /* The numbers go on from there: 1, the three and the room's own frame make 5. The server gets
+     * one more before the link breaks again. */
+    srv.out_len = 0;
+    send_event(CHANNEL_UNIT_MESSAGE, 8);
+    send_event(CHANNEL_UNIT_MESSAGE, 9);
+    mp_net_link_close(&srv);
+    send_event(CHANNEL_UNIT_MESSAGE, 6);
+    send_event(CHANNEL_UNIT_MESSAGE, 7);
+    srv.stream = &stream;
+    srv.state = srv.rooms = 1;
+    assert(mp_resume_hello(99) && mp_resume_offer((reader){token, 8}, 1));
+    assert(mp_resume_hello(10) && mp_resume_offer((reader){token, 8}, 1));
+    mp_resume_delivered(6);
+    srv.out_len = 0;
+    mp_net_on_party(&(reader){info, sizeof info});
+    mp_net_on_party(&(reader){seats, sizeof seats});
+    assert(sent_tags(tags) == 3 && !memcmp(tags, later, 3));
+
+    mp_reconnect_cancel();
+    mp_resume_clear();
+    mp_net_party_gone();
+    mp_chat_logout();
+    memset(&srv, 0, sizeof srv);
+    srv_up = 0;
+}
+
+/* Breaks the game server's link in a match with session 20, whose frames the server keeps. */
+static void break_link(openrac_transport* stream) {
+    const uint8_t token[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+
+    srv.stream = stream;
+    srv.state = srv.rooms = srv.verified_index = 1;
+    srv.login = LOGIN_READY;
+    memset(peer_key, 'a', 64);
+    strcpy(room.code, "ABCDEF");
+    openrac_online.active = 1;
+    openrac_online.count = 2;
+
+    if (!mp_resume_active()) {
+        mp_resume_clear();
+        assert(!mp_resume_offer((reader){token, 8}, 1));
+        mp_resume_repeats();
+    }
+
+    mp_net_link_close(&srv);
+    assert(mp_resume_active() && !srv.state_repeat);
+}
+
+/* Brings the link back, up to the room's INFO and SLOTS. Session 20 is there, away or gone. */
+static void link_back(openrac_transport* stream, int members, int away) {
+    const uint8_t token[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    const uint8_t info[] = {PARTY_INFO, 0,   6, 'A', 'B', 'C', 'D', 'E', 'F', 0, 0, 0,  10,
+                            2,          0,   0, 0,   10,  0,   1,   'A', 0,   0, 0, 20, 0,
+                            1,          'B', 0, 0,   0,   0,   0,   0,   1,   0, 0, 0,  20};
+    const uint8_t alone[] = {PARTY_INFO, 0, 6, 'A', 'B', 'C', 'D', 'E', 'F', 0, 0, 0,
+                             10,         1, 0, 0,   0,   10,  0,   1,   'A', 0, 0};
+    const uint8_t seats[] = {PARTY_SLOTS, 2, 0, 0, 0, 10, 0, 0, 0, 0, 20, 1, 8};
+    const uint8_t seat[] = {PARTY_SLOTS, 1, 0, 0, 0, 10, 0, 8};
+
+    srv.stream = stream;
+    srv.state = srv.rooms = 1;
+    assert(mp_resume_hello(99) && mp_resume_offer((reader){token, 8}, 1));
+    assert(mp_resume_hello(10) && mp_resume_offer((reader){token, 8}, 1));
+    srv.state_relay = srv.state_repeat = 1;
+
+    if (members == 1) {
+        assert(mp_net_enqueue(PACKET_PARTY, (reader){alone, sizeof alone}));
+        assert(mp_net_enqueue(PACKET_PARTY, (reader){seat, sizeof seat}));
+    } else {
+        /* The epoch and the list of who is away end the packet. */
+        assert(mp_net_enqueue(PACKET_PARTY, (reader){info, sizeof info - (away ? 0 : 9)}));
+        assert(mp_net_enqueue(PACKET_PARTY, (reader){seats, sizeof seats}));
+    }
+}
+
+/* A match on a map whose units and damage messages the game takes. */
+static void start_match(void) {
+    setup();
+    overlay = 40;
+    dme.heroes_ready = room.started = srv.state_relay = srv.state_repeat = 1;
+    GREF(gaddr, SETTINGS) = 0x50000;
+    memset(G(0x500E0), 0xFF, 16);
+    GREF(int16_t, 0x500E2) = GREF(int16_t, 0x500E8) = 1;
+    GREF(gaddr, SETTINGS - 0x1058 + CHANNEL_DAMAGE_EVENT * 4) = 1;
+    GREF(gaddr, SETTINGS - 0x1058 + CHANNEL_UNIT_MESSAGE * 4) = 0x66C110;
+    GREF(gaddr, SETTINGS - 0x1058 + CHANNEL_PLAYER_STATE_STREAM * 4) = 1;
+    GREF(gaddr, SETTINGS - 0x1058 + CHANNEL_WEAPON_FIRE * 4) = 1;
+    GREF(int, unit_classes[0]) = 0x109A;
+    GREF(gaddr, unit_classes[0] + 12) = 1;
+    GREF(gaddr, mp_net_map_players() + 0x140) = 0x20000;
+    GREF(gaddr, 0x20084) = 0x20100;
+    GREF(gaddr, 0x21038) = 0;
+    unit_created = 0;
+    start_state(5);
+}
+
+static void end_match(void) {
+    start_state(0);
+    mp_reconnect_cancel();
+    mp_resume_clear();
+    GREF(gaddr, SETTINGS) = 0;
+    GREF(gaddr, SETTINGS - 0x1058 + CHANNEL_DAMAGE_EVENT * 4) = 0;
+    GREF(gaddr, SETTINGS - 0x1058 + CHANNEL_PLAYER_STATE_STREAM * 4) = 0;
+    GREF(gaddr, SETTINGS - 0x1058 + CHANNEL_WEAPON_FIRE * 4) = 0;
+    overlay = 39;
+    mp_net_party_gone();
+    mp_chat_logout();
+    memset(&srv, 0, sizeof srv);
+    srv_up = 0;
+}
+
+/* What a player did before its own link broke still counts when it is sent again to another who was
+ * away. Movement does not, and nothing of a player who came into a running match. */
+static void away_sender(void) {
+    openrac_transport stream = {.socket = -1};
+
+    start_match();
+    break_link(&stream);
+    link_back(&stream, 2, 1);
+    GREF(int, unit_classes[0]) = 0;
+    queue_app(20, 0x50, CHANNEL_UNIT_MESSAGE, 0);
+    queue_app(20, 0x80, CHANNEL_PLAYER_STATE_STREAM, 0);
+    event_count = 0;
+    dme_deliver();
+    assert(!mp_resume_active() && room.m[1].away && !room.m[1].excluded && dme.reported[1] == 20);
+
+    /* The unit waits for its class like any other. */
+    assert(!event_count && dme.queued == 2 && !dme.drops);
+    GREF(int, unit_classes[0]) = 0x109A;
+    dme_deliver();
+    assert(event_count == 1 && events[0] == CHANNEL_UNIT_MESSAGE);
+    assert(!dme.queued && dme.drops == 1 && dme.dropped_channel[CHANNEL_PLAYER_STATE_STREAM] == 1);
+
+    /* An update that waits for the unit lets the unit pass. */
+    queue_app(20, 0x50, CHANNEL_UNIT_MESSAGE, 1);
+    queue_app(20, 0x50, CHANNEL_UNIT_MESSAGE, 0);
+    dme_deliver();
+    assert(event_count == 2 && dme.queued == 1);
+    unit_created = 1;
+    dme_deliver();
+    assert(event_count == 3 && !dme.queued && dme.drops == 1);
+    unit_created = 0;
+
+    /* The link breaks again before all of it was read. */
+    GREF(int, unit_classes[0]) = 0;
+    queue_app(20, 0x50, CHANNEL_UNIT_MESSAGE, 0);
+    break_link(&stream);
+    assert(dme.queued == 1);
+    link_back(&stream, 2, 1);
+    GREF(int, unit_classes[0]) = 0x109A;
+    dme_deliver();
+    assert(event_count == 4 && events[3] == CHANNEL_UNIT_MESSAGE && !dme.queued);
+
+    /* The game does not know this one yet, and a late joiner has no part in the match. */
+    dme.reported[1] = 0;
+    queue_app(20, 0x50, CHANNEL_UNIT_MESSAGE, 0);
+    dme_deliver();
+    assert(event_count == 4 && dme.drops == 2);
+    dme.reported[1] = 20;
+    room.m[1].excluded = 1;
+    queue_app(20, 0x50, CHANNEL_UNIT_MESSAGE, 0);
+    dme_deliver();
+    room.m[1].away = 0;
+    queue_app(20, 0x50, CHANNEL_UNIT_MESSAGE, 0);
+    dme_deliver();
+    assert(event_count == 4 && dme.drops == 4 && !dme.queued);
+    end_match();
+}
+
+/* The copy of a hit came, and the link breaks before the game took it. The hit itself is thrown
+ * away as the second of the two, so the copy has to stay. */
+static void broken_copies(void) {
+    openrac_transport stream = {.socket = -1};
+    uint8_t hit[2 + 32] = {2, CHANNEL_DAMAGE_EVENT}, shot[2 + 36] = {2, CHANNEL_WEAPON_FIRE};
+
+    start_match();
+    shot[4] = 1;
+
+    /* The first hit is sent again. The second came just before the break. The shots may go. */
+    event_arrives(PACKET_RELAY_STATE, 1, hit, sizeof hit);
+    hit[33] = 1;
+    event_arrives(PACKET_RELAY_STATE, 2, hit, sizeof hit);
+    event_arrives(PACKET_RELAY, 0, hit, sizeof hit);
+    event_arrives(PACKET_RELAY_STATE, 3, shot, sizeof shot);
+    assert(dme.queued == 3 && dme.events_first == 1);
+    break_link(&stream);
+    assert(dme.queued == 2);
+    link_back(&stream, 2, 0);
+    start_state(6);
+    hit[33] = 0;
+    event_arrives(PACKET_RELAY, 0, hit, sizeof hit);
+    event_count = 0;
+    dme_deliver();
+    assert(event_count == 2 && events[0] == CHANNEL_DAMAGE_EVENT && events[1] == events[0]);
+    assert(!dme.queued && dme.events_first == 2);
+
+    /* The same with the hit first: its late copy is of a generation that ended. */
+    hit[33] = 2;
+    start_state(5);
+    event_arrives(PACKET_RELAY, 0, hit, sizeof hit);
+    break_link(&stream);
+    link_back(&stream, 2, 0);
+    start_state(6);
+    event_arrives(PACKET_RELAY_STATE, 4, hit, sizeof hit);
+    dme_deliver();
+    assert(event_count == 3 && !dme.queued);
+
+    /* The next match begins while a copy waits. Its hit came before that, so it counts too. */
+    hit[33] = 3;
+    start_state(0);
+    start_state(5);
+    event_arrives(PACKET_RELAY_STATE, 1, hit, sizeof hit);
+    event_arrives(PACKET_RELAY, 0, hit, sizeof hit);
+    event_arrives(PACKET_RELAY_STATE, 2, shot, sizeof shot);
+    start_state(0);
+    start_state(7);
+    dme_deliver();
+    assert(event_count == 4 && events[3] == CHANNEL_DAMAGE_EVENT && !dme.queued);
+
+    /* The copy came, and then its sender dropped out: the hit counts and the shot does not. */
+    hit[33] = 4;
+    shot[4] = 2;
+    start_state(0);
+    start_state(5);
+    event_arrives(PACKET_RELAY_STATE, 1, hit, sizeof hit);
+    event_arrives(PACKET_RELAY_STATE, 2, shot, sizeof shot);
+    room.m[1].away = 1;
+    event_arrives(PACKET_RELAY, 0, hit, sizeof hit);
+    dme_deliver();
+    room.m[1].away = 0;
+    assert(event_count == 5 && events[4] == CHANNEL_DAMAGE_EVENT && !dme.queued);
+
+    /* TCP stands still while copies go on for many seconds. Then all the events come at once. */
+    for (int tcp = 0; tcp < 2; tcp++) {
+        for (int i = 0; i < 600; i++) {
+            hit[32] = (uint8_t)(1 + i / 256);
+            hit[33] = (uint8_t)i;
+            event_arrives(tcp ? PACKET_RELAY : PACKET_RELAY_STATE, 100 + i, hit, sizeof hit);
+            event_count = 0;
+            dme_deliver();
+            assert(event_count == !tcp && !dme.queued);
+        }
+    }
+
+    /* Who left meanwhile holds up nobody, neither with a copy here nor with what comes again. */
+    hit[33] = 5;
+    event_arrives(PACKET_RELAY_STATE, 3, hit, sizeof hit);
+    break_link(&stream);
+    link_back(&stream, 1, 0);
+    queue_app(20, 0x50, CHANNEL_UNIT_MESSAGE, 0);
+    dme.heroes_ready = 0;
+    dme_deliver();
+    assert(room.count == 1 && !dme.queued && srv.stream);
+    end_match();
+}
+
+/* TCP can bring what is old, as it stands still while UDP goes on. */
+static void late_events(void) {
+    uint8_t change[2 + 28] = {2, CHANNEL_PLAYER_STATE_CHANGE, 1, 0};
+    uint8_t vehicle[2 + 36] = {2, CHANNEL_VEHICLE_UPDATE};
+    uint8_t* const packet = change + 2 + CHANGE_PACKET;
+    uint8_t* const time = vehicle + 2 + VEHICLE_TIME;
+
+    start_match();
+
+    /* The copy of a later state came, so the earlier one does nothing. The next one counts, also
+     * when the game's number starts again. */
+    *packet = 250;
+    event_arrives(PACKET_RELAY_STATE, 1, change, sizeof change);
+    assert(dme.queued == 1);
+    *packet = 240;
+    event_arrives(PACKET_RELAY, 0, change, sizeof change);
+    assert(dme.queued == 1 && dme.drops == 1);
+    *packet = 3;
+    event_arrives(PACKET_RELAY, 0, change, sizeof change);
+    assert(dme.queued == 2 && dme.drops == 1);
+
+    /* The other player of the same console has numbers of its own. */
+    *packet = 240;
+    change[2 + CHANGE_PLAYER] = 2;
+    event_arrives(PACKET_RELAY, 0, change, sizeof change);
+    assert(dme.queued == 3 && dme.drops == 1);
+
+    /* The same for a vehicle's place, by its time. The gunner's aim is another thing. */
+    vehicle[2 + VEHICLE_UID + 3] = 0x13;
+    *time = 90;
+    event_arrives(PACKET_RELAY_STATE, 2, vehicle, sizeof vehicle);
+    *time = 80;
+    event_arrives(PACKET_RELAY, 0, vehicle, sizeof vehicle);
+    assert(dme.queued == 4 && dme.drops == 2);
+    vehicle[2 + VEHICLE_FLAGS] = VEHICLE_AIM;
+    event_arrives(PACKET_RELAY, 0, vehicle, sizeof vehicle);
+    *time = 100;
+    vehicle[2 + VEHICLE_FLAGS] = 0;
+    event_arrives(PACKET_RELAY, 0, vehicle, sizeof vehicle);
+    assert(dme.queued == 6 && dme.drops == 2);
+    end_match();
+}
+
+/* The number of a new generation comes over TCP, so the movement of that generation can be here
+ * first. It counts at once, but not in the next match. */
+static void early_generation(void) {
+    uint8_t sample[48];
+
+    start_match();
+    movement_packet(sample, 5, 10);
+    assert(mp_net_enqueue(PACKET_RELAY_STATE, (reader){sample, sizeof sample}));
+    movement_packet(sample, 6, 1);
+    assert(mp_net_enqueue(PACKET_RELAY_STATE, (reader){sample, sizeof sample}));
+    assert(dme.queued == 2 && !dme.drops);
+    event_count = 0;
+    dme_deliver();
+    assert(event_count == 2 && !dme.queued);
+    start_state(6);
+    assert(state_known(&dme.movement[1], 20, 6, 1) && state_known(&dme.movement[1], 20, 5, 11));
+
+    /* Not heard for as long as a countdown takes: this may be another match. */
+    dme.movement[1].heard_ms -= NEXT_MATCH_MS;
+    movement_packet(sample, 7, 1);
+    assert(mp_net_enqueue(PACKET_RELAY_STATE, (reader){sample, sizeof sample}));
+    assert(!dme.queued && dme.drops == 1);
+    start_state(7);
+    assert(mp_net_enqueue(PACKET_RELAY_STATE, (reader){sample, sizeof sample}));
+    assert(dme.queued == 1);
+    start_state(0);
+    movement_packet(sample, 8, 1);
+    assert(mp_net_enqueue(PACKET_RELAY_STATE, (reader){sample, sizeof sample}));
+    dme_deliver();
+    assert(!dme.queued && event_count == 2);
+    end_match();
+}
+
+/* An older game has two players on one console, whose datagrams can swap places. */
+static void swapped_seats(void) {
+    start_match();
+    openrac_online.state_receive = receive_state;
+    bundle_arrives(5, 2, 2, 0);
+    state_size = movement_packet(state_body, 5, 1);
+    state_body[39] = 2;
+    mp_net_drain_state();
+    assert(dme.queued == 2 && !dme.drops);
+    openrac_online.state_receive = NULL;
+    end_match();
+}
+
+/* A message that nothing resolves costs one connection, not every one after it. */
+static void unresolved_test(void) {
+    openrac_transport stream = {.socket = -1};
+
+    start_match();
+    break_link(&stream);
+    link_back(&stream, 2, 0);
+    GREF(int, unit_classes[0]) = 0;
+    queue_app(20, 0x50, CHANNEL_UNIT_MESSAGE, 0);
+    queue_app(30, 0x50, CHANNEL_MATCH_STATE, 0);
+    queue_app(30, 0x50, CHANNEL_MATCH_STATE, 0);
+    dme_deliver();
+    assert(dme.queued == 3 && srv.stream);
+
+    for (net_event* e = dme.first; e; e = e->next) {
+        e->since -= 31000;
+    }
+
+    dme_deliver();
+    assert(dme.queued == 2 && !srv.stream && mp_resume_active());
+
+    /* Nobody knows the sender of the other two. */
+    dme_deliver();
+    assert(dme.queued == 1);
+    link_back(&stream, 2, 0);
+    dme_deliver();
+    assert(!dme.queued && srv.stream && !mp_resume_active());
+    end_match();
 }
 
 static void reconnect_test(void) {
@@ -5300,6 +6136,7 @@ int main(int argc, char** argv) {
     burst();
     lifetime();
     units();
+    players_pass_units();
     test_match_keyboard();
     test_chat_return();
     admission();
@@ -5327,6 +6164,10 @@ int main(int argc, char** argv) {
     offline_player();
     state_sends();
     state_receive();
+    state_repeats();
+    event_copies();
+    repeat_limits();
+    repeat_parts();
     relay_limits();
     retry_write(&stream);
     backpressure();
@@ -5335,6 +6176,13 @@ int main(int argc, char** argv) {
     mp_net_link_close(&srv);
     close(pair[1]);
     reconnect_test();
+    replay_test();
+    away_sender();
+    broken_copies();
+    late_events();
+    early_generation();
+    swapped_seats();
+    unresolved_test();
     match_test();
     browser_test();
     puts("rac3 network core passed");

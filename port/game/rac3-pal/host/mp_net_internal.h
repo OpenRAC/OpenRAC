@@ -310,6 +310,7 @@ void rac3_mp_profile_camera_defaults(gaddr record); /* mp_fixes.c */
 #define OFFER_QUICK_MATCH 128
 #define EXT_MODERATOR 0x1000 /* Read MP_MODERATOR in the rosters EXT_ADMIN extends. */
 #define EXT_VOICE_MUTE 0x2000
+#define EXT_STATE_REPEAT 0x8000 /* Movement datagrams repeat what is not confirmed (mp_repeat.h). */
 #define EXT_MAPS 0x10000 /* Custom maps, game link only. Constant, as a resume compares it. */
 #define OFFER_ROOMS 16
 #define OFFER_INVITES 32
@@ -418,6 +419,7 @@ typedef struct {
     int32_t account;    /* This peer's confirmed id. A city may be behind the hub's name feed. */
     int verified_index; /* The authenticated peer announced signed-result schema 1. */
     int state_relay;    /* The authenticated offer negotiated movement. */
+    int state_repeat;   /* It also negotiated repeats. */
     int filters, locked, unlocking;
     int rooms, invites;                    /* Game link only, negotiated after HELLO. */
     int admin, protocol_min, protocol_max; /* Versioned HELLO reply, game server only. */
@@ -719,11 +721,17 @@ typedef struct net_event {
     uint8_t bytes[];
 } net_event;
 
-/* One sender spans both paths and both local seats. */
+/* One sender spans both paths and both local seats. Its packets of an older generation are taken
+ * until its first of a newer one, so a join or a leave loses nothing in flight. */
 struct state_window {
+    int32_t from; /* The session the window belongs to. */
+    uint32_t generation;
+    int64_t heard_ms; /* When its last new packet came. */
     uint64_t seen;
-    uint32_t high, latest[2];
+    uint32_t high, latest[3]; /* The two local players and the events between them. */
     unsigned locals;
+    uint8_t number[2]; /* The game's own number of each local player's newest packet, */
+    unsigned numbered; /* for those that sent one. */
 };
 
 struct net_dme_state {
@@ -742,10 +750,18 @@ struct net_dme_state {
     } scores;
 
     uint32_t state_generation, state_sequence;
+    uint32_t state_first;     /* The generation this console's match started with. */
     int fair_activity;        /* The server explicitly requested idle summaries. */
     uint32_t fair_generation; /* Zero until this room negotiates observations. */
     struct state_window movement[ROOM_MAX];
+    int one_way; /* The last movement went over UDP that is answered, or over TCP only. */
+    int sender;  /* The DME client whose message the game handles now, -1 outside of one. */
     unsigned state_drops;
+
+    /* Movement of this session: arrived twice, saved by a repeat, never arrived. */
+    unsigned state_doubles, state_repaired, state_lost;
+
+    unsigned events_first; /* Events whose copy on UDP came before them. */
     int64_t retry_players;
     uint32_t generation;             /* changes at the party boundary, never on an overlay load */
     int32_t player_object[ROOM_MAX]; /* ClientInfo.playerObject, indexed by DME client. */
@@ -834,6 +850,9 @@ void mp_resume_clear(void);
 void mp_resume_endpoint(const char* host, const char* port);
 int mp_resume_hello(int32_t id);
 /* A temporary greeting must not clear the held player's voice restriction. */
+void mp_resume_repeats(void);
+int mp_resume_repeating(void);
+void mp_resume_delivered(uint32_t count);
 int mp_resume_temporary(void);
 int mp_resume_offer(reader body, int offered);
 int mp_resume_drop(void);
@@ -852,6 +871,11 @@ int mp_net_log(void);
 /* Send a native room message to a session, or broadcast to target zero. */
 void rac3_mp_net_slot_update(int local, int team, int skin, int state, gaddr name, gaddr clan);
 void rac3_mp_net_room_send(int32_t target, int kind, const uint8_t* bytes, int length);
+/* Sends a hit claim (mp_hits.h) to the target's session. */
+void mp_net_send_claim(int32_t target, const uint8_t* claim, size_t length);
+/* Sends the first ticks of a movement packet (mp_playback.c) to everyone who can use them. A `spare`
+ * one only makes them come sooner, and a busy line does without. Returns whether it went out. */
+int mp_net_send_part(const uint8_t* packet, size_t length, int spare);
 
 /* Returns the host's steady clock in milliseconds (PACKET_TIME, the room's clock, every wait). */
 int64_t mp_net_host_ms(void);
@@ -864,6 +888,14 @@ void mp_net_srv_begin(int id, int opcode);
 
 /* Starts a frame to the hub; mp_net_srv_end sends it. */
 void mp_net_hub_begin(int id, int opcode);
+
+/* Writes a word of a relay header, which is in network byte order. */
+static inline void state_word(uint8_t* out, uint32_t value) {
+    out[0] = (uint8_t)(value >> 24);
+    out[1] = (uint8_t)(value >> 16);
+    out[2] = (uint8_t)(value >> 8);
+    out[3] = (uint8_t)value;
+}
 
 /* Append a byte, a big-endian 32-bit or 64-bit field, bytes or a string to the frame being written. */
 void mp_net_srv_u8(int v);
@@ -964,6 +996,8 @@ void mp_net_obj_depart(int client, int32_t session);
 int mp_net_obj_reconcile(void);
 /* Base of the current map's hero pointer array, or zero outside an online map. */
 gaddr mp_net_map_players(void);
+/* The loaded map's player of a slot, or 0. */
+gaddr mp_net_map_player(int slot);
 
 /* Applies a PACKET_PARTY frame to the room. */
 void mp_net_on_party(reader* r);
@@ -1134,6 +1168,8 @@ void mp_net_dme_callback(int32_t fn, int32_t w0, int32_t w4, int32_t w8);
 
 /* Tells the game which members came into or went from the session. */
 void mp_net_dme_report_members(void);
+/* A member is gone. What it sent and still waits here is dropped. */
+void mp_net_dme_retire(int32_t id);
 /* Accept a party or relay frame, or return zero to retain the frame for the next pump. */
 int mp_net_enqueue(int packet, reader r);
 void mp_net_drain_state(void);

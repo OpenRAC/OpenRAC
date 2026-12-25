@@ -8,6 +8,7 @@
  * Owns the store (`objs`, `obj_type`), the wide game settings object (`gs_wide`, mp_wide.c) and the
  * ids it hands out. The room's packets that carry them are RELAY_OBJECT* (mp_protocol.h). */
 
+#include "mp_hits.h"
 #include "mp_net_internal.h"
 #include "openrac/game_host.h"
 
@@ -52,6 +53,16 @@ gaddr mp_net_map_players(void) {
         return 0;
     }
     return map_players[map - 40];
+}
+
+gaddr mp_net_map_player(int slot) {
+    const gaddr players = mp_net_map_players();
+
+    if (!players || slot < 0 || slot >= GAME_CLIENTS) {
+        return 0;
+    }
+
+    return GREF(gaddr, rac3_mp_wide_address(players + 4u * (unsigned)slot, MAP_PLAYERS_TABLE));
 }
 
 /* The object callbacks index the NetPlayer array by gameplay slot. */
@@ -413,6 +424,10 @@ int mp_net_obj_reconcile(void) {
     const gaddr gs = GREF(gaddr, SETTINGS);
     const gaddr players = mp_net_map_players();
     if (!dme.joined || !gs || !players || !GREF(gaddr, ATTACH_CALLBACK)) {
+        if (dme.heroes_ready) {
+            rac3_mp_hits_reset();
+        }
+
         dme.heroes_ready = 0;
         return 0;
     }

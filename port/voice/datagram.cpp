@@ -14,6 +14,7 @@
 #else
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
@@ -235,5 +236,20 @@ Bytes Socket::receive(Packet& packet) {
         0
     );
     return size > 0 ? Bytes(packet).first(static_cast<std::size_t>(size)) : Bytes{};
+}
+
+bool Socket::wait(std::chrono::milliseconds time) const {
+    if (handle_ == UINTPTR_MAX) {
+        return false;
+    }
+
+    const int limit = static_cast<int>(time.count());
+#ifdef _WIN32
+    WSAPOLLFD ready{handle_, POLLRDNORM, 0};
+    return WSAPoll(&ready, 1, limit) >= 0;
+#else
+    pollfd ready{static_cast<int>(handle_), POLLIN, 0};
+    return ::poll(&ready, 1, limit) >= 0;
+#endif
 }
 }  // namespace openrac::voice

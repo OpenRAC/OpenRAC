@@ -36,6 +36,7 @@ import shutil
 import signal
 import subprocess
 import sys
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
@@ -45,7 +46,13 @@ import menus
 # The walk of a match, in frames after the online menu: the host's way through CREATE GAME, then
 # READY and START; the guest's through FIND GAME to the first game, then READY.
 HOST = "0:down,20:down,40:cross,160:circle,1200:start"
+# The same with the page's Mode one to the right: Capture the Flag.
+HOST_CTF = "0:down,20:down,40:cross,160:down,180:down,200:right,240:circle,1200:start"
 GUEST = "0:down,520:cross,700:cross,1000:circle"
+# The same with two players on each screen: the page's sixth row below the name, and the list's fourth
+# filter. The second players only move in the match.
+HOST_SPLIT = "0:down,20:down,40:cross," + ",".join(f"{160 + 20 * n}:down" for n in range(6)) + ",300:right,340:circle,1200:start"
+GUEST_SPLIT = "0:down,520:cross,640:square,680:down,700:down,720:down,740:right,780:square,820:cross,1100:circle"
 # The same with the server's own map: MAP is CREATE GAME's second option, and the server's maps are
 # before the first of the disc's. The guest and the host wait for the download.
 HOST_MAP = "0:down,20:down,40:cross,100:down,130:left,200:circle,1500:start"
@@ -77,32 +84,43 @@ def login(version: str) -> tuple[str, int]:
     return spec, timeline[-1][2]
 
 
-def play(name: str, spec: str, a: argparse.Namespace, port: int) -> dict:
-    """Runs one client and returns what became of it."""
+def play(name: str, spec: str, a: argparse.Namespace, port: int,
+         started: Callable[[subprocess.Popen], None] = lambda process: None,
+         extra: Callable[[int], str] = lambda menu: "", address: str = "127.0.0.1",
+         second: Callable[[int], str] | None = None) -> dict:
+    """Runs one client and returns what became of it. STARTED is given its process, and EXTRA returns
+    more presses for the frame of the online menu, SECOND those of a second player on this screen."""
     where = a.out / name
     shutil.rmtree(where, ignore_errors=True)
     for folder in ("shots", "card", "controls", "home"):
         (where / folder).mkdir(parents=True)
-    (where / "settings.ini").write_text(f"window_size = {a.window_size}\naspect = {a.aspect}\n")
+    lines = [f"window_size = {a.window_size}", f"aspect = {a.aspect}", *getattr(a, "options", ())]
+    (where / "settings.ini").write_text("\n".join(lines) + "\n")
     way_in, menu = login(a.version)
     if not a.ask_rules:
-        menus.accept_rules(a.out / "server", port, where / "home")
+        menus.accept_rules(a.out / "server", port, where / "home", address)
     env = {k: v for k, v in os.environ.items() if not k.startswith("OPENRAC_")}
     env |= {
         "OPENRAC_HIDDEN": "1", "SDL_AUDIO_DRIVER": "dummy", "SDL_AUDIODRIVER": "dummy",
-        "OPENRAC_SERVER": f"127.0.0.1:{port}",
-        "OPENRAC_PRESS": ",".join(filter(None, (way_in, presses(spec, menu)))),
+        "OPENRAC_SERVER": f"{address}:{port}",
+        "OPENRAC_PRESS": ",".join(filter(None, (way_in, presses(spec, menu), extra(menu)))),
         "OPENRAC_RAC3_PROFILE": name, "OPENRAC_RAC3_MP_SCREENS": "1", "OPENRAC_RAC3_NET_LOG": "1",
-        "OPENRAC_SHOT": f"60:{where / 'shots' / 'shot'}",
     } | menus.own_data_home(where / "home") | dict(pair.split("=", 1) for pair in a.env)
+    if second:
+        env["OPENRAC_PRESS2"] = second(menu)
+    if getattr(a, "shots", True):
+        env["OPENRAC_SHOT"] = f"60:{where / 'shots' / 'shot'}"
     command = [str(a.exe.resolve()), "--data", str(a.data.resolve()), "--cards", str(where / "card"),
                "--controls", str(where / "controls"), "--settings", str(where / "settings.ini"),
                "--no-mods", "--window", "--skip-movies", "--frames", str(menu + a.frames)]
     with (where / "run.log").open("w") as log:
+        process = subprocess.Popen(command, env=env, cwd=where, stdout=log, stderr=subprocess.STDOUT)
+        started(process)
         try:
-            code = subprocess.run(command, env=env, cwd=where, stdout=log, stderr=subprocess.STDOUT,
-                                  timeout=a.timeout, check=False).returncode
+            code = process.wait(a.timeout)
         except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
             code = None
     print(f"{name}: exit {code}, online menu at frame {menu}, {where}")
     return {"name": name, "code": code, "log": where / "run.log"}

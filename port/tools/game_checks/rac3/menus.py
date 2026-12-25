@@ -488,7 +488,7 @@ def own_data_home(folder: Path) -> dict[str, str]:
     return {"HOME" if sys.platform == "darwin" else "XDG_DATA_HOME": str(folder)}
 
 
-def accept_rules(where: Path, port: int, home: Path) -> None:
+def accept_rules(where: Path, port: int, home: Path, address: str = "127.0.0.1") -> None:
     """Write the game's list of servers (host/mp_known.c) into the data home HOME, as after the player
     accepted the rules of a walker's own server: its TLS key (SHA-256 of the leaf's
     SubjectPublicKeyInfo, the key the port checks) and its policy (SHA-256 of rules, NUL, privacy).
@@ -505,7 +505,7 @@ def accept_rules(where: Path, port: int, home: Path) -> None:
     folder = home / ("Library/Application Support/OpenRAC" if sys.platform == "darwin" else "openrac")
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "rac3-servers.txt").write_text(
-        f"1\n127.0.0.1\t{port}\t0\t{hashlib.sha256(spki).hexdigest()}\t{policy}\tMenu walker\n")
+        f"1\n{address}\t{port}\t0\t{hashlib.sha256(spki).hexdigest()}\t{policy}\tMenu walker\n")
 
 
 def mp_problems(step: Step, state: dict) -> list[str]:
@@ -728,8 +728,9 @@ class LocalServer:
                  "--hub-port", str(self.port + 7), "--http-port", str(self.port + 1),
                  "--ui-directory", str(self.ui), "--debugging", "true"],
                 cwd=self.where, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                # Its website takes any free ports, so that several servers can run at once.
-                env={**os.environ, "API_PORT": "0", "ADMIN_WEB_PORT": "0", **settings})
+                # Its website takes any free ports, so that several servers can run at once. It listens on
+                # one address, so that badlink.py can have its port on another.
+                env={**os.environ, "HOST": "127.0.0.1", "API_PORT": "0", "ADMIN_WEB_PORT": "0", **settings})
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
             if self.proc.poll() is not None:

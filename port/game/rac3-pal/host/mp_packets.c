@@ -11,6 +11,8 @@
 #include "mp_custom_map.h"
 #include "mp_known.h"
 #include "mp_net_internal.h"
+#include "mp_repeat.h"
+#include "mp_replay.h"
 #include "mp_rules.h"
 #include "mp_score_pings.h"
 #include "mp_text.h"
@@ -551,12 +553,20 @@ static void login_offer(net_link* link, reader* r) {
      * first so discovery checks the same token and policy with either server. */
     link->quick_match = link->chat = link->notices = 0;
     int rebind = 0;
+    size_t flags_after = 0;
+    /* A server that repeats says before that byte how many of our frames it has. */
+    if (link == &srv && mp_resume_repeating()
+        && r->n == OFFER_RESUME_BYTES + OFFER_POLICY_BYTES + 4 + 1) {
+        reader count = {r->p + OFFER_RESUME_BYTES + OFFER_POLICY_BYTES, 4};
 
+        mp_resume_delivered((uint32_t)mp_net_rd_i32(&count));
+        flags_after = 4;
+        r->n -= 4;
+    }
     if (link == &srv
         && (r->n == OFFER_RESUME_BYTES + 1
             || r->n == OFFER_RESUME_BYTES + OFFER_POLICY_BYTES + 1)) {
-        const unsigned offer = r->p[--r->n];
-
+        const unsigned offer = r->p[--r->n + flags_after];
         link->chat = offer & OFFER_CHAT;
         link->filters = !!(offer & OFFER_FILTERS);
         link->quick_match = link->filters && (offer & OFFER_QUICK_MATCH);
@@ -952,6 +962,12 @@ static void on_frame(int id, reader* r) {
 
                 srv.state_relay = r->n == 81 && version == 1 && session == srv.session
                                   && (extensions & required) == required;
+                srv.state_repeat = srv.state_relay && (extensions & EXT_STATE_REPEAT);
+                mp_repeat_reset();
+
+                if (srv.state_repeat) {
+                    mp_resume_repeats();
+                }
 
                 if (openrac_online.voice_setup) {
                     openrac_online.voice_setup(srv.stream, r->p, r->n);
@@ -966,9 +982,16 @@ static void on_frame(int id, reader* r) {
                 const uint32_t generation = (uint32_t)mp_net_rd_i32(r);
 
                 if (generation != dme.state_generation) {
+                    /* A match starts or ends here. Between two generations of one match the
+                     * windows and the unconfirmed packets stay, so nothing in flight is lost. */
+                    if (!generation || !dme.state_generation) {
+                        dme.state_first = generation;
+                        memset(dme.movement, 0, sizeof dme.movement);
+                        mp_repeat_reset();
+                    }
+
                     dme.state_generation = generation;
                     dme.state_sequence = 0;
-                    memset(dme.movement, 0, sizeof dme.movement);
 
                     if (mp_net_log()) {
                         rac3_mp_log(
@@ -1200,6 +1223,10 @@ static int link_pump(net_link* l, void (*on)(int, reader*)) {
                     && r.p[0] < PARTY_CREATE2))) {
             if (!mp_net_enqueue(p[4], r)) {
                 break;
+            }
+
+            if (p[4] == PACKET_RELAY) {
+                mp_replay_receive();
             }
         } else {
             on(p[4], &r);

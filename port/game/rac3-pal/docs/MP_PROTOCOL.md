@@ -484,7 +484,7 @@ unknown or oversized closes the connection.
 | 3 | `PACKET_DATA` | — | C→S / S→C | Host-star game data: a member's goes to the host (target ignored); the host's to target 0 (all others) or one session. Server `handleData` | C→S: target `s32`, bytes to the end; S→C: sender `s32`, bytes | no | C |
 | 4 | `PACKET_ERROR` | - | S→C | A refused request; `u8` reason ([table](#l1-error)). Port `on_frame`: answers a pending LOBBY_GAME_JOIN_REQUEST with -978 for an incorrect room password, -991 for throttling or -977 for unavailable, a pending LOBBY_GAME_CREATE_REQUEST with -987, a pending list with NoResult | reason `u8` (string follows for 6 and 15) | yes | C |
 | 5 | `PACKET_TIME` | - | both | Keep the connection active and sample the server clock. A zero echo belongs to the loading keep-alive. | client ms s64, reply appends server ms s64 and the optional [RTT nonce](#room-policy-and-moderation) | yes | C |
-| 6 | `PACKET_UDP` | - | S→C | The port reads the features and checks game policy. Voice and movement use a separate secure offer. | token s64, port s32, features u8, optional resume token s64, optional [policy string](#server-status-packet-16), optional [chat flags u8](#text-chat-and-player-cards) | yes | C |
+| 6 | `PACKET_UDP` | - | S→C | The port reads the features and checks game policy. Voice and movement use a separate secure offer. | token s64, port s32, features u8, optional resume token s64, optional [policy string](#server-status-packet-16), on a resume optional [count](#sent-again) s32, optional [chat flags u8](#text-chat-and-player-cards) | yes | C |
 | 7 | `PACKET_RELAY` | - | both | One party member to one or all other members over TCP. The server supplies the identity of the sender. | target session s32 (0 for broadcast) or sender session s32 on receive, then [layer 6](#l6) | yes | C |
 | 8 | `PACKET_REGIONS` | - | C→hub / hub→C | The region list (the game's city list). Port: `mp_net_lobby_request` 1/0x8C LOBBY_CITY_LIST_REQUEST sends it when the server's feature bit 16 is set; `on_frame` turns the answer into LOBBY_CITY_LIST_ENTRY records. Server: `RegionController.list` | C→S: family string (`rac3-60-1`); S→C: count `u8`, per region: name string, host string (empty = the hub's address), port `s32`, players `s32`, followed after all regions by an optional string per server for its display name | yes | V |
 | 9 | `PACKET_REGISTER` | - | region→hub | A region registers as its first frame. Heartbeats follow on the same link. | key string, name string, host string, port `s32`, players `s32`, optional server name string | no (server to server) | V |
@@ -519,10 +519,10 @@ launch shows their names locally and sends no HELLO.
 Both discs send HELLO **254** for discovery and **255** on the game link. After the mod string
 `none` the big-endian u32 is **48** on the first connection (signed results plus
 room policies, because the configured address may be a locked standalone game
-server; a hub can ignore it) and **98303** (`00 01 7f ff`, including Quick Match, with
+server; a hub can ignore it) and **131071** (`00 01 ff ff`, including Quick Match, with
 [lobby rooms and invitations](MP_LOBBY.md)) on the game link.
 Older clients can send 126 without the word, or 254 with mask 15, 31 or 1039.
-TCP 20 still grants up to **7**.
+TCP 20 grants up to **32775** (bits 1, 2, 4 and 32768).
 TCP 24 announces pings independently, even when UDP is unavailable.
 
 Read numbers within their own field. Flag values are masks in decimal unless marked
@@ -583,6 +583,7 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | HELLO u32 | 4096 | EXT_MODERATOR | Accept the moderator badge in TLS rosters |
 | HELLO u32 | 8192 | EXT_VOICE_MUTE | Requires TLS and EXT_ADMIN. Receive the effective voice mute on TCP 28, command 11. |
 | HELLO u32 | 16384 | EXT_QUICK_MATCH | Request a suitability bit for Quick Match |
+| HELLO u32 | 32768 | EXT_STATE_REPEAT | Requires EXT_RELAY_STATE. [Repeated movement](#repeated-movement) |
 | HELLO u32 | 65536 | EXT_MAPS | [Custom maps](#custom-maps) on TCP 32. Works without keys. |
 | TCP 6 features u8 | 1 | FEATURE_KICK | Host kick |
 | TCP 6 features u8 | 2 | FEATURE_RESUME | Server supports session return |
@@ -610,7 +611,7 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | Legacy UDP kind | 0, 1 | BIND, STATE | Token and host routing |
 | Secure UDP kind | 0 | BIND | Endpoint, listening flag and acknowledgement |
 | Secure UDP kind | 1 | VOICE | Opus audio |
-| Secure UDP kind | 2 | RELAY_STATE | Movement or eight-byte path probe |
+| Secure UDP kind | 2 | RELAY_STATE | Movement, a movement bundle or an eight-byte path probe |
 | Secure UDP kind | 3 | STATUS | Speaker waiting or muted |
 | PING flags | 0x03, 0x04, 0xf8 | Kind, cancel, local ordinal | Low two bits select the icon, bit 2 cancels, upper five bits select the local player |
 
@@ -696,7 +697,7 @@ a notice and is told to the host's own program (`UI_HOOK`). Pointer input, clipb
 changes and selections stay local.
 
 **Structured notices.** The game link requests `EXT_NOTICES` (64) beside
-CLIENT_CHAT. The game sends extension word 98303 and discovery stays at 48.
+CLIENT_CHAT. The game sends extension word 131071 and discovery stays at 48.
 The server acknowledges with `OFFER_NOTICES` (8) in the final offer byte, and
 only then may a NOTICE carry, after its text (at most 256 characters, 1024 UTF-8
 bytes), a kind u8 (INFO 0, WARNING 1, MAINTENANCE 2) and an action string, empty
@@ -803,9 +804,9 @@ the loaded overlay after PAL60 normalization. The columns are the following.
 * Rules use the settings object through PAL 00241640 or NTSC-U 002417C0
   (MP_NAMES.md, SETTINGS, and mp_core/net/game_settings.c). Include map, mode, rules
   and create options. Exclude addresses, player arrays, state, both start
-  clocks, talking mask and object ID. The fix byte reads the wrappers'
-  OPENRAC_RAC3_MP_STOCK and fix_mp_input_delay settings. Camera preferences
-  do not affect this check.
+  clocks, talking mask and object ID. The fix byte is 0 with
+  OPENRAC_RAC3_MP_STOCK and 3 without. The player's own
+  camera settings do not affect this check.
 
 <a id="l1-account"></a>**Player login (C).** The hub and game server each answer HELLO
 with a session id and a UDP offer. A service that advertises `FEATURE_KEYS` over authenticated
@@ -916,7 +917,7 @@ This exchange carries no match results or server location.
 | 7 | `PARTY_FIND` | - | C→S | Join the oldest party of the family with room, else host one | family string, optional local players u8 | Find Game uses LIST then JOIN | C |
 | 8 | `PARTY_LIST` | - | C→S / S→C | The family's parties with room (not the asker's own), oldest first, at most 32. Port: LOBBY_GAME_LIST_REQUEST (1/0xEA) → `PARTY_LIST` with adverts; `on_list` → one LOBBY_GAME_LIST_ENTRY record per party whose advert parses (version 1) | C→S: family string, flags `u8` (bit 0 = with adverts); S→C: count `u8`, per party: code string, host name string, players `u8` (sessions on older servers), max size `u8`, description string, then (adverts) length `u16` + advert bytes ([format](#l6-advert)) | yes | V |
 | 9 | `PARTY_HOST_CHANGED` | - | C→S / S→members | C→S (host only): who may follow it, or a new host declining; S→C: the new host. Port: `room.host`, host callback (+0x30) | C→S: decline `u8`, count `u8`, ids `s32`; S→C: new host id `s32`, epoch `s32` | yes | C |
-| 10 | `PARTY_RESUME` | - | C→S / S→members | Come back after a drop (clients that set `PACKET_HELLO` bit 0) | C→S: code string, session id `s32`, resume token `s64`; S→C: id `s32`, `u8` 0 dropped / 1 back | both | C |
+| 10 | `PARTY_RESUME` | - | C→S / S→members | Come back after a drop (clients that set `PACKET_HELLO` bit 0) | C→S: code string, session id `s32`, resume token `s64`, optional [count](#sent-again) `s32`; S→C: id `s32`, `u8` 0 dropped / 1 back | both | C |
 | 11 | `PARTY_KICK` | — | C→S | Host removes a member | member id `s32` | no | C |
 | 12 | `PARTY_KICKED` | — | S→member | The host removed you. Port: as `PARTY_END` | — | yes | C |
 | 13 | `PARTY_ADVERT` | - | C→S | Host sets the opaque bytes `PARTY_LIST` shows (≤ 512). Port `mp_net_lobby_send_advert`: after LOBBY_GAME_CREATE_REQUEST's `PARTY_INFO`, and when a LOBBY_GAME_REPORT changes the game | advert bytes to the end ([format](#l6-advert)) | yes | V |
@@ -1022,8 +1023,8 @@ bytes `01 00`. A decline alone leaves its client slot intact. Only staging can
 move the new host's primary hero to slot zero.
 
 With [TLS resume](MP_LOBBY.md) the port keeps the guest generation through a drop,
-reconciles the INFO and SLOTS snapshot, and resends local objects. Historical
-in-match events are unavailable. Older links retain their original disconnect handling.
+reconciles the INFO and SLOTS snapshot, and resends local objects. With
+[repeats](#sent-again) it also gets the events it missed. Older links retain their original disconnect handling.
 
 **Clock.** The game thread probes twice before admission, then normally every two seconds.
 Only a matching outstanding nonzero echo with RTT at most 1,500 ms enters the estimator.
@@ -1659,6 +1660,7 @@ for the limit this imposes on both index spaces.
 | | 0x1C / 0x1E | 2 / 1 | s16 / u8 | (I) | |
 | 11 | 0 / 4 | 4 / 4 | s32 | moby index, value stored | |
 | 12 | 0 | n | | the queued node's bytes | For objective damage the attacker credits use one byte per slot. Accept the original 8 bytes or the negotiated width. |
+| 13 | 0 | 52 | | the port's own [hit claim](#repeated-movement) | |
 | 14 | 0x00 | 2 | s16 | gadget descriptor index | 0 to 24, 3 in L39_005514A0 |
 | | 0x02 / 0x03 | 1 / 1 | u8 | player index (low nibble) \| 0x40/0x80 flags, fire event | |
 | | 0x04 / 0x08 | 4 / 4 | s32 / u32 | net time (ms), target UID | |
@@ -2541,7 +2543,9 @@ classifying the frame so forced-reliable movement stays reliable in the outbox.
 **Health.** The network worker renews BIND every two seconds, including during
 loads. The client checks the authenticated acknowledgement against its latest
 BIND sequence within two seconds. A binding expires after six seconds. While bound,
-send a probe every 500 ms. A reply to the current probe within 500 ms permits
+send a probe every 500 ms. On a round trip of 400 ms or more, or after two probes
+without a reply, wait up to 1000 ms for the reply before the next one, so a slow link
+keeps UDP. A reply to the current probe within 1000 ms permits
 uplink UDP for two seconds from probe transmission. The server requires its
 single-use challenge back from the same endpoint within two seconds and times
 downlink eligibility from the challenge's issue. An endpoint change clears that
@@ -2562,10 +2566,137 @@ seat 1 may follow seat 0 without replacing newer input for either. The game's
 own byte sequence and the secure envelope's per-kind counters are independent.
 
 The game drains both paths through the usual relay queue and sender checks.
-A new generation invalidates old queued movement. The UDP reader retains at most
+A new generation invalidates old queued movement, unless [repeats](#repeated-movement)
+are on. The UDP reader retains at most
 256 samples for less than 500 ms during stalls. State cannot consume or cancel a
 wide companion. Between a host's two reliable halves, skip delayed host movement
 for older receivers that cannot distinguish it from the next TCP 7 record.
+
+<a id="repeated-movement"></a>
+### Repeated movement
+
+A movement packet is a piece of the pad's history, so a lost one makes the player jump on the other
+consoles. With bit 32768 granted in packet 20, both sides send movement over UDP in bundles that
+repeat each packet until it is confirmed (`host/mp_repeat.c`). A bundle is a secure kind 2 body that
+starts with a zero, which is never a generation:
+
+| Field | Type |
+|---|---|
+| zero | u32 |
+| number of acks, 0 to 24 | u8 |
+| each ack: source session, generation, sequence | u32, u32, u32 |
+| each packet, oldest first, at least one: length, then the movement body above | u16, bytes |
+
+A body is at most 1162 bytes. A malformed bundle is dropped whole.
+
+- **Acks.** An ack covers that packet and all before it from that source. The game names the
+  source session and acks each one it heard in the last second. The server's only ack has source 0,
+  for the game's own movement.
+- **Repeats.** A new packet carries the unconfirmed ones with it: up to 32, no older than 500 ms.
+- **Generations.** A join, leave or new host loses no movement: packets of the same match's older
+  generation count until their source sends a newer one. The number of a new generation comes over TCP, so a
+  packet of it can be here first. It counts too, if its source was heard in the last 3 seconds.
+- **TCP.** When the UDP path is lost, the unconfirmed packets go once over TCP 22, in order. When
+  it is back, the next bundle has those still unconfirmed, as it may overtake them. Probes notice a
+  lost path only after 2 seconds, so TCP takes the packets too when no newer ack came for 250 ms.
+- **Backlog.** The game keeps up to 32 packets and parts a player for a busy inbox, not only the newest.
+- **Held units.** Movement and player events pass a unit message that waits for its create.
+
+**Events.** Copies of some reliable events travel in the bundles too, so a lost TCP segment does not
+hold them up: channels 0, 1, 3, 14 and 15, and hit claims. The event itself goes over TCP as ever.
+The game takes the first of the two and drops the other (`event_done` in `mp_dme.c`). An event of channel 0 or 3 that
+comes over TCP after the copy of a newer one for the same player or vehicle is dropped too. A copy never goes over
+TCP 22 and never to a game without repeats.
+A copy on channel 1 that waits in the game outlives its generation and the connection, as its event is dropped. The copy of a moment does not.
+
+**Parts.** A movement packet has four ticks of input, so its first tick is already late when the
+packet is full. So the ticks go out as they come: parts with the first one, two and three, then the
+whole packet. A part is a sample of its own with the same layout and number (byte 0x16 of the
+message). In byte 0x17 its bits 0x0C are 0x08, and the top bits tell the ticks: 0x40 one, 0x80 or
+0xC0 three, else two. A newer sample of the same number and player replaces a part that waits for
+its ack, unless the part has a full state (bit 0x01), which no other has.
+
+A part with one or three ticks and no full state is spare: it only saves a tick of waiting. It goes
+only while one way, UDP or TCP, carries the movement, in rooms for up to 8, and not while the line
+is crowded: acks that take 60 ms more than the best one for 150 ms stop them for a minute, then four
+times as long, up to 10 minutes. Meanwhile packets older than 160 ms are not repeated, and the state
+goes with the part of two ticks. The server decides the same for each recipient. It sends parts only
+to games with repeats, and counts them as movement in fair play and reports.
+
+The game queues a part at once and adds the other ticks later (`host/mp_playback.c`). It takes the
+bits that tell the ticks away before the game reads the packet, as they mean buttons there. The state
+that ends every fifth packet goes with the next packet's first part, because it fits that place.
+
+**Hit claims.** Channel 13 is the port's own. The shooter's game tells the target's game what it hit
+with a bullet, the shotgun, the lava gun or the wrench. It is sent to the target's session alone.
+
+| Offset | Type | Field |
+|---|---|---|
+| 0, 1 | u8, u8 | target's slot, shooter's slot |
+| 2 | u8 | weapon: 1 bullet, 2 shotgun, 7 lava, 10 wrench |
+| 3 | u8 | bits: 1 it pushes, 2 it hit the vehicle the target rides in |
+| 4 | u8, u8, u16 | the game's kind of damage |
+| 8 | u32 | the shooter's own count |
+| 12 | u32 | damage flags, only those of these weapons |
+| 16, 20 | f32, f32 | damage, power. At most 3, 15, 10 and 9 for the four weapons |
+| 24 | f32 x 4 | push |
+| 40 | f32 x 3 | where the shooter saw the target |
+
+The target's game (`host/mp_hits.c`) looks for the place in the last second of its own movement. A claim
+no older than 450 ms does its damage through the game's own queue, so shields, teams and the time after a
+hit count as always. From then on the target's game leaves that shooter's direct hits to the claims. After a
+later claim it decides itself again, until five claims in a row come in time. A hit that both the claim and the
+target's own copy of the shot tell of counts once. Explosions, rockets and mines stay with the target.
+
+The lava gun and the wrench hit on every frame but claim 20 times a second, and a swing at a player once. On a vehicle a claim has the damage of all
+frames since the last one, up to eight. The target's game drops claims that come faster than the weapon shoots.
+
+<a id="sent-again"></a>
+**Sent again after a broken connection.** TCP loses what was on its way when it breaks, and a unit
+created then would stay unseen for the whole match. So with `EXT_STATE_REPEAT` both ends count the
+`PACKET_RELAY` frames of the session. `PARTY_RESUME` ends with the count the game received. The
+server's new `PACKET_UDP` has the server's count after the policy string. Each end sends the later
+frames again, oldest first, and those it made while the connection was away (`host/mp_replay.c`). Movement, shots
+and other events of a moment (channels 0, 3, 9, 13, 14, 15 and 19) are not sent again. Each end
+keeps at most 128 KB, and the server 120 seconds.
+A frame of a player who is away now is older than that player's own break, so it counts, except those of a moment.
+Nothing of a late joiner counts. Frames of a player who left meanwhile are dropped.
+
+### Playback of remote players
+
+The game keeps a fixed small buffer for each remote player: empty means a stop, full means lost input.
+`host/mp_playback.c` runs the game's own queue at a pace of its own (`host/mp_timeline.c`).
+
+- **Delay.** It grows by one or two ticks when data comes late twice within two seconds, by 50 ms at most.
+  The rest of a gap is guessed. It shrinks as soon as some of it was not needed for half a second,
+  and after three calm seconds the last spare tick goes too.
+- **Slower.** For one frame the packet is hidden from the game, and the last buttons are read again.
+- **Faster.** Two ticks run in one frame. Ticks 0 and 2 of a packet are always played, as the game reads the
+  position and the state in them.
+- **No data.** The last buttons stay held. After 4 ticks the player slows down to a walk, and after two seconds
+  it stands. So a turn that is not known yet takes it less far off.
+- **Place.** The game moves a player on foot by at most 0.15 units a tick to where the owner is. A player
+  who is further off now gets there within one packet.
+- **State changes.** One whose packet was played already counts at once.
+- **Wrong jumps.** The game never corrects the height of a player in the air. A player who stands on the
+  owner's screen but is more than a unit higher here for two packets goes to the owner's place.
+- **The place that is sent.** A packet's place belongs to five ticks before its last buttons, as the game
+  delays the local player's buttons. The port has no such delay, so the place would be five
+  ticks too new and the player would stop at each corner on the other screens. The packet gets the place of
+  five ticks ago.
+
+### The player's own shots
+
+A shot is stamped 83 ms ahead for the other consoles. On the shooter's own console it starts at once.
+The others start it 50 ms before its stamp, or when it arrives, so it leaves the shooter's body where it is seen.
+
+### Vehicles and turrets
+
+- A driven vehicle that leaves the path the others guess for it sends again after 34 ms, not 67.
+- Every game counts the hits on a node turret, not only the one in charge of it. So the turret keeps its
+  damage when another game takes charge. Only the game in charge destroys it.
+
+The log counts movement packets received, repaired, lost and doubled when a match ends.
 
 ### RAC3 send and receive audit
 
@@ -2602,7 +2733,8 @@ decisions apply to this port, checked against rac3-decomp c022e47.
   shot represents a different event.
 - **15, keep TCP.** `00677BB8` applies an impulse. Losing one changes the sum.
 
-Only channel 9 is cleared for UDP. A full loss and reordering audit of every
+Only channel 9 is cleared for UDP alone. [Copies](#repeated-movement) of channels 0, 1, 3, 14 and 15 may
+travel beside it. A full loss and reordering audit of every
 map would be needed before expanding this list. Kills, match commands and
 scores, all unit messages including creation and destruction, player spawns,
 joins, slots, objects and wide companions stay ordered on TCP.

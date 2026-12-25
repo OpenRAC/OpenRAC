@@ -753,6 +753,8 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     game/rac3-pal/host/mp_known.c game/rac3-pal/host/mp_rules.c game/rac3-pal/host/mp_status.c)
   openrac_add_test_run(rac3_mp_records rac3_mp_netcore records)
   openrac_add_test_run(rac3_mp_settings rac3_mp_netcore settings)
+  openrac_add_c_test(rac3_mp_hits NO_STRICT_ALIASING MATH
+    INCLUDES tests/rac3_host game/rac3-pal/host game/common/include runtime/include . ../sdk/include)
   target_compile_options(rac3_mp_netcore_test PRIVATE -ffunction-sections -fdata-sections)
   if(APPLE)
     target_link_options(rac3_mp_netcore_test PRIVATE -Wl,-dead_strip)
@@ -761,6 +763,9 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(rac3_mp_netcore_test PRIVATE pthread)
   endif()
 endif()
+openrac_add_c_test(rac3_mp_playback NO_STRICT_ALIASING MATH
+  SOURCES tests/rac3_mp_playback_test.c game/rac3-pal/host/mp_timeline.c
+  INCLUDES tests/rac3_host game/rac3-pal/host game/common/include runtime/include)
 openrac_add_c_test(rac3_mp_known INCLUDES game/rac3-pal/host game/common/include runtime/include)
 openrac_add_c_test(rac3_mp_text SOURCES tests/rac3_mp_text_test.c game/rac3-pal/host/mp_text.c
   INCLUDES game/rac3-pal/host)

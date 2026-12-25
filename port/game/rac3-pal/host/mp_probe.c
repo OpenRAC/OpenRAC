@@ -24,6 +24,13 @@
  *   probe corr ...   with OPENRAC_RAC3_MP_PROBE=SECONDS,corr, every frame for every remote hero: its
  *                    position-stream playback (state, frame in it, queue depth, the received
  *                    position) and the game's own correction of it (error, frames left, state)
+ *   probe see ...    with the same switch, every frame for every hero here, local or not: position,
+ *                    hit points, held item. netlab.py compares the owner's lines with the others'
+ *   probe mine ...   with the same switch, every update of a thrown mine: its thrower, the shot,
+ *                    whether it was thrown here, its state and position
+ *   probe flag ...   with the same switch, ten times a second for each flag of Capture the Flag: its
+ *                    team, state (1 lies, 2 is carried), the carrier's slot, position, whether it is
+ *                    at home, and both teams' captures
  *
  * The game's memory, all from rac3-decomp (src/levels/shared, include/structs/guber.h) and
  * docs/MP_NAMES.md; level 39's name and the addresses in each map (derived from each map's own
@@ -48,13 +55,27 @@
  * SECONDS after the match started on this console (every hero present), the LOCAL hero of settings
  * slot SLOT is put at X,Y,Z the way the game's own respawn does (func_L39_00637EC8: the hero's
  * +0xA0 and its moby's +0x10, here also +0x260 and the sent-position copy at +0x2538), so the
- * scripted player stands by a turret or a trooper. Nothing else is written.
+ * scripted player stands by a turret or a trooper.
+ *
+ * OPENRAC_RAC3_MP_PROBE_ARM=ID,ID,.../SECONDS (test only, with the probe on): gives the local hero
+ * each weapon in turn, for SECONDS, and turns the match's unlimited ammo on (settings +0x19B).
+ * OPENRAC_RAC3_MP_PROBE_DUEL=DISTANCE: once a second puts the local hero DISTANCE behind the first
+ * remote one, looking at it, so a scripted shot can hit.
+ * OPENRAC_RAC3_MP_PROBE_RIDE=1: puts the map's vehicles in play, as a taken node does, and once a
+ * second puts a local hero on foot at the first empty one, so a scripted triangle gets in. 2 only
+ * puts the vehicles in play, for the other consoles.
+ * OPENRAC_RAC3_MP_PROBE_FLAGS=STEP@SECONDS[+...]: what the local hero does in Capture the Flag from
+ * that second of the match to the next step. Once a second, until it is done: `take` puts the hero at
+ * the other team's flag, `home` brings that flag to the hero's base (and takes it first, if need be),
+ * `die` kills the hero while it carries the flag, by the game's own damage, and `back` puts it at its
+ * own team's flag when that lies away from home. `home` works on map 40 only. Nothing else is written.
  *
  * Maps: one row of addresses a map for each disc (harness/probe_addrs.py reads them from the
  * maps' own copies of the functions named above). Game names stay in this .c file. */
 #include "mp_probe.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -86,12 +107,16 @@
 
 /* The hero struct. */
 #define HERO_UID 0x0u
+#define HERO_ITEM 0x478u
 #define HERO_POS 0xA0u
 #define HERO_POS_COPY 0x260u
 #define HERO_LOCAL 0x1A14u
 #define HERO_MOBY 0x2524u
 #define HERO_VEHICLE 0x2528u
+#define HERO_MORPHED 0x2458u    /* the creature it is */
+#define HERO_HIT_POINTS 0x2476u /* encoded, right for the console's own heroes */
 #define HERO_SENT_POS 0x2538u
+#define HERO_SLOT 0x2544u
 #define HERO_TEAM 0x2548u
 #define HERO_NET 0x2558u
 /* The NetPlayer. */
@@ -103,6 +128,7 @@
 #define MOBY_STATE 0x20u
 #define MOBY_PVARS 0x68u
 #define MOBY_CLASS 0xAAu
+#define MOBY_ACTION 0xBCu
 
 #define UNIT_COUNT 50
 #define UNIT_SIZE 0x44u
@@ -110,7 +136,38 @@
 #define GUBER_TYPE7 7
 #define GUBER_MAX 256
 #define VEHICLE_SIZE 0x340u
+#define VEHICLE_MOBY 0x2D0u
+#define VEHICLE_DRIVER 0x2D8u
+#define VEHICLE_WAITS 0x2F0u /* frames until it is back */
+#define VEHICLE_FLAGS 0x2F8u
+#define VEHICLE_HIT_POINTS 0x308u
 #define EVENTS_PER_FRAME 60
+
+/* A flag of Capture the Flag (func_L40_00430928): on map 40 one of each class lies in a base. */
+#define FLAG_CLASS_RED 0x1C2F  /* team 1's */
+#define FLAG_CLASS_BLUE 0x1C31 /* team 0's */
+#define FLAG_LIES 1
+#define FLAG_CARRIED 2
+/* Its variables. */
+#define FLAG_HOME 0x00u
+#define FLAG_CARRIER 0x10u /* a slot, -1 for none */
+#define FLAG_TEAM 0x14u
+#define FLAG_BASE 0x18u /* the cuboid it has to be brought to */
+#define FLAG_AT_HOME 2.0f
+#define CUBOID_SIZE 0x80u
+#define CUBOID_POS 0x30u
+#define SETTINGS_MODE 0x180u
+#define MODE_CTF 1
+/* Map 40's: the pointer to its cuboids, and the pointer to the teams' scores (red's captures are its
+ * word 3 and blue's word 2, func_L40_004301D8). */
+#define FLAG_MAP 40
+#ifdef RAC3_PAL
+#define FLAG_CUBOIDS 0x00248500u
+#define FLAG_SCORES (0x00357260u + 0x210u)
+#else
+#define FLAG_CUBOIDS 0x00248680u
+#define FLAG_SCORES (0x003573E0u + 0x210u)
+#endif
 #define SLOTS_MAX 24
 
 /* A game address that may be read (the guest's RAM below 32 MB, past the zero page). */
@@ -242,6 +299,8 @@ static const struct {
     {0x1AD6, "gatling_turret"},
     {0x1A47, "node_column"},
     {0x0CBE, "base_light"},
+    {FLAG_CLASS_RED, "flag_red"},
+    {FLAG_CLASS_BLUE, "flag_blue"},
 };
 
 static const char* class_name(int cls) {
@@ -256,6 +315,10 @@ static const char* class_name(int cls) {
 
 static int is_turret(int cls) {
     return cls == 0x1A63 || cls == 0x1BBD || cls == 0x1AD6;
+}
+
+static int is_flag(int cls) {
+    return cls == FLAG_CLASS_RED || cls == FLAG_CLASS_BLUE;
 }
 
 static int is_unit_class(int cls) {
@@ -289,7 +352,23 @@ struct warp {
     int done;
 };
 
+enum {
+    FLAG_TAKE,
+    FLAG_BRING,
+    FLAG_DIE,
+    FLAG_BACK,
+    FLAG_WORDS
+};
+
+static const char* const flag_words[FLAG_WORDS] = {"take", "home", "die", "back"};
+
+struct flag_step {
+    int what, at; /* seconds after the match started */
+};
+
 #define WARP_MAX 32
+#define ARMS_MAX 32
+#define FLAG_STEPS_MAX 16
 
 static struct {
     int read;   /* the environment has been read */
@@ -297,6 +376,12 @@ static struct {
     struct warp warps[WARP_MAX];
     int warp_count;
     int corr; /* OPENRAC_RAC3_MP_PROBE=SECONDS,corr: a `probe corr` line a frame for every remote hero */
+    int arms[ARMS_MAX];
+    int arm_count, arm_seconds;
+    float duel; /* the distance, 0 off */
+    int ride;
+    struct flag_step flag_steps[FLAG_STEPS_MAX];
+    int flag_step_count;
 } cfg;
 
 /* Reads the switches once. */
@@ -314,6 +399,52 @@ static void config_read(void) {
 
     /* SECONDS,corr also writes a `probe corr` line a frame for every remote hero. */
     cfg.corr = cfg.period > 0 && strstr(v, ",corr") != NULL;
+
+    const char* arm = openrac_env_string("OPENRAC_RAC3_MP_PROBE_ARM");
+
+    while (cfg.period > 0 && arm != NULL && *arm != 0 && cfg.arm_count < ARMS_MAX) {
+        char* end;
+        const int id = (int)strtol(arm, &end, 10);
+
+        if (end == arm) {
+            break;
+        }
+
+        cfg.arms[cfg.arm_count++] = id;
+        cfg.arm_seconds = *end == '/' ? atoi(end + 1) : 0;
+        arm = *end == ',' ? end + 1 : "";
+    }
+
+    const char* duel = openrac_env_string("OPENRAC_RAC3_MP_PROBE_DUEL");
+
+    cfg.duel = cfg.period > 0 && duel != NULL ? (float)atof(duel) : 0;
+
+    const char* ride = openrac_env_string("OPENRAC_RAC3_MP_PROBE_RIDE");
+
+    cfg.ride = cfg.period > 0 && ride != NULL ? atoi(ride) : 0;
+
+    const char* flags = openrac_env_string("OPENRAC_RAC3_MP_PROBE_FLAGS");
+
+    while (cfg.period > 0 && flags != NULL && *flags != 0 && cfg.flag_step_count < FLAG_STEPS_MAX) {
+        char word[8];
+        int at = 0, used = 0, what = 0;
+
+        if (sscanf(flags, "%7[a-z]@%d%n", word, &at, &used) < 2) {
+            break;
+        }
+
+        while (what < FLAG_WORDS && strcmp(word, flag_words[what]) != 0) {
+            what++;
+        }
+
+        if (what == FLAG_WORDS) {
+            break;
+        }
+
+        cfg.flag_steps[cfg.flag_step_count++] = (struct flag_step){what, at};
+        flags += used;
+        flags += *flags == '+';
+    }
 
     const char* w = openrac_env_string("OPENRAC_RAC3_MP_PROBE_WARP");
 
@@ -503,8 +634,8 @@ static void hero_line(int slot, int ev, int me, int32_t nt, int64_t ms) {
  * armed, +0x4D23 the correction frames left, +0x4D88 the sequence frame 2 saw, +0x15A0 and +0x4D90
  * the correction velocities; +0x19E4 / +0x19E6 the (obfuscated) state words the corrections test. */
 static uint32_t state_decode(int map, gaddr p) {
-    /* PAL's copy of D_L39_004997E0 in maps 40 and 41 (from each map's func_L39_00664760); other
-     * maps and NTSC-U are not decoded (-1). */
+    /* The copy of D_L39_004997E0 in maps 40 and 41 (PAL's from each map's func_L39_00664760, NTSC-U's
+     * from rac3-decomp's config/us/levels/names.tsv); other maps are not decoded (-1). */
     gaddr table = 0;
 
 #ifdef RAC3_PAL
@@ -514,7 +645,11 @@ static uint32_t state_decode(int map, gaddr p) {
         table = 0x003BF460u;
     }
 #else
-    (void)map;
+    if (map == 40) {
+        table = 0x003BFF60u;
+    } else if (map == 41) {
+        table = 0x003BF5A0u;
+    }
 #endif
 
     uint8_t b[8];
@@ -540,6 +675,65 @@ static uint32_t state_decode(int map, gaddr p) {
     w0 ^= (uint32_t)p;
     w1 ^= w0;
     return w1;
+}
+
+static float hit_points(int map, gaddr hero) {
+    const uint32_t bits = state_decode(map, hero + HERO_HIT_POINTS);
+    float v;
+
+    memcpy(&v, &bits, sizeof v);
+    return v;
+}
+
+/* Of a console's own hero. */
+static int is_dead(int map, gaddr hero) {
+    return hit_points(map, hero) <= 0;
+}
+
+/* What this console shows of a hero this frame. */
+static void see_line(int map, int slot, int me, int32_t nt, int64_t ms) {
+    const gaddr h = rac3_mp_wide_hero(slot);
+
+    head("see", 1, me, nt, ms);
+    rac3_mp_log(
+        " slot=%d own=%d x=%.3f y=%.3f z=%.3f hp=%.1f item=%d veh=%d morph=%d\n",
+        slot,
+        rd8(h + HERO_LOCAL) != 0,
+        rdf(h + HERO_POS),
+        rdf(h + HERO_POS + 4),
+        rdf(h + HERO_POS + 8),
+        (double)hit_points(map, h),
+        rd32(h + HERO_ITEM),
+        rd32(h + HERO_VEHICLE) != 0,
+        rd32(h + HERO_MORPHED) != 0
+    );
+}
+
+/* A mine's variables: its thrower's slot and the shot's id, the same on every console. */
+#define MINE_OWNER 0x7Cu
+#define MINE_SHOT 0x7Eu
+
+void rac3_mp_probe_mine(gaddr moby) {
+    const gaddr vars = (gaddr)rd32(moby + MOBY_PVARS);
+    const int slot = readable(vars) ? rd16(vars + MINE_OWNER) & 0xFFFF : SLOTS_MAX;
+
+    if (!cfg.corr || !st.started || slot >= SLOTS_MAX) {
+        return;
+    }
+
+    const gaddr thrower = rac3_mp_wide_player(slot);
+
+    rac3_mp_log(
+        "probe mine ms=%" PRId64 " slot=%d shot=%d own=%d st=%d x=%.2f y=%.2f z=%.2f\n",
+        epoch_ms(),
+        slot,
+        rd16(vars + MINE_SHOT) & 0xFFFF,
+        thrower != 0 && rd8(thrower + HERO_LOCAL) != 0,
+        rd8(moby + MOBY_STATE),
+        rdf(moby + MOBY_POS),
+        rdf(moby + MOBY_POS + 4),
+        rdf(moby + MOBY_POS + 8)
+    );
 }
 
 static void corr_line(int map, int slot, int me, int32_t nt, int64_t ms) {
@@ -653,7 +847,7 @@ static void guber_line(gaddr g, int ev, int me, int32_t nt, int64_t ms, int slot
         target_words(target_of(cls, moby), slots);
         rac3_mp_log(
             " hp=%.1f link=%d n1=%d n2=%d tteam=%d r0=%.1f r1=%.1f",
-            readable(pv) ? rdf(pv + 0x30) : -1.0f,
+            readable(pv) && !is_flag(cls) ? rdf(pv + 0x30) : -1.0f,
             readable(pv) && is_turret(cls) ? rd32(pv + 0x24C) : -1,
             readable(pv) && cls == 0x1A47 ? rd32(pv + 0x1C) : -1,
             readable(pv) && cls == 0x1A47 ? rd32(pv + 0x2C) : -1,
@@ -676,11 +870,13 @@ static void vehicle_lines(const struct probe_map* pm, int me, int32_t nt, int64_
 
         head("veh", 0, me, nt, ms);
         rac3_mp_log(
-            " idx=%d id=0x%08X type=%d drv=%d",
+            " idx=%d id=0x%08X type=%d drv=%d flags=0x%X hp=%.1f",
             i,
             (uint32_t)rd32(v),
             rd16(v + 0x2FC),
-            slot_of_vehicle(v, SLOTS_MAX)
+            slot_of_vehicle(v, SLOTS_MAX),
+            (uint32_t)rd32(v + VEHICLE_FLAGS),
+            (double)rdf(v + VEHICLE_HIT_POINTS)
         );
 
         if (readable(moby)) {
@@ -720,6 +916,309 @@ static void warp_hero(gaddr h, float x, float y, float z) {
             wrf(moby + MOBY_POS + 4u * (unsigned)k, v[k]);
         }
     }
+}
+
+#define DUEL_LIFT 0.2f
+#define WRENCH 10
+#define WRENCH_REACH 1.5f
+#define VEHICLE_SIDE 3.5f
+#define VEHICLE_COMES_BACK 7
+#define VEHICLE_OUT_OF_PLAY 8
+
+/* linked_vehicle_flags_update does this when a node is taken. */
+static void vehicles_in_play(const struct probe_map* pm) {
+    const int count = pm != NULL ? rd32(pm->vcount) : 0;
+
+    for (int i = 0; i < count; i++) {
+        const gaddr v = pm->vehicles + (unsigned)i * VEHICLE_SIZE;
+        const gaddr moby = (gaddr)rd32(v + VEHICLE_MOBY);
+
+        if (readable(moby) && rd8(moby + MOBY_ACTION) == VEHICLE_OUT_OF_PLAY) {
+            GREF(uint8_t, moby + MOBY_ACTION) = VEHICLE_COMES_BACK;
+            GREF(int32_t, v + VEHICLE_WAITS) = 1;
+        }
+    }
+}
+
+/* Puts a hero on foot at the first vehicle with nobody in it in play. */
+static void to_vehicle(const struct probe_map* pm, gaddr player) {
+    const int count = pm != NULL && rd32(player + HERO_VEHICLE) == 0 ? rd32(pm->vcount) : 0;
+
+    for (int i = 0; i < count; i++) {
+        const gaddr v = pm->vehicles + (unsigned)i * VEHICLE_SIZE;
+        const gaddr moby = (gaddr)rd32(v + VEHICLE_MOBY);
+
+        if (readable(moby) && rd32(v + VEHICLE_DRIVER) == 0
+            && rd8(moby + MOBY_ACTION) < VEHICLE_COMES_BACK) {
+            warp_hero(
+                player,
+                rdf(moby + MOBY_POS) + VEHICLE_SIDE,
+                rdf(moby + MOBY_POS + 4),
+                rdf(moby + MOBY_POS + 8) + DUEL_LIFT
+            );
+            return;
+        }
+    }
+}
+
+#define HERO_GADGET_BOX 0x1A40u
+#define MOBY_YAW 0xF8u
+#define SETTINGS_ENDLESS_AMMO 0x19Bu
+
+void rac3_mp_probe_arm(gaddr player, void (*give)(gaddr, int, int), int (*equip)(int, int)) {
+    static int armed = -1;
+    static int32_t placed;
+    const gaddr settings = GREF(gaddr, GS_POINTER), moby = (gaddr)rd32(player + HERO_MOBY);
+
+    if (!st.started || !settings || rd8(player + HERO_LOCAL) == 0 || !readable(moby)) {
+        return;
+    }
+
+    /* A dead hero waits for its respawn. */
+    if (is_dead(openrac_game_loaded_overlay(), player)) {
+        return;
+    }
+
+    const int32_t now = GREF(int32_t, NET_TIME);
+
+    if (cfg.arm_count > 0 && cfg.arm_seconds > 0) {
+        const int turn = (now - st.start_nt) / (cfg.arm_seconds * 1000) % cfg.arm_count;
+        const int id = cfg.arms[turn];
+
+        GREF(uint8_t, settings + SETTINGS_ENDLESS_AMMO) = 1;
+
+        /* A hero that died has lost its weapons. */
+        if (turn != armed || (now - placed >= 1000 && rd32(player + HERO_ITEM) != id)) {
+            give(player + HERO_GADGET_BOX, id, 1);
+            equip((int)(player + HERO_GADGET_BOX), id);
+        }
+
+        if (turn != armed) {
+            armed = turn;
+            rac3_mp_log("probe arm nt=%d ms=%" PRId64 " gadget=%d\n", (int)now, epoch_ms(), id);
+        }
+    }
+
+    if (now - placed < 1000) {
+        return;
+    }
+
+    placed = now;
+
+    if (cfg.ride) {
+        vehicles_in_play(map_row(openrac_game_loaded_overlay()));
+    }
+
+    if (cfg.ride == 1) {
+        to_vehicle(map_row(openrac_game_loaded_overlay()), player);
+    }
+
+    for (int s = 0; cfg.duel > 0 && s < SLOTS_MAX; s++) {
+        const gaddr other = rac3_mp_wide_hero(s);
+
+        if (other != 0 && rd8(other + HERO_LOCAL) == 0) {
+            const float yaw = GREF(float, moby + MOBY_YAW);
+
+            const float away =
+                rd32(player + HERO_ITEM) == WRENCH ? fminf(cfg.duel, WRENCH_REACH) : cfg.duel;
+
+            warp_hero(
+                player,
+                GREF(float, other + HERO_POS) - away * cosf(yaw),
+                GREF(float, other + HERO_POS + 4) - away * sinf(yaw),
+                GREF(float, other + HERO_POS + 8) + DUEL_LIFT
+            );
+            break;
+        }
+    }
+}
+
+/* ---- The flags of Capture the Flag ---- */
+
+static int flag_at_home(gaddr moby, gaddr vars) {
+    const float x = rdf(moby + MOBY_POS) - rdf(vars + FLAG_HOME);
+    const float y = rdf(moby + MOBY_POS + 4) - rdf(vars + FLAG_HOME + 4);
+    const float z = rdf(moby + MOBY_POS + 8) - rdf(vars + FLAG_HOME + 8);
+
+    return rd32(vars + FLAG_CARRIER) == -1 && x * x + y * y + z * z < FLAG_AT_HOME * FLAG_AT_HOME;
+}
+
+/* The mobys of the flags in play, at most two. Returns how many. */
+static int find_flags(const struct probe_map* pm, gaddr* out) {
+    const gaddr settings = GREF(gaddr, GS_POINTER);
+    gaddr list[GUBER_MAX];
+    int n = 0;
+
+    /* The settings lie below what readable() lets through. */
+    if (pm == NULL || settings == 0 || GREF(int32_t, settings + SETTINGS_MODE) != MODE_CTF) {
+        return 0;
+    }
+
+    const int count = type7_list(pm, list, GUBER_MAX);
+
+    for (int i = 0; i < count && n < 2; i++) {
+        const gaddr moby = (gaddr)rd32(list[i] + 0x18);
+
+        if (readable(moby) && is_flag(rd16(moby + MOBY_CLASS) & 0xFFFF)
+            && readable((gaddr)rd32(moby + MOBY_PVARS))) {
+            out[n++] = moby;
+        }
+    }
+
+    return n;
+}
+
+static void flag_lines(const struct probe_map* pm, int me, int32_t nt, int64_t ms) {
+    const gaddr scores = pm->map == FLAG_MAP ? (gaddr)rd32(FLAG_SCORES) : 0;
+    gaddr flags[2];
+    const int count = find_flags(pm, flags);
+
+    for (int i = 0; i < count; i++) {
+        const gaddr moby = flags[i], vars = (gaddr)rd32(moby + MOBY_PVARS);
+
+        head("flag", 1, me, nt, ms);
+        rac3_mp_log(
+            " team=%d st=%d by=%d x=%.2f y=%.2f z=%.2f home=%d blue=%d red=%d\n",
+            rd16(vars + FLAG_TEAM),
+            rd8(moby + MOBY_STATE),
+            rd32(vars + FLAG_CARRIER),
+            rdf(moby + MOBY_POS),
+            rdf(moby + MOBY_POS + 4),
+            rdf(moby + MOBY_POS + 8),
+            flag_at_home(moby, vars),
+            readable(scores) ? rd32(scores + 8) : -1,
+            readable(scores) ? rd32(scores + 12) : -1
+        );
+    }
+}
+
+#define FLAG_LINES_MS 100
+#define DAMAGE_CRUSH 8 /* a vehicle that runs a player over, func_L39_00624658 */
+#define DAMAGE_DEADLY 20.0f
+#define HERO_CRUSH_POINT 0x1D0u
+
+/* Damages the hero as a vehicle that runs it over does, from the first remote player if there is one. */
+static void kill_hero(
+    gaddr player,
+    void (*hurt)(gaddr moby, gaddr from, int flags, gaddr at, gaddr push, float damage)
+) {
+    const gaddr push = GUEST_SCRATCHPAD + GUEST_SCRATCHPAD_SIZE - 16u;
+    uint8_t saved[16];
+    gaddr from = 0;
+
+    for (int s = 0; s < SLOTS_MAX && from == 0; s++) {
+        const gaddr other = rac3_mp_wide_hero(s);
+
+        from = other != 0 && rd8(other + HERO_LOCAL) == 0 ? (gaddr)rd32(other + HERO_MOBY) : 0;
+    }
+
+    memcpy(saved, G(push), sizeof saved);
+    memset(G(push), 0, sizeof saved);
+    hurt(
+        (gaddr)rd32(player + HERO_MOBY),
+        from,
+        DAMAGE_CRUSH,
+        player + HERO_CRUSH_POINT,
+        push,
+        DAMAGE_DEADLY
+    );
+    memcpy(G(push), saved, sizeof saved);
+}
+
+static void warp_to(gaddr player, gaddr place) {
+    warp_hero(player, rdf(place), rdf(place + 4), rdf(place + 8) + DUEL_LIFT);
+}
+
+void rac3_mp_probe_flags(
+    int map,
+    gaddr player,
+    void (*hurt)(gaddr moby, gaddr from, int flags, gaddr at, gaddr push, float damage)
+) {
+    static int step = -1, done, carried;
+    static int32_t acted;
+
+    if (!st.started || cfg.flag_step_count == 0 || rd8(player + HERO_LOCAL) == 0
+        || !readable((gaddr)rd32(player + HERO_MOBY)) || is_dead(map, player)) {
+        return;
+    }
+
+    const int32_t now = GREF(int32_t, NET_TIME);
+    int due = -1;
+
+    for (int i = 0; i < cfg.flag_step_count; i++) {
+        if (now - st.start_nt >= cfg.flag_steps[i].at * 1000) {
+            due = i;
+        }
+    }
+
+    if (due < 0) {
+        return;
+    }
+
+    if (due != step) {
+        step = due;
+        done = carried = 0;
+        acted = now - 1000;
+    }
+
+    if (done || now - acted < 1000) {
+        return;
+    }
+
+    acted = now;
+
+    const int what = cfg.flag_steps[step].what;
+    const int team = rd32(player + HERO_TEAM);
+    gaddr flags[2], flag = 0;
+    const int count = find_flags(map_row(map), flags);
+
+    for (int i = 0; i < count; i++) {
+        const int own = rd16((gaddr)rd32(flags[i] + MOBY_PVARS) + FLAG_TEAM) == team;
+
+        flag = own == (what == FLAG_BACK) ? flags[i] : flag;
+    }
+
+    if (flag == 0) {
+        return;
+    }
+
+    const gaddr vars = (gaddr)rd32(flag + MOBY_PVARS);
+    const int state = rd8(flag + MOBY_STATE);
+    const int mine = state == FLAG_CARRIED && rd32(vars + FLAG_CARRIER) == rd32(player + HERO_SLOT);
+
+    if (what == FLAG_DIE) {
+        if (mine) {
+            kill_hero(player, hurt);
+        } else {
+            done = 1;
+        }
+    } else if (what == FLAG_BRING && mine) {
+        const gaddr cuboids = map == FLAG_MAP ? (gaddr)rd32(FLAG_CUBOIDS) : 0;
+
+        carried = 1;
+
+        if (readable(cuboids)) {
+            warp_to(player, cuboids + CUBOID_SIZE * (gaddr)rd32(vars + FLAG_BASE) + CUBOID_POS);
+        }
+    } else if (what == FLAG_TAKE    ? mine
+               : what == FLAG_BRING ? carried && flag_at_home(flag, vars)
+                                    : flag_at_home(flag, vars)) {
+        done = 1;
+    } else if (state == FLAG_LIES) {
+        warp_to(player, flag + MOBY_POS);
+    }
+
+    rac3_mp_log(
+        "probe step ms=%" PRId64 " %s done=%d mine=%d st=%d x=%.2f y=%.2f z=%.2f\n",
+        epoch_ms(),
+        flag_words[what],
+        done,
+        mine,
+        state,
+        rdf(player + HERO_POS),
+        rdf(player + HERO_POS + 4),
+        rdf(player + HERO_POS + 8)
+    );
 }
 
 void rac3_mp_probe_tick(int map, int player) {
@@ -795,7 +1294,7 @@ void rac3_mp_probe_tick(int map, int player) {
             }
         }
 
-        if (h != 0 && nt - st.start_nt >= w->at * 1000) {
+        if (h != 0 && !is_dead(map, h) && nt - st.start_nt >= w->at * 1000) {
             warp_hero(h, w->x, w->y, w->z);
             w->done = 1;
             rac3_mp_log(
@@ -848,8 +1347,12 @@ void rac3_mp_probe_tick(int map, int player) {
 
         st.heroes[s] = now;
 
-        if (cfg.corr && h != 0 && rd8(h + HERO_LOCAL) == 0) {
-            corr_line(map, s, me, nt, ms);
+        if (cfg.corr && h != 0) {
+            see_line(map, s, me, nt, ms);
+
+            if (rd8(h + HERO_LOCAL) == 0) {
+                corr_line(map, s, me, nt, ms);
+            }
         }
     }
 
@@ -860,6 +1363,13 @@ void rac3_mp_probe_tick(int map, int player) {
         }
 
         return;
+    }
+
+    static int32_t flags_nt;
+
+    if (cfg.corr && (nt - flags_nt >= FLAG_LINES_MS || nt < flags_nt)) {
+        flags_nt = nt;
+        flag_lines(pm, me, nt, ms);
     }
 
     /* The unit table. */
@@ -898,12 +1408,10 @@ void rac3_mp_probe_tick(int map, int player) {
             const gaddr moby = (gaddr)rd32(g + 0x18);
             const int cls = readable(moby) ? rd16(moby + MOBY_CLASS) & 0xFFFF : 0;
 
-            next[i] = (struct guber_seen){
-                (uint32_t)rd32(g),
-                rd32(g + 4),
-                readable(moby) ? (int8_t)rd8(moby + MOBY_STATE) : -99,
-                readable(moby) ? target_of(cls, moby) : 0xFFFFFFFFu
-            };
+            next[i] = (struct guber_seen){(uint32_t)rd32(g),
+                                          rd32(g + 4),
+                                          readable(moby) ? (int8_t)rd8(moby + MOBY_STATE) : -99,
+                                          readable(moby) ? target_of(cls, moby) : 0xFFFFFFFFu};
 
             const struct guber_seen* before = NULL;
 

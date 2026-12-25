@@ -5,6 +5,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <span>
 
@@ -77,6 +78,8 @@ public:
     bool connect_peer(const openrac_peer& peer, std::uint16_t port);
     bool send(Bytes bytes);
     Bytes receive(Packet& packet);
+    // Waits until a packet is there or the time is over. Returns false when it cannot wait.
+    bool wait(std::chrono::milliseconds time) const;
     void close();
 
 private:

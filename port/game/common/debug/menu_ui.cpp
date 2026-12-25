@@ -1471,7 +1471,7 @@ void menu_key_rows(const std::vector<KeyRow>& rows) {
 }
 
 // Opening pauses the game, as an emulator's menu does; closing leaves it as Keep paused says
-// (paused as before it opened, unless changed there).
+// (paused as before it opened, unless changed there). An online match goes on (holding).
 void set_menu(bool open) {
     // Opening an open menu or closing a shut one changes nothing.
     if (open == s.menu_open) {

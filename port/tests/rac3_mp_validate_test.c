@@ -61,7 +61,7 @@ int main(int argc, char** argv) {
     }
     assert(feof(file));
     fclose(file);
-    assert(seeds == 144 && total == 236169 && accepted == 188090);
+    assert(seeds == 148 && total == 237483 && accepted == 188862);
 
     printf("%u seeds, %u mutations, %u accepted\n", seeds, total, accepted);
 }

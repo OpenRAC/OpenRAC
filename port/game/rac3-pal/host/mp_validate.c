@@ -6,6 +6,7 @@
  * See mp/relay.tsv and MP_PROTOCOL.md for the corresponding wire layouts. */
 #include "mp_validate.h"
 
+#include "mp_hits.h"
 #include "mp_net_internal.h"
 #include "openrac/game_host.h"
 
@@ -37,8 +38,15 @@ static int pad_stream(const uint8_t* p, size_t n) {
     if (n < 32) {
         return 0;
     }
-    unsigned bits = 0;
-    for (unsigned mask = p[23] >> 4; mask; mask >>= 1) {
+
+    unsigned bits = 0, mask = p[23] >> 4;
+
+    /* A part has fewer ticks, and the bits after them tell how many (mp_playback.c). */
+    if ((p[23] & 0x0C) == 0x08) {
+        mask &= p[23] & 0x80 ? 7 : p[23] & 0x40 ? 1 : 3;
+    }
+
+    for (; mask; mask >>= 1) {
         if (!(mask & 1)) {
             continue;
         }
@@ -218,6 +226,8 @@ static int application(int channel, const uint8_t* p, size_t n, unsigned width) 
         case 12:
             return n >= 12 && n == 12 + ((relay_le(p) >> 4) & 63)
                    && directed_size(p, n - 12, width);
+        case CHANNEL_HIT_CLAIM:
+            return p[0] < width && p[1] < width && rac3_mp_hits_valid(p, n);
         case 14:
             return n == 36 && relay_u16(p) < 25 && (p[2] & 15) < width && !(p[2] & 0x30);
         case 15:
@@ -498,6 +508,8 @@ int mp_validate_sender(int kind, const uint8_t* body, size_t bytes, int client, 
                    && map_moby(map, relay_le(p), 0);
         case 12:
             return ((relay_le(p) >> 10) & 7) == (unsigned)(client & 7);
+        case CHANNEL_HIT_CLAIM:
+            return sender_slot(client, p[1], 0);
         case 14:
             return sender_slot(client, p[2] & 15, 0);
         case 17:

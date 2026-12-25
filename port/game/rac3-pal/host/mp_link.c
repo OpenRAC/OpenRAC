@@ -13,6 +13,7 @@
 #include "mp_custom_map.h"
 #include "mp_fairplay.h"
 #include "mp_net_internal.h"
+#include "mp_replay.h"
 #include "mp_text.h"
 #include "mpui/words.h"
 #include "openrac/game_host.h"
@@ -351,7 +352,7 @@ void mp_net_link_close(net_link* l) {
         }
 
         l->chat = l->notices = 0;
-        l->state_relay = 0;
+        l->state_relay = l->state_repeat = 0;
     }
 
     /* A link that never connected has no socket to close. */
@@ -414,7 +415,13 @@ void mp_net_srv_end(void) {
     const uint32_t len = (uint32_t)(l->out_len - l->frame - 4);
     uint8_t* p = l->out + l->frame;
 
-    if (l == &srv && !mp_resume_allows(p[4], len > 1 ? p[5] : -1)) {
+    const int held = l == &srv && !mp_resume_allows(p[4], len > 1 ? p[5] : -1);
+
+    if (l == &srv && p[4] == PACKET_RELAY) {
+        mp_replay_sent(p + 4, len, held || l->stream == NULL);
+    }
+
+    if (held) {
         l->out_len = l->frame;
         return;
     }
@@ -688,7 +695,8 @@ int mp_net_link_open(net_link* l, const char* host, const char* port, const char
         EXT_RESULTS | EXT_FILTERS
         | (l == &srv ? EXT_SECURE_UDP | EXT_VOICE | EXT_RELAY_STATE | EXT_PING | EXT_FAIRPLAY
                            | EXT_NOTICES | EXT_ROOMS | EXT_INVITES | EXT_ADMIN | EXT_SCORE_PING
-                           | EXT_MODERATOR | EXT_VOICE_MUTE | EXT_QUICK_MATCH | EXT_MAPS
+                           | EXT_MODERATOR | EXT_VOICE_MUTE | EXT_QUICK_MATCH | EXT_STATE_REPEAT
+                           | EXT_MAPS
                      : 0);
     const int flags = (l == &srv ? CLIENT_RESUMES : 0) | CLIENT_SLOTS | CLIENT_KEEPS_ALIVE
                       | CLIENT_KEYS | CLIENT_INTEGRITY | CLIENT_POLICY | CLIENT_CHAT

@@ -283,21 +283,11 @@ void press_entry(const char* at, std::uint16_t* buttons, std::uint8_t analog[4])
     }
 }
 
-// Presses port 1's buttons by OPENRAC_PRESS2's entries `press2` (FRAME:MASK:FRAMES,...), counted
-// on the window's frames.
-void press_second_player(const std::string& press2, std::uint16_t* buttons) {
+// Presses what the entries of the script `press` (OPENRAC_PRESS's form) hold at this window frame.
+void press_script(const std::string& press, std::uint16_t* buttons, std::uint8_t analog[4]) {
     // One entry per pass, separated by commas; the loop ends after the last.
-    for (const char* at = press2.c_str(); at && *at;) {
-        // A press lasts 5 frames unless the entry says.
-        unsigned long frame = 0;
-        unsigned long mask = 0;
-        unsigned long length = 5;
-
-        // An entry with FRAME and MASK whose frames hold now presses its buttons.
-        if (std::sscanf(at, "%lu:%lx:%lu", &frame, &mask, &length) >= 2 && g->index >= frame
-            && g->index < frame + length) {
-            *buttons = static_cast<std::uint16_t>(*buttons & ~mask);
-        }
+    for (const char* at = press.c_str(); at && *at;) {
+        press_entry(at, buttons, analog);
 
         // The next entry starts after the comma; none left ends the loop.
         at = std::strchr(at, ',');
@@ -362,9 +352,10 @@ void after_scripts(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
 
     debug_overlay::ping_controls(port, *buttons, analog);
 
-    // Keep the game at its own camera/player pose while the developer flies independently.
+    // Keep the game at its own camera/player pose while the developer flies independently, and the
+    // player still while a menu is open over an online match, which goes on.
     // Nothing pressed (0xffff, active low) and both sticks at the centre, 128.
-    if (debug_overlay::chat_captures(port) || debug_overlay::free_camera_enabled()) {
+    if (debug_overlay::chat_captures(port) || debug_overlay::takes_input()) {
         *buttons = 0xffff;
         std::fill_n(analog, 4, std::uint8_t{128});
 
@@ -566,7 +557,7 @@ KeyboardMouseView keyboard_mouse() {
     KeyboardMouseView view{
         &g->input.keyboard_mouse(),
         debug_overlay::visible() || debug_overlay::chat_captures(0) || debug_menu::is_open()
-            || debug_overlay::free_camera_enabled()
+            || debug_overlay::takes_input()
     };
 
     // The keyboard is player 2's (players.h): the port's own keyboard table presses its pad, and
@@ -800,27 +791,20 @@ bool pad(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
 
     // The first player's pad, when OPENRAC_PRESS is set.
     if (port == 0 && press) {
-        // One entry per pass, separated by commas; the loop ends after the last.
-        for (const char* at = press->c_str(); at && *at;) {
-            press_entry(at, buttons, analog);
-
-            // The next entry starts after the comma; none left ends the loop.
-            at = std::strchr(at, ',');
-            at = at ? at + 1 : nullptr;
-        }
+        press_script(*press, buttons, analog);
 
         // The late camera latch turns a scripted run's frames by the scripted stick, as the
         // player's by the pad's.
         latch_scripted_stick(analog[0]);
     }
 
-    // OPENRAC_PRESS2=FRAME:MASK:FRAMES,...: port 1's buttons by script (a second local player),
-    // counted on the window's frames as OPENRAC_PRESS's plain windows are.
+    // OPENRAC_PRESS2: port 1's buttons and sticks by script (a second local player), in the form of
+    // OPENRAC_PRESS.
     static const std::optional<std::string> press2 = env_string(env::Var::Press2);
 
     // The second player's pad, when OPENRAC_PRESS2 is set.
     if (port == 1 && press2) {
-        press_second_player(*press2, buttons);
+        press_script(*press2, buttons, analog);
     }
 
     // The scripts and the control protocol drive the first player's pad.

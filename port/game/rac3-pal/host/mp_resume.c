@@ -6,6 +6,7 @@
  */
 #include "mp_connection.h"
 #include "mp_net_internal.h"
+#include "mp_replay.h"
 #include "openrac/game_host.h"
 
 /* The game thread owns the credential until logout, a refusal or the deadline. */
@@ -13,6 +14,8 @@ static struct {
     char host[255], port[16], key[65];
     uint8_t token[8];
     int armed, sent, snapshot, verified;
+    int repeats; /* The server also sends again what the last connection lost (mp_replay.h). */
+    uint32_t delivered;
     int32_t account, session, greeting;
     int64_t until, retry, attempt;
 } reconnect;
@@ -30,6 +33,7 @@ void mp_reconnect_cancel(void) {
 
 /* Explicit leave or a new connection retires the previous credential. */
 void mp_resume_clear(void) {
+    mp_replay_reset();
     memset(&reconnect, 0, sizeof reconnect);
 }
 
@@ -48,6 +52,19 @@ void mp_resume_endpoint(const char* host, const char* port) {
 int mp_resume_hello(int32_t id) {
     reconnect.greeting = id;
     return reconnect.until != 0;
+}
+
+/* The server counts frames too, so both can send again what was lost. */
+void mp_resume_repeats(void) {
+    reconnect.repeats = 1;
+}
+
+int mp_resume_repeating(void) {
+    return reconnect.repeats && reconnect.until != 0;
+}
+
+void mp_resume_delivered(uint32_t count) {
+    reconnect.delivered = count;
 }
 
 int mp_resume_temporary(void) {
@@ -79,6 +96,9 @@ int mp_resume_offer(reader body, int offered) {
         mp_net_srv_text(room.in ? room.code : "");
         mp_net_srv_i32(reconnect.session);
         mp_net_srv_bytes(reconnect.token, 8);
+        if (reconnect.repeats) {
+            mp_net_srv_i32((int32_t)mp_replay_received());
+        }
         mp_net_srv_end();
         return 1;
     }
@@ -96,6 +116,12 @@ int mp_resume_offer(reader body, int offered) {
     return 1;
 }
 
+static void send_again(const uint8_t* frame, size_t length) {
+    mp_net_srv_begin(frame[0], -1);
+    mp_net_srv_bytes(frame + 1, length - 1);
+    mp_net_srv_end();
+}
+
 /* Only a complete INFO and SLOTS pair, or the lobby roster, restores gameplay. */
 void mp_resume_complete(int party) {
     if (!reconnect.snapshot || !!room.in != !!party) {
@@ -105,6 +131,9 @@ void mp_resume_complete(int party) {
     reconnect.sent = reconnect.snapshot = 0;
     if (party) {
         mp_net_heartbeat_start();
+    }
+    if (reconnect.repeats) {
+        mp_replay_resend(reconnect.delivered, send_again);
     }
 }
 

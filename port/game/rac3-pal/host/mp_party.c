@@ -11,6 +11,7 @@
 #include "mp_chat_feed.h"
 #include "mp_custom_map.h"
 #include "mp_net_internal.h"
+#include "mp_replay.h"
 #include "mp_text.h"
 #include "openrac/game_host.h"
 
@@ -121,6 +122,7 @@ int32_t mp_net_member_game_id(const member* m) {
 
 /* Close the generation on every exit, including exits with no further DME updates. */
 static void party_end(int error) {
+    mp_replay_forget();
     mp_chat_end_feed();
     openrac_online.voice.game_muted = 0;
     memset(&pending, 0, sizeof pending);
@@ -479,6 +481,13 @@ static void admit_roster(void) {
     memset(&pending, 0, sizeof pending);
 
     if (restoring) {
+        /* Their LEFT is among what the broken link lost. */
+        for (int k = 0; k < previous.count; k++) {
+            if (!mp_net_room_member(previous.m[k].id)) {
+                mp_net_dme_retire(previous.m[k].id);
+            }
+        }
+
         mp_resume_complete(1);
 
         if (previous.host != room.host) {
@@ -856,7 +865,7 @@ static void remove_session(int32_t id) {
     if (m || pending.count != was_pending) {
         /* A sender may leave between JOINED and SLOTS. Its queued frames
          * cannot acquire a slot in this generation. */
-        dme.retired[dme.retired_next++ % ROOM_MAX] = id;
+        mp_net_dme_retire(id);
     }
 
     if (!m) {
