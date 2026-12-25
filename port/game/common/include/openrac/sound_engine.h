@@ -82,6 +82,9 @@ int openrac_stream_buffered(uint32_t stream);
 /* Milliseconds left in the part playing (a loop: in this pass), 0 once ended; while the part is
  * still being decoded, its whole length from the VAG header. */
 int32_t openrac_stream_remaining_ms(uint32_t stream);
+/* The tracks a stream holds: the one playing and those queued after it (two mono files played as
+ * stereo are one track); 0 once ended. */
+int32_t openrac_stream_track_count(uint32_t stream);
 void openrac_stream_stop(uint32_t stream); /* 0: every stream */
 void openrac_stream_pause(uint32_t stream, int paused);
 /* Hold background music at its current sample through a reward presentation. */

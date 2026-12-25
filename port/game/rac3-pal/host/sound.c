@@ -134,20 +134,20 @@ int func_0013C200(int handle, int callback, long long argument) {
     return 1;
 }
 
-/* Answers with the milliseconds left of stream `args[0]`. */
-static int answer_time_left(const int32_t* args) {
-    return openrac_stream_remaining_ms((uint32_t)args[0]);
+/* Answers with the number of tracks stream `args[0]` holds, the playing one included. */
+static int answer_track_count(const int32_t* args) {
+    return openrac_stream_track_count((uint32_t)args[0]);
 }
 
 /* The music tick's question of each stream (0x0013CC70, func_003A2120): (handle, callback, argument),
- * the callback told the milliseconds left at the next pump, kept at the stream's +0x14. The fade
- * between tracks (func_003A2580) compares it with a quarter of snd_GetVAGStreamTimeRemaining_CB's
- * first answer, so it is milliseconds left as well; answered 0, the fade took the old track as
- * ended at once and cut it off. */
+ * the callback told how many tracks the stream holds at the next pump, kept at the stream's +0x14
+ * (seen in game code: command 0x30 of the disc's 989snd module counts them). The multiplayer
+ * program's music tick (mp_update_streams) queues another song once fewer than two are left and the
+ * playing one has under three seconds to go. */
 int func_0013CC70(int handle, int callback, long long argument) {
     const int32_t args[1] = {handle};
 
-    openrac_snd_request(answer_time_left, args, 1, (gaddr)callback, argument);
+    openrac_snd_request(answer_track_count, args, 1, (gaddr)callback, argument);
     return 1;
 }
 

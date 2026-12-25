@@ -157,7 +157,7 @@ func_00193E28	989snd	snd_PlaySoundVolPanPMPB_CB	host	the instructions of the boo
 func_00193FF8	989snd	snd_SetSoundParams_CB	host	the instructions of the boot program's func_0013C2C0 (lib/snd.c)
 func_00194858	989snd	snd_PlayVAGStreamTwoParts_CB	host	the instructions of the boot program's func_0013CB20 (lib/snd.c)
 func_00193F70	989snd	rac3SndSoundIsStillPlaying	host	the instructions of the boot program's func_0013C200 (host/mp.c, sound.c)	int (int, int, long long)
-func_001949A8	989snd	rac3SndStreamTimeLeft	host	the instructions of the boot program's func_0013CC70: level 39's music player's question (host/mp.c, sound.c)	int (int, int, long long)
+func_001949A8	989snd	rac3SndStreamTrackCount	host	the instructions of the boot program's func_0013CC70: level 39's music player's question (host/mp.c, sound.c)	int (int, int, long long)
 func_00194820	989snd	rac3SndStopAllStreams	host	the instructions of the boot program's func_0013CAE8 (host/mp.c, sound.c)	int (void)
 func_00193E88	989snd	rac3SndStopSound	host	snd_StopSound: the instructions of the boot program's func_0013C118, kept a request as this program's library sends it (host/mp.c, sound.c)	int (int)
 func_00193CD8	989snd	rac3SndEffectSettings	host	the instructions of the boot program's func_0013BF68 (host/mp.c, sound.c)	int (int, void *)

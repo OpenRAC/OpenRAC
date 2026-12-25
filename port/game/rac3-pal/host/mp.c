@@ -368,7 +368,7 @@ int mp_func_00193E80(int handle, int callback, long long argument) {
     return func_0013C200(handle, callback, argument);
 }
 
-/* Forwards the music tick's question of a stream's time left to the boot program's replacement. */
+/* Forwards the music tick's question of a stream's track count to the boot program's replacement. */
 int mp_func_001948B8(int handle, int callback, long long argument) {
     return func_0013CC70(handle, callback, argument);
 }

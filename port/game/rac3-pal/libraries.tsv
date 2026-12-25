@@ -222,7 +222,7 @@ func_0013C0B8	989snd	snd_PlaySoundVolPanPMPB_CB	host	IDENTIFIED.tsv: a sound pla
 func_0013C2C0	989snd	snd_SetSoundParams_CB	host	IDENTIFIED.tsv: a sound's volume, pan and pitch set, its handle (0 once ended) told to the callback at the next pump (lib/snd.c)
 func_0013CB20	989snd	snd_PlayVAGStreamTwoParts_CB	host	IDENTIFIED.tsv: a stream of two mono files, its handle told to the callback at the next pump (lib/snd.c)
 func_0013C200	989snd	rac3SndSoundIsStillPlaying	host	snd_SoundIsStillPlaying_CB (rac2-ntsc func_00132B58's request): the handle or 0 told to the callback at the next pump (host/sound.c)	int (int, int, long long)
-func_0013CC70	989snd	rac3SndStreamTimeLeft	host	the music tick's question of a stream (func_003A2120): its milliseconds left told to the callback at the next pump (host/sound.c)	int (int, int, long long)
+func_0013CC70	989snd	rac3SndStreamTrackCount	host	the music tick's question of a stream (func_003A2120): the tracks it holds, the playing one included, told to the callback at the next pump (host/sound.c)	int (int, int, long long)
 func_0013CAE8	989snd	rac3SndStopAllStreams	host	snd_StopAllStreams (rac2-ntsc func_00133310) as a request of no words (host/sound.c)	int (void)
 func_0013BF68	989snd	rac3SndEffectSettings	host	a block of the IOP mixer's settings, which the native mixer has no equivalent of; taken as a request with nothing to do (host/sound.c)	int (int, void *)
 func_0013C028	989snd	rac3SndVoiceRange	host	the IOP's voice ranges, likewise (host/sound.c)	int (int, int, int)

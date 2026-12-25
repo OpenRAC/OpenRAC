@@ -498,6 +498,7 @@ void mix_streams(std::span<float> out) {
             static_cast<double>(s.volume) / audio::kFullVolume * master * master / 32768.0;
         const auto group = static_cast<std::size_t>(s.group);
         const double eased_from = gain_from[group];
+
         // An empty buffer has no frame to ease over.
         const double eased_by =
             frames > 0 ? (gain_to[group] - eased_from) / static_cast<double>(frames) : 0.0;
@@ -1479,6 +1480,18 @@ int32_t openrac_stream_remaining_ms(uint32_t stream) {
             : 0.0;
 
     return static_cast<int32_t>(std::max(0.0, left) * 1000.0 / t.rate + ahead_ms);
+}
+
+int32_t openrac_stream_track_count(uint32_t stream) {
+    std::lock_guard lock(g_lock);
+
+    // The track in front plays; the rest wait behind it.
+    if (const Stream* s = find_stream(stream)) {
+        return static_cast<int32_t>(s->parts.size());
+    }
+
+    // The last track is still heard for a moment after the mix has let the stream go.
+    return ended_unheard(stream) != nullptr ? 1 : 0;
 }
 
 void openrac_stream_stop(uint32_t stream) {

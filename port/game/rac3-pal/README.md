@@ -223,7 +223,9 @@ tables aside) are wrapped as the boot program's.
 
 The menus' music is the boot program's stereo stream (`openrac_stream_play_stereo`, 989snd
 command `0x2C`): it plays from the multiplayer menus' first frames. Command `0x30` (a stream query
-with a callback, `0x001948B8`, which the music player keeps at `+0x14`) answers 0.
+with a callback, `0x001948B8`, which the music player keeps at `+0x14`) answers how many tracks the
+stream holds, the playing one included. With fewer than two, and under three seconds left, the
+player queues another random song of the map's ten.
 
 The multiplayer program opens files through `openrac_lib_sceOpen`, like the boot
 program. Its variadic `sceOpen` needs an explicit binding in `host/mp.c`. The
@@ -1125,8 +1127,8 @@ with host C is left off: its C is what runs.
   version 3 block, which the shared bank reader reads), but the boot front end asks for no music:
   its stream table (the level table LoadLevelToc fills, `0x00160C40 + 0x7A04`) is never loaded and
   the music channel stays at track -1. A level's music plays (two-part VAG streams, command 0x2C).
-  Command 0x30 (a stream query whose answer the level's stream code stores at its record's +0x14,
-  `0x00460170`, which nothing in Veldin's stream code reads) is not known to the ring and answers 0.
+  Command 0x30 (the tracks a stream holds, which the level's stream code stores at its record's
+  +0x14, `0x00460170`) is read by the multiplayer program's music only.
   `OPENRAC_AUDIO_TICKED=1 OPENRAC_AUDIO_DUMP=out.wav OPENRAC_SOUND_LOG=1` captures and logs it.
 - **OPENRAC_GIVE** gives the twenty guns (`all`, `weapons`), an item by its number and `bolts:N`;
   the gadgets' item numbers are not known yet, so `gadgets` means nothing here.

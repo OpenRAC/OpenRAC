@@ -1283,7 +1283,7 @@ end of `names.py`: add a line there (address, section, suggested name, purpose) 
 | `00194768` | `00194858` | `sound_play_vag_parts` | `snd_PlayVAGStreamTwoParts_CB` | `mp_core/sound/play_vag_parts.c` | libraries.tsv:164 | stand-in | the instructions of the boot program's func_0013CB20 (lib/snd.c) |
 | `00194858` | `00194948` | `sound_pause_vag` | `snd_PauseVAGStream` | `mp_core/sound/vag.c` | libraries.tsv:137 | stand-in | the instructions of the boot program's func_0013CC10 |
 | `00194888` | `00194978` | `sound_resume_vag` | `snd_ContinueVAGStream` | `mp_core/sound/vag.c` | libraries.tsv:138 | stand-in | the instructions of the boot program's func_0013CC40 |
-| `001948B8` | `001949A8` | `sound_query_stream_time` | `rac3SndStreamTimeLeft` | `mp_core/sound/vag.c` | libraries.tsv:166 | stand-in | the instructions of the boot program's func_0013CC70: level 39's music player's question |
+| `001948B8` | `001949A8` | `sound_query_stream_time` | `rac3SndStreamTrackCount` | `mp_core/sound/vag.c` | libraries.tsv:166 | stand-in | the instructions of the boot program's func_0013CC70: level 39's music player's question |
 | `001948E8` | `001949D8` | `sound_query_stream_remaining` | `snd_GetVAGStreamTimeRemaining_CB` | `mp_core/sound/vag.c` | libraries.tsv:139 | stand-in | the instructions of the boot program's func_0013CCA0 |
 | `00194918` | `00194A08` | `sound_query_stream_buffered` | `snd_IsVAGStreamBuffered_CB` | `mp_core/sound/vag.c` | libraries.tsv:140 | stand-in | the instructions of the boot program's func_0013CCD0 |
 | `00194948` | `00194A38` | `sound_check_disc_idle` | `snd_StreamSafeCheckCDIdle` | `mp_core/sound/vag.c` | libraries.tsv:141 | stand-in | the instructions of the boot program's func_0013CD00 |
