@@ -70,7 +70,7 @@ class MapAbi(unittest.TestCase):
                     self.assertEqual(contracts.count(water), int(level in WATER_MAPS))
                     contracts = [row for row in contracts if row not in (hud, droid, classes, water)]
                     if reference is None:
-                        self.assertEqual(Counter(row[2] for row in contracts), {"host": 38, "wrap": 60})
+                        self.assertEqual(Counter(row[2] for row in contracts), {"host": 38, "wrap": 62})
                         reference = contracts
                     self.assertCountEqual(contracts, reference)
 

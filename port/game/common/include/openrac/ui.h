@@ -89,6 +89,9 @@ void openrac_ui_scissor(const float* rect);
  * inside a placement belongs to it. */
 void openrac_ui_place_begin(int side);
 void openrac_ui_place_end(void);
+/* While `held` is nonzero, what a placement draws stays where the game put it, whatever it overlaps:
+ * a part of the HUD that belongs in the picture's middle. */
+void openrac_ui_place_hold(int held);
 
 /* Image `index` of the game's table `table`, through its adapter: nonzero when there is one. */
 int openrac_ui_image(int table, int index, openrac_game_ui_image* out);

@@ -64,7 +64,7 @@ static int team_hud(void) {
 }
 
 /* The current GUI page's table, as in frontbin func_003E66A0. Only read visible elements. */
-static gaddr radar_element(gaddr page, uint32_t id) {
+uint32_t mp_hud_element(uint32_t page, uint32_t id) {
     const unsigned count = 0x400;
     const gaddr table = 0x1CCu;
     if (!page || page > GUEST_RAM_SIZE - table - count * 8u || (page & 3u)) {
@@ -109,7 +109,7 @@ void mp_hud_radar(int local, const MpHud* hud) {
     const float side = mp_hud_side(w);
     /* RADAR_LABEL in mp_wide.c advances once for each visible direction, not for every slot. */
     for (unsigned id = 0x30004u; id <= 0x3000Bu; ++id) {
-        const gaddr item = radar_element(page, id);
+        const gaddr item = mp_hud_element(page, id);
         if (!item) {
             continue;
         }

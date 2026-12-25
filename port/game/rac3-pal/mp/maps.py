@@ -146,6 +146,9 @@ CARRIED_UI = [
     ("006005E8", "draw", "DrawWidgetSpriteMap", "wrap",
      "the Widget3D sprite (func_003AA780): the frames of a match's HUD",
      "void (void *, float, float, int, float, void *)"),
+    ("0054FE80", "draw", "DrawScopeOverlayMap", "wrap",
+     "the Flux Rifle's scope (func_L01_00346668), covering a wide picture's sides",
+     "void (int, int, float, float, float, float)"),
 ]
 
 # Level 39's HUD sprites (hud.c's MP_MAP_HUD: the sprite, the gradient, then the TEX0 getter they
@@ -165,6 +168,9 @@ CARRIED_HUD = [
     ("005D69C0", "hud", "DrawHudScreensMap", "wrap",
      "the draw of every HUD screen (func_003B3158), whose widgets go out to a wide picture's sides",
      "int (int)"),
+    ("00617790", "hud", "DrawHudElementMap", "wrap",
+     "the draw of one HUD element (func_003EDC80): the health stays in the picture's middle",
+     "void (int, int)"),
     ("0066FC08", "hud", "DrawKillLinesMap", "wrap",
      "the kill lines, moved out with the HUD's left side", "int (void)"),
     ("006702A0", "hud", "DrawLeaveLinesMap", "wrap",

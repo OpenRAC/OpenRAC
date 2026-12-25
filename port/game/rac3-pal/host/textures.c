@@ -171,7 +171,9 @@ int mp_func_L39_0059D6B0(
     return mp_func_L39_0059D6B0__game(data, address, format, log2_width, log2_height, now);
 }
 
-#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image, picture, screens, kills, leavers)        \
+#define MP_MAP_HUD(                                                                                \
+    m, sprite, gradient, tex0, send_image, picture, screens, element, kills, leavers               \
+)                                                                                                  \
     int mp_func_L##m##_##send_image##__game(                                                       \
         int data, int address, int format, int log2_width, int log2_height, int now                \
     );                                                                                             \
@@ -707,7 +709,9 @@ long long mp_func_00287A18(gaddr header) {
     }
 MP_PICTURE(mp_func_L39_005A4ED8)
 
-#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image, picture, screens, kills, leavers)        \
+#define MP_MAP_HUD(                                                                                \
+    m, sprite, gradient, tex0, send_image, picture, screens, element, kills, leavers               \
+)                                                                                                  \
     unsigned long long mp_func_L##m##_##picture##__game(int header);                               \
     MP_PICTURE(mp_func_L##m##_##picture)
 #include "mp_maps.h"

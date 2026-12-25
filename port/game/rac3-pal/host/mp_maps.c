@@ -35,6 +35,7 @@
 #include "rac3_coll_line.h"
 #include "rac3_screen.h"
 #include "ui2d.h"
+#include "ui_adapter.h"
 
 /* host/mp_foreign_class.c: once a map has its own classes, those it imports from other maps. */
 void rac3_mp_foreign_classes_load(int map);
@@ -305,6 +306,18 @@ float rac3_view_wider(void) {
     return tan_y * s_view_aspect / tan_x;
 }
 
+/* A split-screen view's sides (rac3_view_sides), and whether one is being drawn. */
+static float s_view_left, s_view_right;
+static int s_in_view;
+
+void rac3_view_sides(float* left, float* right) {
+    const float width = (float)GREF(int16_t, rac3_ui_frame() + 0x150u);
+    const float more = (openrac_game_picture_wider() - 1.0f) * width * 0.5f;
+
+    *left = s_in_view ? s_view_left : -more;
+    *right = s_in_view ? s_view_right : width + more;
+}
+
 /* The maps' list buffers: a picture's views are recorded as one (frame_list_owner.h). */
 static rac3_map_lists s_map_lists;
 
@@ -322,6 +335,7 @@ static void read_scissor(float out[4]) {
  * the one it was drawn with, and takes the whole screen's size before a first view. */
 static void view_layout_before(int layout) {
     s_view_aspect = 0.0f;
+    s_in_view = 0;
     openrac_frame_view_end();
 
     /* Before a first view the whole screen's size is taken, if layout 0 has not given it yet. */
@@ -414,6 +428,14 @@ static void view_layout_after(int layout) {
     if (players_of_group(layout) == 2) {
         widen_view(&rect);
     }
+
+    /* The rectangle is in shares of the whole picture, `more` wider than the screen on each side. */
+    const float wider = openrac_game_picture_wider();
+    const float more = (wider - 1.0f) * s_screen_w * 0.5f;
+
+    s_view_left = rect.x0 * wider - more;
+    s_view_right = rect.x1 * wider - more;
+    s_in_view = 1;
 
     openrac_frame_screen(s_screen_w, s_screen_h);
     openrac_frame_view_begin(view, &rect);

@@ -36,6 +36,17 @@
       "refs": ["port/game/rac3-pal/host/wide_view.c", "port/game/rac3-pal/host/water_plane.c"]
     },
     {
+      "id": "wide-scope",
+      "kind": "fix",
+      "group": "widescreen",
+      "name": "Flux Rifle's scope",
+      "discs": ["pal", "ntsc"],
+      "original": "The scope's darkness is four quarters of a texture that end at the sides of a 4:3 picture.",
+      "port": "The texture's edge is carried on to the sides of a wider picture, in a split screen to the sides of the player's view; the lens keeps its shape and place in the middle. Off, the world is bright beside the 4:3 middle.",
+      "setting": {"key": "fix_wide_scope", "default": true},
+      "refs": ["port/game/rac3-pal/host/ui2d.c", "port/game/rac3-pal/host/scope_sides.h"]
+    },
+    {
       "id": "mp-input-delay",
       "kind": "fix",
       "group": "gameplay",
@@ -45,6 +56,17 @@
       "port": "Local input reaches the game immediately. Turning this off restores the original pad delay. In both modes shots keep the original lead time and receivers queue them by the sender's timestamp.",
       "setting": {"key": "fix_mp_input_delay", "default": true},
       "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-capture-counts",
+      "kind": "fix",
+      "group": "hud",
+      "name": "Capture counts",
+      "discs": ["pal", "ntsc"],
+      "original": "In Capture the Flag the two teams' counts start at the left edge of their boxes.",
+      "port": "Each count stands in the middle of its box. Off, they are where the disc puts them.",
+      "setting": {"key": "fix_mp_capture_counts", "default": true},
+      "refs": ["port/game/rac3-pal/host/hud.c"]
     },
     {
       "id": "mp-camera-ease",

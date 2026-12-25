@@ -35,5 +35,8 @@ int rac3_screen_soften(gaddr list, gaddr view);
  * (openrac_game_picture_wider), and more for one of two players' views, which is given the whole
  * width the picture gained (mp_maps.c, widen_view). The view tests and the sea's grid open by it. */
 float rac3_view_wider(void);
+/* The left and right side of the view being drawn as the window shows it, in the whole screen's 2D
+ * pixels: past the game's screen in a wider picture (mp_maps.c). */
+void rac3_view_sides(float* left, float* right);
 
 #endif

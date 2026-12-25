@@ -507,7 +507,8 @@ adds. Each part goes out to the sides of a picture wider than 4:3 (the player's 
 
 | Part | Drawn by | Moved out by |
 | --- | --- | --- |
-| health, weapon, bars, timer, radar | the game's widgets | `hud.c`, around the draw of all of them |
+| weapon, bars, timer, radar | the game's widgets | `hud.c`, around the draw of all of them |
+| health, map | the game's widgets | nothing: `hud.c` holds them in the middle, whatever they touch |
 | kill lines, who left | the game | `hud.c`, one by one |
 | chat, who is talking, voice warnings | `mp_chat_hud.c` | itself |
 | team shapes on the radar, pings | `mp_ping_hud.c` | itself |

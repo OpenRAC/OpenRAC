@@ -17,6 +17,7 @@ section 6.
 - `openrac_ui_scissor`: the game's own 2D scissor, in its screen pixels.
 - `openrac_ui_image`: an image of one of the game's tables, through its adapter.
 - `openrac_ui_place_begin` / `_end`: nested HUD placement carried as native item data.
+- `openrac_ui_place_hold`: a part of a placement that stays in the picture's middle.
 
 ## Depends on
 

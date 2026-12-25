@@ -325,6 +325,71 @@ static int match_side(void) {
     return mp_hud_size(&width, &height) ? (int)mp_hud_side(width) : 0;
 }
 
+/* The group of elements in a GUI page's slot (frontbin's func_003E60C8 draws them in turn). */
+static gaddr page_slot(gaddr page, unsigned slot) {
+    return GREF(gaddr, page + 0x50u + 4u * slot);
+}
+
+/* The two counts of captures start at the left edge of their boxes (func_L39_005D7FF8). The game fix
+ * fix_mp_capture_counts puts each in the middle of its box. */
+static void centre_captures(gaddr page) {
+    static const unsigned char* fix;
+
+    static const struct {
+        uint32_t count, box;
+    } CAPTURES[] = {{0x70018, 0x70016}, {0x70019, 0x70017}};
+
+    const uint32_t middle = 3u << 9; /* an element's anchor across, in its flags */
+
+    /* The fix's switch is looked up once and read on every call. */
+    if (!fix) {
+        fix = openrac_game_fix("fix_mp_capture_counts");
+    }
+    if (!*fix) {
+        return;
+    }
+
+    /* Each count takes its box's place across. */
+    for (int i = 0; i < 2; ++i) {
+        const gaddr count = mp_hud_element(page, CAPTURES[i].count);
+        const gaddr box = mp_hud_element(page, CAPTURES[i].box);
+
+        if (count != 0 && box != 0) {
+            GREF(uint32_t, count + 0x0Cu) |= middle;
+            GREF(float, count + 0x10u) = GREF(float, box + 0x10u);
+        }
+    }
+}
+
+/* Draws one element of a match's HUD. With "HUD: Edges" two groups stay in the picture's middle: the
+ * health (func_L39_005D6DC8), whose panel touches the weapon's and went left with it, and the map
+ * (mp_map_moby_position.c), which kept the timer and the score it covers from their side. */
+static void draw_element(gaddr element, gaddr page, void (*game)(int, int)) {
+    enum {
+        SLOT_HEALTH = 0x07,
+        SLOT_MAP = 0x17,
+        SLOT_MATCH = 0x19
+    };
+
+    if (element == page_slot(page, SLOT_MATCH)) {
+        centre_captures(page);
+    }
+
+    /* A group's own parts are drawn through here too, and keep the hold. */
+    const int middle =
+        element == page_slot(page, SLOT_HEALTH) || element == page_slot(page, SLOT_MAP);
+
+    if (middle) {
+        openrac_ui_place_hold(1);
+    }
+
+    game((int)element, (int)page);
+
+    if (middle) {
+        openrac_ui_place_hold(0);
+    }
+}
+
 /* Lines down the picture's left side, printed one by one, long ones past its middle: each moves by
  * the HUD's width, not by where its own middle lies. */
 #define MP_LEFT_LINES(name)                                                                        \
@@ -335,7 +400,9 @@ static int match_side(void) {
         return result;                                                                             \
     }
 
-#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image, picture, screens, kills, leavers)        \
+#define MP_MAP_HUD(                                                                                \
+    m, sprite, gradient, tex0, send_image, picture, screens, element, kills, leavers               \
+)                                                                                                  \
     MP_HUD(mp_func_L##m##_##sprite, mp_func_L##m##_##gradient, mp_func_L##m##_##tex0)              \
     int mp_func_L##m##_##screens(int view) {                                                       \
         rac3_ui2d_split_screens();                                                                 \
@@ -343,6 +410,9 @@ static int match_side(void) {
         const int result = mp_func_L##m##_##screens##__game(view);                                 \
         openrac_ui_place_end();                                                                    \
         return result;                                                                             \
+    }                                                                                              \
+    void mp_func_L##m##_##element(int item, int page) {                                            \
+        draw_element((gaddr)item, (gaddr)page, mp_func_L##m##_##element##__game);                  \
     }                                                                                              \
     MP_LEFT_LINES(mp_func_L##m##_##kills)                                                          \
     MP_LEFT_LINES(mp_func_L##m##_##leavers)

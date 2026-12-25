@@ -64,6 +64,8 @@
 #include "openrac/guest.h"
 #include "openrac/host_env.h"
 #include "openrac/ui.h"
+#include "rac3_screen.h"
+#include "scope_sides.h"
 #include "textures.h"
 #include "ui_adapter.h"
 
@@ -529,6 +531,9 @@ unsigned long long func_L01_004047A8(int a, int b, int c, int d, int e) {
     return font_tex0_kept(func_L01_004047A8__game(a, b, c, d, e), &fonts, a, b);
 }
 
+/* The cut recorded last (record_scissor): left, top, right and bottom, past the last pixel kept. */
+static float s_cut[4];
+
 /* The 2D layer's scissor (SetScissor: the boot program's func_003A98B8, frontbin's func_003A9500,
  * the levels' copy func_L01_004C5C50, the multiplayer executable's): what the game cuts its 2D to,
  * x0 to x1 and y0 to y1 inclusive in the whole screen's pixels, kept within its screen (the size at
@@ -547,6 +552,7 @@ static void record_scissor(gaddr cursor, int x0, int x1, int y0, int y1) {
 
     rac3_ui_adapter_install();
     anchor_at(cursor);
+    memcpy(s_cut, rect, sizeof(s_cut));
     openrac_ui_scissor(rect);
 }
 
@@ -1142,6 +1148,93 @@ static void textured_rect(
     q->tex0 = tex0;
 }
 
+/* Set while the Flux Rifle's scope is drawn and its sides are to be covered (scope_begin, below). */
+static int g_scope;
+/* The quarters the scope has drawn, 0 outside it: four that darken, then four of its mask. */
+static int g_scope_quarters = -1;
+
+/* Draws a quarter of the scope, carried on to the side of a view wider than the game's: past the
+ * game's screen, so neither the picture's sides nor a split-screen view's scissor cuts the two, which
+ * meet half a pixel outside them. False when the window does not draw it. */
+static int scope_quarter(const openrac_game_ui_rect* quarter, gaddr cursor, uint32_t how) {
+    openrac_game_ui_rect strip;
+    float left, right, ofx, ofy;
+
+    rac3_view_sides(&left, &right);
+    origin(&ofx, &ofy);
+
+    const int from = (int)(ofx + left * 16.0f), to = (int)(ofx + right * 16.0f);
+
+    if (!g_scope || !rac3_scope_side(quarter, from, to, &strip)) {
+        return send_textured(quarter, cursor, how);
+    }
+
+    /* No cut recorded yet is none. */
+    const int cut = s_cut[2] > s_cut[0];
+    const float width = (float)GREF(int16_t, rac3_ui_frame() + 0x150u);
+    const float rows[4] = {0.0f, s_cut[1], width, s_cut[3]};
+
+    anchor_at(cursor);
+    openrac_ui_scissor(cut ? rows : NULL);
+    openrac_frame_unclipped(1);
+
+    const int drawn = send_textured(quarter, cursor, how) && send_textured(&strip, cursor, how);
+
+    openrac_frame_unclipped(0);
+    openrac_ui_scissor(cut ? s_cut : NULL);
+
+    return drawn;
+}
+
+/* The lines of the buffer the scope reads the frame from: PAL's shows its 448 lines on 512. */
+#ifdef RAC3_NTSC
+#define SCOPE_LINES 448.0f
+#else
+#define SCOPE_LINES 512.0f
+#endif /* RAC3_NTSC */
+
+/* A quad of the scope, in the glyph quad's arguments: a quarter that darkens, a quarter of its mask,
+ * whose ALPHA_1 keeps the colours and writes the alpha alone, or the frame over itself by that mask.
+ * False when the window does not draw it. */
+static int scope_quad(
+    gaddr cursor,
+    int x,
+    int y,
+    int w,
+    int h,
+    int u,
+    int v,
+    int uw,
+    int vh,
+    uint32_t rgba,
+    unsigned long long tex0
+) {
+    /* The game's own images have a palette (TEX0's format 0x13 or 0x14): any other is the frame. */
+    if (((tex0 >> 20) & 0x3Fu) >= 0x13u) {
+        const uint32_t how = g_scope_quarters++ < 4 ? 0u : OPENRAC_UI_MASK;
+        openrac_game_ui_rect q;
+
+        textured_rect(&q, x, y, w, h, u, v, uw, vh, rgba, tex0);
+        return scope_quarter(&q, cursor, how);
+    }
+
+    /* Without native frames the game's packet draws the frame. */
+    if (!openrac_frame_native()) {
+        return 0;
+    }
+
+    /* The texture is the frame itself, 512 texels wide, or its copy, 256 each way. */
+    const float width = (float)(1u << ((tex0 >> 26) & 0xFu));
+    const float lines = width < 512.0f ? width : SCOPE_LINES;
+    const float part[4] =
+        {(float)u / width, (float)v / lines, (float)(u + uw) / width, (float)(v + vh) / lines};
+
+    anchor_at(cursor);
+    openrac_frame_zoom(part, rgba);
+
+    return 1;
+}
+
 /* The glyph quad: a w x h screen rectangle at (x, y) textured from (u, v) .. (u + uw, v + vh) of
  * the texture a9 in colour a8. */
 static int glyph_quad(
@@ -1180,6 +1273,11 @@ static int glyph_quad(
 
         anchor_at(cursor);
         return openrac_ui_draw_glyph(&glyph);
+    }
+
+    /* The scope's quads are its own. */
+    if (g_scope_quarters >= 0) {
+        return scope_quad(cursor, x, y, w, h, u, v, uw, vh, (uint32_t)a8, (unsigned long long)a9);
     }
 
     openrac_game_ui_rect q;
@@ -1883,6 +1981,39 @@ void func_L01_003ECB58(void) {
     warp_begin();
     func_L01_003ECB58__game();
     warp_end();
+}
+
+/*
+ * The Flux Rifle's scope (rac3-decomp's flux_scope_draw, func_L01_00346668; a match's
+ * scope_overlay_draw_mp, func_L39_0054FE80): a texture drawn in four mirrored quarters of the screen,
+ * dark round the lens. Outside a split screen a second one follows, into the frame's alpha alone, and
+ * then the frame over itself by that alpha, a little larger, as a screen warp's (above). The quarters
+ * keep their shape in the middle of a wider picture, so that the lens stays round, and left the world
+ * bright at its sides: with the game fix fix_wide_scope each is carried on to the side (scope_quarter).
+ */
+static void scope_begin(void) {
+    static const unsigned char* fix;
+
+    /* The fix's switch is looked up once and read on every call. */
+    if (!fix) {
+        fix = openrac_game_fix("fix_wide_scope");
+    }
+
+    g_scope = *fix;
+    g_scope_quarters = 0;
+}
+
+/* Ends the scope's drawing. */
+static void scope_end(void) {
+    g_scope = 0;
+    g_scope_quarters = -1;
+}
+
+/* Wraps the scope's draw, whose sides a wide picture covers. */
+void func_L01_00346668(gaddr position, float a, float b, float c, float d) {
+    scope_begin();
+    func_L01_00346668__game(position, a, b, c, d);
+    scope_end();
 }
 
 /* Set from the start of a frame routine that clears to black and draws the mobys alone, until that
@@ -2963,7 +3094,8 @@ static int port_labels;
     hud_quad_turned_one,                                                                           \
     float_glyph_quad_one,                                                                          \
     scissor,                                                                                       \
-    widget_sprite_one                                                                              \
+    widget_sprite_one,                                                                             \
+    scope                                                                                          \
 )                                                                                                  \
     void mp_func_L##m##_##reticles(int local) {                                                    \
         mp_func_L##m##_##reticles##__game(local);                                                  \
@@ -3098,6 +3230,11 @@ static int port_labels;
         if (!hud_sprite_turned(&u, tex, tex0, colours, x, y, w, h, s, c)) {                        \
             mp_func_L##m##_##hud_sprite_shaded##__game(tex, colours, x, y, w, h, ang);             \
         }                                                                                          \
+    }                                                                                              \
+    void mp_func_L##m##_##scope(int position, int unused, float a, float b, float c, float d) {    \
+        scope_begin();                                                                             \
+        mp_func_L##m##_##scope##__game(position, unused, a, b, c, d);                              \
+        scope_end();                                                                               \
     }                                                                                              \
     MP_WIDGET_SPRITE(mp_func_L##m##_##widget_sprite_one, MP_MAP_CURSOR)
 

@@ -150,6 +150,23 @@ void test_nested_placement() {
     openrac_ui_place_end();
 }
 
+// A held part of a placement stays where it is, and the placement goes on after it.
+void test_held_placement() {
+    const openrac_ui_quad quad = flat_quad();
+
+    openrac_ui_place_begin(24);
+    CHECK(openrac_ui_draw_quad(&quad) == 1);
+    const std::uint32_t outer = g_recorder.items.back().place;
+
+    openrac_ui_place_hold(1);
+    CHECK(openrac_ui_draw_quad(&quad) == 1);
+    CHECK(g_recorder.items.back().place == 0 && g_recorder.items.back().side == 0.0f);
+    openrac_ui_place_hold(0);
+    CHECK(openrac_ui_draw_quad(&quad) == 1);
+    CHECK(g_recorder.items.back().place == outer && g_recorder.items.back().side == 24.0f);
+    openrac_ui_place_end();
+}
+
 // A renderer refusing a native item remains visible to the caller's transition policy.
 void test_recorder_failure_is_returned() {
     const openrac_ui_quad quad = flat_quad();
@@ -217,6 +234,7 @@ int main() {
     test_quad_flags_and_screen();
     test_rect_without_image_is_flat();
     test_nested_placement();
+    test_held_placement();
     test_recorder_failure_is_returned();
     test_full_scissor();
     test_scissor_screen();

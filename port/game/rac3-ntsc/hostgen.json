@@ -638,6 +638,7 @@
       "func_L01_004C9208": "int (int)",
       "func_L01_003E98A0": "void (void)",
       "func_L01_003EACA8": "void (void)",
+      "func_L01_00345D48": "void (unsigned int, float, float, float, float)",
       "func_L01_004018D8": "void (void)",
       "func_L01_00403120": "int (void)"
     },

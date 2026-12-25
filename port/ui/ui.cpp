@@ -28,10 +28,12 @@ constexpr std::uint32_t kQuadFlags =
 float g_side = 0.0f;
 std::uint32_t g_place = 0;
 int g_place_depth = 0;
+// The placement is held (openrac_ui_place_hold): its items stay.
+bool g_place_held = false;
 
 // An item to the recorder, with the placement in effect.
 int record(openrac_game_ui_item& item) {
-    if (g_place_depth > 0 && g_side != 0.0f) {
+    if (g_place_depth > 0 && !g_place_held && g_side != 0.0f) {
         item.side = g_side;
         item.place = g_place;
     }
@@ -165,6 +167,10 @@ void openrac_ui_place_end(void) {
     if (g_place_depth > 0 && --g_place_depth == 0) {
         g_side = 0.0f;
     }
+}
+
+void openrac_ui_place_hold(int held) {
+    g_place_held = held != 0;
 }
 
 int openrac_ui_image(int table, int index, openrac_game_ui_image* out) {

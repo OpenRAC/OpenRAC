@@ -793,6 +793,10 @@ openrac_add_c_test(rac3_hovership NO_STRICT_ALIASING
 openrac_add_c_test(rac3_crate_debris NO_STRICT_ALIASING
   SOURCES tests/rac3_crate_debris_test.c game/rac3-pal/host/crate_debris.c
   INCLUDES tests/rac3_host runtime/include)
+# The strips that carry the Flux Rifle's scope on to a wide picture's sides.
+openrac_add_c_test(rac3_scope_sides
+  SOURCES tests/rac3_scope_sides_test.c
+  INCLUDES game/rac3-pal/host game/common/include runtime/include)
 # Up Your Arsenal's alpha-fail masks through the levels' host C (render.c, textures.c,
 # effect_state.c) on a synthetic level. Also the mobys MobyProc's world pass finds hidden.
 openrac_add_c_test(rac3_effect_masks NO_STRICT_ALIASING MATH
