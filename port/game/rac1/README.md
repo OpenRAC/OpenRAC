@@ -139,8 +139,8 @@ The keyboard and mouse mod reads the controls file
 
 - `rac1-*_host_table`, `rac1-*_call_abi`, `rac1-*_stub_calls`: each disc's table against the
   shared C, and the calls between the C and hostgen's output.
-- `rac1_shared`, `rac1_hud_panels`, `rac1_letterbox`, `rac1_screen_cover`, `water_host`,
-  `water_interactions`: host C helpers.
+- `rac1_shared`, `rac1_particle_ids`, `rac1_hud_panels`, `rac1_letterbox`, `rac1_screen_cover`,
+  `water_host`, `water_interactions`: host C helpers.
 - `camera_script`, `effect_quad`, `figure_tracks`, `figure_shots`, `hero_grab`, `hero_place`,
   `hero_guard`, `hero_killed`, `hero_attachments`, `moby_pool`, `moby_view`, `expanded_moby_grid`,
   `scene_actors`, `sim_digest`, `play_card`, `world_menu`, `frame_list_owner`,

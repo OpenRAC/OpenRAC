@@ -28,6 +28,7 @@
 #include "frontend.h"
 #include "game/common/frontend/display_list.h"
 #include "game/common/frontend/draw_coverage.h"
+#include "game/common/frontend/effect_attachment.h"
 #include "game/common/frontend/effects_dump.h"
 #include "game/common/frontend/energy_effects.h"
 #include "game/common/frontend/frame_internal.h"
@@ -334,6 +335,31 @@ void keep_effect_corners(Kept& k) {
     }
 }
 
+// Keeps where the tick's shaped quads with an id lie, and the last tick's when it was the tick
+// before this one (`adjacent`). `k` holds the tick's effects by now.
+void keep_shaped_places(Kept& k, bool adjacent) {
+    std::swap(k.prev_shaped_places, k.shaped_places);
+    k.shaped_places.clear();
+
+    // Only the tick right before moves anything, as for the quads' corners.
+    if (!adjacent) {
+        k.prev_shaped_places.clear();
+    }
+
+    // Nothing asks for them where effect quads stay at their tick.
+    if (!g->render.profile->interpolates_effect_quads()) {
+        return;
+    }
+
+    // Each quad that a frame between ticks may move by its corners gives its place.
+    for (const renderer::EffectQuad& e : k.effects) {
+        // A sprite moves by its centre alone, whatever lies where it was.
+        if (e.id != 0 && !e.rigid) {
+            k.shaped_places.insert(quad_place(e.corner));
+        }
+    }
+}
+
 // Keeps the world effects, the sky and the particles the game drew this tick, and
 // clears what was gathered.
 void keep_effects(std::span<const std::uint8_t> ram, const host::GameState& state) {
@@ -346,15 +372,16 @@ void keep_effects(std::span<const std::uint8_t> ram, const host::GameState& stat
     energy_callback_quads();
     keep_effect_corners(k);
 
-    const bool sky_adjacent = k.effects_frame + 1 == k.frame;
+    const bool adjacent = k.effects_frame + 1 == k.frame;
 
     k.effects_frame = k.frame;
     k.effects = std::move(g->effects);
+    keep_shaped_places(k, adjacent);
     // The last tick's sky shells, when it was the tick before this one, for a frame drawn between
     // ticks to turn each from (scene_hud.cpp), as the mobys move from theirs: the loading screen's
     // stars and galaxy turn a little each pass (SkyDraw's copy, 0x003CE568).
     k.prev_sky_shells = k.sky_shells;
-    k.prev_sky_shell_mask = sky_adjacent ? k.sky_shell_mask : 0u;
+    k.prev_sky_shell_mask = adjacent ? k.sky_shell_mask : 0u;
     k.effect_images = std::move(g->effect_images);
     k.sky_shells = g->sky_shells;
     k.sky_shell_mask = std::exchange(g->sky_shell_mask, 0u);

@@ -456,6 +456,9 @@ openrac_add_test(button_labels LIBS openrac_mods)
 openrac_add_test(mod_ui_menus INCLUDES game/common)
 # The shared progress of rac1 (game/rac1/host/shared.c) on an array in place of game memory.
 openrac_add_c_test(rac1_shared INCLUDES tests/rac1_shared_stub)
+# What each of rac1's particles is from tick to tick, for the frames between ticks.
+openrac_add_c_test(rac1_particle_ids INCLUDES game/rac1/host
+  SOURCES tests/rac1_particle_ids_test.c game/rac1/host/particle_ids.c)
 
 # A mod built as a mod is (a shared library against the SDK's header alone), loaded by the real
 # loader with hook points of the test's own; test-old is built for interface 1.5, as a mod made

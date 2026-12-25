@@ -374,8 +374,6 @@ public:
     // Whether a frame drawn between ticks moves each effect quad that carries an id (a particle's
     // slot) part way from its last tick's corners, with the mobys' fraction, rather than drawing
     // the latest tick's: Going Commando's Lancer halo led the gun by up to a tick at 120 fps.
-    // Ratchet & Clank draws its particles the same way, but its frames between ticks stay as they
-    // were until its render equivalence is run with the change.
     [[nodiscard]] virtual bool interpolates_effect_quads() const { return false; }
 
     // Returns the position anchor of an active particle record, or 0 for world-space particles.

@@ -278,22 +278,6 @@ void set_effect_quads(SceneFrame& frame, const EffectParents& attachments) {
 
     frame.effects = scene.effects;
 
-    QuadPlaces last_places;
-    QuadPlaces places;
-
-    // Where the last tick's quads with an id lay, and where this tick's lie (keeps_place).
-    for (const auto& [id, corners] : scene.prev_effect_corners) {
-        last_places.insert(quad_place(corners));
-    }
-
-    // Each quad of this tick gives its place.
-    for (const auto& quad : scene.effects) {
-        // Only quads with an id are moved from last tick's corners.
-        if (quad.id != 0) {
-            places.insert(quad_place(quad.corner));
-        }
-    }
-
     // Each quad follows its anchor, else its callback body, else its own slot's corners from last
     // tick.
     for (auto& quad : frame.effects) {
@@ -314,7 +298,9 @@ void set_effect_quads(SceneFrame& frame, const EffectParents& attachments) {
 
         // Unidentified quads and newly allocated world-space slots have no interpolation source.
         if (quad.id != 0 && previous != scene.prev_effect_corners.end()
-            && !keeps_place(quad, previous->second, last_places, places)) {
+            && !keeps_place(
+                quad, previous->second, scene.prev_shaped_places, scene.shaped_places
+            )) {
             blend_effect_quad(quad, previous->second, alpha);
         }
     }

@@ -217,6 +217,12 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
  * is FUN_L00_0024efb0 here. */
 #define func_L00_0024FFE8 game_FUN_L00_0024efb0
 #define func_L00_0024FFE8__game game_FUN_L00_0024efb0__game
+/* A new particle's record (render_native.c): PAL create_part func_00218928 is FUN_00217a30 here,
+ * and its other entry func_L00_00268760 is FUN_L00_002678c0. */
+#define func_00218928 game_FUN_00217a30
+#define func_00218928__game game_FUN_00217a30__game
+#define func_L00_00268760 game_FUN_L00_002678c0
+#define func_L00_00268760__game game_FUN_L00_002678c0__game
 /* The ship's landing shadow (ship_shadow.c): PAL draw_light_flare func_0022F258 is FUN_0022df40
  * here. */
 #define func_0022F258 game_FUN_0022df40

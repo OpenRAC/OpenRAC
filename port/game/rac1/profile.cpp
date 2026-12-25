@@ -350,7 +350,8 @@ public:
         return scene::PointLightRules::ByReach;
     }
 
-    // Only quads with an id move (rac1_effect_quad_id: the ship's glass).
+    // The quads with an id move: the ship's glass (rac1_effect_quad_id) and the particles
+    // (rac1_particle_id).
     [[nodiscard]] bool interpolates_effect_quads() const override { return true; }
 
     [[nodiscard]] bool gameplay_essential(int class_id) const override {

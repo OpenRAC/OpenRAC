@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "moby_view.h"
+#include "particle_ids.h"
 #include "rac1.h"
 
 /* a quad renderer */
@@ -226,6 +227,34 @@ int func_00212658(int a0, int a1, int a2, int a3) {
     return 0;
 }
 
+/* The particle pool of the level loaded, 0 for none. The pool's globals are the level programs' own
+ * (level 0's addresses, relocated to the level loaded); the boot program keeps other things there,
+ * so it is only asked in a level. */
+static gaddr particle_pool(void) {
+    return GREF(gaddr, OPENRAC_LDATA(0, RAC1_LADDR(00, 0x0016022Cu)));
+}
+
+/* Notes a particle the game made in the record at `record` (0 when the pool was full), for its id
+ * in the frames between ticks, and returns `record`. */
+static gaddr note_particle(gaddr record) {
+    /* PartProc draws none in the boot program (title, menus, the flight). */
+    if (record != 0 && openrac_guest_overlay() >= 0) {
+        rac1_particle_made((record - particle_pool()) / RAC1_PARTICLE_BYTES, rac1_updating_moby());
+    }
+
+    return record;
+}
+
+/* create_part, which gives a new particle its record: the game's, the particle noted. */
+gaddr func_00218928(int type) {
+    return note_particle(func_00218928__game(type));
+}
+
+/* create_part's other entry, in the levels: the game's, the particle noted. */
+gaddr func_L00_00268760(int type) {
+    return note_particle(func_L00_00268760__game(type));
+}
+
 /*
  * PartProc, the particle renderer: each live record of the pool (2048 records of 0x40 bytes at the
  * pool pointer; byte 1 bit 7 marks a free one; the highest live index is kept with the pool's
@@ -261,26 +290,29 @@ void func_00218B10(void) {
         openrac_game_list_call_uploads(&call, &uploads);
     }
 #endif
-    // The pool's globals are the level programs' own (level 0's addresses, relocated to the level
-    // loaded); the boot program keeps other things there.
-    const gaddr pool = GREF(gaddr, OPENRAC_LDATA(0, RAC1_LADDR(00, 0x0016022Cu)));
+    const gaddr pool = particle_pool();
+    /* Its other globals lie beside it. */
     const int high = GREF(int, OPENRAC_LDATA(0, RAC1_LADDR(00, 0x00160234u)));
     const gaddr table = OPENRAC_LDATA(0, RAC1_LADDR(00, 0x001B1C00u)) + 0x200;
 
     // Under the top of game memory: 32 MiB, or more for a level mounted in expanded memory, whose
     // pool then lies past the console's 32 MiB.
-    if (pool == 0 || pool + 2048u * 0x40u > openrac_guest_ram_size) {
+    if (pool == 0 || pool + RAC1_PARTICLES * RAC1_PARTICLE_BYTES > openrac_guest_ram_size) {
         return;
     }
 
+    rac1_match_remade_particles(G(pool));
+
     /* Up to the highest live index, never past the pool's 2048 records. */
-    for (int i = 0; i <= high && i < 2048; ++i) {
-        const uint8_t* r = G(pool + (gaddr)i * 0x40);
+    for (int i = 0; i <= high && i < (int)RAC1_PARTICLES; ++i) {
+        const uint8_t* r = G(pool + (gaddr)i * RAC1_PARTICLE_BYTES);
 
         /* Byte 1 bit 7 marks a free record: nothing to draw. */
         if ((r[1] & 0x80) != 0) {
             continue;
         }
+
+        const uint32_t id = rac1_particle_id((uint32_t)i);
 
         /* A texture id past the game's table is one a mod registered. */
         if (r[2] >= RAC1_PARTICLE_TEXTURE_FIRST) {
@@ -289,14 +321,14 @@ void func_00218B10(void) {
             uint32_t pixels = 0, clut = 0;
 
             rac1_particle_texture_at(r[2], &pixels, &clut);
-            openrac_game_particle(r, pixels, clut, 5, 0);
+            openrac_game_particle(r, pixels, clut, 5, id);
             continue;
         }
 
         uint64_t entry;
 
         memcpy(&entry, G(table + (gaddr)r[2] * 8), 8);
-        openrac_game_particle(r, (uint32_t)(entry >> 32) >> 4, (uint32_t)entry >> 4, 5, 0);
+        openrac_game_particle(r, (uint32_t)(entry >> 32) >> 4, (uint32_t)entry >> 4, 5, id);
     }
 }
 

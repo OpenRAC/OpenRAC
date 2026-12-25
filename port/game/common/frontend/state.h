@@ -29,6 +29,7 @@
 #include "game/common/controls_store.h"
 #include "game/common/debug_camera.h"
 #include "game/common/frontend/backdrop.h"
+#include "game/common/frontend/effect_attachment.h"
 #include "game/common/frontend/geometry.h"
 #include "game/common/frontend/render_worker.h"
 #include "game/common/frontend/sleeping_mobys.h"
@@ -146,6 +147,11 @@ struct Kept {
     std::vector<renderer::EffectQuad> effects;
     // The images the tick's quads sample (EffectQuad::image), decoded when they were drawn.
     std::vector<renderer::UiImage> effect_images;
+    // Where this tick's shaped quads with an id lie (keeps_place), gathered once a tick for each
+    // of its frames between ticks to ask.
+    QuadPlaces shaped_places;
+    // The same of the tick before, when it was the one before.
+    QuadPlaces prev_shaped_places;
     // The last tick's corners of each effect quad with an id (EffectQuad::id), when that tick was
     // the one before (GameProfile::interpolates_effect_quads): a frame between ticks moves the
     // quad from them (scene_hud.cpp). The tick the effects were kept on (Kept::frame).

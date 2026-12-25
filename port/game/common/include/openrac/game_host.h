@@ -1525,8 +1525,9 @@ const unsigned char* openrac_game_fix(const char* key);
  * +0x2C its width factor) and where its texture is in the game's memory (PSMT8 pixels, 1 << log2_side a
  * side, 16 x 16 PSMCT32 CLUT; 0 for none). The window draws the frame's particles after the effect quads,
  * back to front (polaris/features/effects/effects.h). `id`: what the particle is from one tick to the next (its slot,
- * or for one the game makes anew each tick, what it is attached to), or 0 for none; with
- * GameProfile::interpolates_effect_quads a frame between ticks moves it from the last tick's. */
+ * a number it got when made, or for one the game makes anew each tick, what it is attached to), or
+ * 0 for none; with GameProfile::interpolates_effect_quads a frame between ticks moves it from the
+ * last tick's. */
 void openrac_game_particle(
     const uint8_t* record, uint32_t pixels, uint32_t clut, int log2_side, uint32_t id
 );
