@@ -47,6 +47,7 @@
 #include "options_menu.h"
 #include "platform/pump.h"
 #include "polaris/assets/textures/interface_run.h"
+#include "polaris/assets/textures/original_texture_cache.h"
 #include "polaris/assets/textures/pcsx2_pack.h"
 #include "polaris/assets/textures/texture.h"
 #include "polaris/assets/textures/texture_pool.h"
