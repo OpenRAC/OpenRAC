@@ -198,7 +198,7 @@ constexpr int kOwnCapTop = 3;
 // space; "\x05".."\x08" the arrow keys (up, right, down, left); "\x10".."\x14" the mouse (alone,
 // then its left, right, middle or side button lit); "\x18".."\x1B" the wheel's ways (up, right,
 // down, left). A gap that must show is two texels wide: the grey edge covers one, and the first two
-// games draw it as bright as the glyph.
+// games draw it as bright as the glyph (backspace's cross is cut three wide, to be left two).
 struct OwnGlyph {
     // The character it draws.
     char c;
@@ -224,7 +224,7 @@ constexpr OwnGlyph kOwnGlyphs[] = {
     {'+', {0x000, 0x000, 0x060, 0x060, 0x060, 0x7FE, 0x7FE, 0x060, 0x060, 0x060, 0x000, 0x000}},
     {'\x01', {0x000, 0x003, 0x083, 0x183, 0x383, 0x7FF, 0x7FF, 0x380, 0x180, 0x080, 0x000, 0x000}},
     {'\x02', {0x000, 0x060, 0x0F0, 0x198, 0x30C, 0x79E, 0x198, 0x198, 0x198, 0x1F8, 0x1F8, 0x000}},
-    {'\x03', {0x000, 0x0FF, 0x1FF, 0x339, 0x793, 0xFC7, 0xFC7, 0x793, 0x339, 0x1FF, 0x0FF, 0x000}},
+    {'\x03', {0x000, 0x000, 0x0FF, 0x1FF, 0x311, 0x783, 0xFC7, 0x783, 0x311, 0x1FF, 0x0FF, 0x000}},
     {'\x04', {0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x606, 0x606, 0x7FE, 0x7FE, 0x000}},
     {'\x05', {0x000, 0x060, 0x0F0, 0x1F8, 0x3FC, 0x060, 0x060, 0x060, 0x060, 0x060, 0x060, 0x000}},
     {'\x06', {0x000, 0x000, 0x010, 0x018, 0x01C, 0x7FE, 0x7FE, 0x01C, 0x018, 0x010, 0x000, 0x000}},
@@ -242,6 +242,10 @@ constexpr OwnGlyph kOwnGlyphs[] = {
 };
 // clang-format on
 constexpr int kOwnCount = static_cast<int>(std::size(kOwnGlyphs));
+// Backspace as the atlas has always had it. A pack's picture of the atlas is named by the atlas's
+// hash, so glyph_atlas() keeps this one and the packs made so far keep working.
+constexpr OwnGlyph kNamedBackspace =
+    {'\x03', {0x000, 0x0FF, 0x1FF, 0x339, 0x793, 0xFC7, 0xFC7, 0x793, 0x339, 0x1FF, 0x0FF, 0x000}};
 // The own glyphs' width and rows, the cell row they start on, and the count of all glyphs.
 constexpr int kOwnWidth = 12, kOwnRows = 12, kOwnTop = kOwnCapTop - 1;
 constexpr int kGlyphs = kGameGlyphs + kOwnCount;
@@ -256,8 +260,9 @@ constexpr std::array<float, 6> kSteps = {4.0f, 3.5f, 3.0f, 2.5f, 2.0f, 1.5f};
 // The capitals are at most as tall as the 5 x 7 letters (7 rows).
 constexpr int kCapRows = 7;
 // The step of every name of two glyphs or more, on one line or two, so that all names are one
-// size; a single glyph, a function key (F1) or a picture is as large as fits.
+// size; a single glyph or a picture is as large as fits, the function keys as their widest does.
 constexpr float kNameStep = 2.0f;
+constexpr std::string_view kWidestFunctionKey = "F10";
 // Glyph texels between two glyphs: as the game's own text has them, or one for a long name.
 constexpr std::array<float, 2> kGlyphGaps = {2.0f, 1.0f};
 
@@ -827,8 +832,14 @@ bool draw_glyph_text(Picture& p, const GlyphSet& set, std::string_view text, boo
                                   && std::all_of(text.begin() + 1, text.end(), [](char c) {
                                          return c >= '0' && c <= '9';
                                      });
-        // A single glyph, a function key or a picture is as large as fits; names share one size.
-        const float most = picture || function_key || text.size() == 1 ? kSteps[0] : kNameStep;
+        // A single glyph or a picture is as large as fits; names share one size.
+        float most = picture || text.size() == 1 ? kSteps[0] : kNameStep;
+
+        // The function keys share one too: the widest one's.
+        if (function_key) {
+            most = line_fit(set, kWidestFunctionKey, face, kSteps[0]).step;
+        }
+
         // A character with no glyph makes the line not fit.
         const Fit fit = all_glyphs(text) ? line_fit(set, text, face, most) : Fit{};
 
@@ -1781,6 +1792,42 @@ Key narrow_key(const Key& wide, const std::uint8_t* own) {
     });
 }
 
+// Returns `u` blended to `v` by `t`.
+double mix(double u, double v, double t) {
+    return u + (v - u) * t;
+}
+
+// Returns `from` blended to `to` by `t`, channel by channel.
+Rgb mix(const Rgb& from, const Rgb& to, double t) {
+    return {mix(from.r, to.r, t), mix(from.g, to.g, t), mix(from.b, to.b, t)};
+}
+
+// How far a soft edge is from the face's colour to the letters' white, as Up Your Arsenal has it.
+constexpr double kSoftEdge = 0.25;
+
+// Returns the opaque entry for a soft edge on `key`: the first two games' own is as bright as the
+// letters, which fills the cross of backspace's sign and makes the sign wider.
+std::uint8_t soft_edge(const Key& key, const std::uint8_t* palette) {
+    const Rgb face = rgb(palette, key.cell[kCellH / 2][(kFaceX0 + kNarrowX1) / 2]);
+    const Rgb want = mix(face, rgb(palette, key.white), kSoftEdge);
+    double best = 1e9;
+    std::uint8_t out = key.edge;
+
+    // Every one of the palette's 256 entries is looked at.
+    for (int i = 0; i < 256; ++i) {
+        const auto entry = static_cast<std::uint8_t>(i);
+        const double d = distance(rgb(palette, entry), want);
+
+        // A clear entry would leave a hole in the key.
+        if (opaque(palette, entry) && d < best) {
+            best = d;
+            out = entry;
+        }
+    }
+
+    return out;
+}
+
 // The texels of a cell that its white strokes go through.
 using WhiteTexels = std::array<std::array<bool, kCellW>, kCellH>;
 
@@ -1922,16 +1969,6 @@ Under texels_under(const Picture& p, const Key& key, const std::uint8_t* palette
     }
 
     return under;
-}
-
-// Returns `u` blended to `v` by `t`.
-double mix(double u, double v, double t) {
-    return u + (v - u) * t;
-}
-
-// Returns `from` blended to `to` by `t`, channel by channel.
-Rgb mix(const Rgb& from, const Rgb& to, double t) {
-    return {mix(from.r, to.r, t), mix(from.g, to.g, t), mix(from.b, to.b, t)};
 }
 
 // The colour under the strokes at the point `px`, `py` (texels, a texel's centre at whole
@@ -3168,7 +3205,7 @@ std::shared_ptr<const renderer::sharp_cells::Picture> glyph_atlas() {
         for (const OwnGlyph& own : kOwnGlyphs) {
             std::array<float, kGlyphArea> alpha{};
 
-            draw_own_glyph(alpha, own, kOwnTop);
+            draw_own_glyph(alpha, own.c == kNamedBackspace.c ? kNamedBackspace : own, kOwnTop);
             draw_atlas_glyph(*out, own.c, alpha);
         }
 
@@ -3302,8 +3339,13 @@ bool paint(const Fonts& f, const Labels& labels) {
             std::uint8_t* row = rows[static_cast<std::size_t>(i)].data();
 
             // A round button or stick gets the narrow key, with the cell's own texels past it.
-            const Key key = narrow ? narrow_key(keys[static_cast<std::size_t>(i)], row + u)
-                                   : keys[static_cast<std::size_t>(i)];
+            Key key = narrow ? narrow_key(keys[static_cast<std::size_t>(i)], row + u)
+                             : keys[static_cast<std::size_t>(i)];
+
+            // Backspace's sign, which only a narrow key has.
+            if (narrow && label == "Backspace") {
+                key.edge = soft_edge(key, f.palette);
+            }
 
             const Canvas to{
                 row, static_cast<int>(kFontWidth), 8, static_cast<int>(u), 0, static_cast<int>(kRow)

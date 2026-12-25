@@ -619,11 +619,11 @@ void draw_inked(const Found& c, const Target& out) {
     }
 }
 
-// Whether glyph `g`'s square is the same in the pack's picture of the atlas as in the dump's: a
+// Whether glyph `g`'s square is the same in the pack's picture `atlas` as in `dump`, a dump's: a
 // picture of another size never is.
-bool unchanged(const Found& c, const Glyph& g, const Picture& atlas) {
+bool same_square(const Glyph& g, const Picture& atlas, const Picture* dump) {
     // Only pictures of one size, with the square inside, have the same texels.
-    if (c.shown == nullptr || atlas.width != c.shown->width || atlas.height != c.shown->height
+    if (dump == nullptr || atlas.width != dump->width || atlas.height != dump->height
         || g.ax + g.aw > atlas.width || g.ay + g.ah > atlas.height) {
         return false;
     }
@@ -633,7 +633,7 @@ bool unchanged(const Found& c, const Glyph& g, const Picture& atlas) {
         // Across the row.
         for (int x = g.ax; x < g.ax + g.aw; ++x) {
             const std::uint8_t* have = atlas.pixels.data() + texel_offset(x, y, atlas.width);
-            const std::uint8_t* dumped = c.shown->pixels.data() + texel_offset(x, y, atlas.width);
+            const std::uint8_t* dumped = dump->pixels.data() + texel_offset(x, y, atlas.width);
 
             // A clear texel's colour does not show, so only its opacity counts.
             if (have[3] != dumped[3] || (have[3] != 0 && !std::equal(have, have + 3, dumped))) {
@@ -643,6 +643,12 @@ bool unchanged(const Found& c, const Glyph& g, const Picture& atlas) {
     }
 
     return true;
+}
+
+// Whether the pack's picture `atlas` has glyph `g` as it was dumped: as a dump shows it now, or as
+// the atlas has it, which older dumps show.
+bool unchanged(const Found& c, const Glyph& g, const Picture& atlas) {
+    return same_square(g, atlas, c.shown.get()) || same_square(g, atlas, c.atlas.get());
 }
 
 // Glyph `g` as the pack's picture of the atlas has it, or without one of the older atlas. False,

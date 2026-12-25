@@ -967,7 +967,9 @@ kp::Labels pack_labels() {
 
 // The painted cells of the first font with the game's letters and a '-' in the second one, ordered
 // by place.
-std::vector<openrac::renderer::sharp_cells::Found> pack_cells() {
+std::vector<openrac::renderer::sharp_cells::Found> pack_cells(
+    const kp::Labels& labels = pack_labels()
+) {
     std::vector<std::uint8_t> m = game_memory(3, 64);
     std::uint8_t* font = m.data() + kBank + kp::kFontBytes;
 
@@ -985,7 +987,7 @@ std::vector<openrac::renderer::sharp_cells::Found> pack_cells() {
     kp::Fonts f;
 
     CHECK(kp::find_fonts(m.data(), kRam, kBankWord, kTable, f));
-    CHECK(kp::paint(f, pack_labels()));
+    CHECK(kp::paint(f, labels));
     std::vector<std::uint8_t> game;
     std::vector<openrac::renderer::sharp_cells::Found> cells;
 
@@ -1054,6 +1056,54 @@ void test_a_dump_changes_nothing() {
         CHECK(apart(with_pack(c, {&shown}), c.sharp) <= 1);
         CHECK(apart(with_pack(c, {&clear}), c.sharp) <= 1);
     }
+}
+
+// Backspace's cross stays open and has a soft edge, as the grey one is as bright as the glyph in the
+// first two games; a pack with the square as older dumps show it gets the new one too.
+void test_backspace_shows_its_cross() {
+    namespace sharp = openrac::renderer::sharp_cells;
+    kp::Labels labels = pack_labels();
+
+    labels[kp::kCross] = "Backspace";
+    const auto cells = pack_cells(labels);
+    const sharp::Found& key = key_at(cells, 0);
+    sharp::Picture packed = *key.shown;
+    int crossed = 0;
+
+    // Each row of backspace's square: the third of the second row.
+    for (int y = kSquare; y < 2 * kSquare; ++y) {
+        int gap = 0;
+        bool ink = false;
+
+        // Across the square: the clear texels between two of ink.
+        for (int x = 2 * kSquare; x < 3 * kSquare; ++x) {
+            const std::size_t at = static_cast<std::size_t>(y * packed.width + x) * 4;
+
+            // Ink ends a gap, which is two texels wide at least.
+            if (packed.pixels[at + 3] != 0) {
+                CHECK(!ink || gap != 1);
+                crossed += ink && gap > 1 ? 1 : 0;
+                ink = true;
+                gap = 0;
+            } else {
+                ++gap;
+            }
+
+            // The square as older dumps show it, for the pack below.
+            std::copy_n(&key.atlas->pixels[at], 4, &packed.pixels[at]);
+        }
+    }
+
+    // Two arms, one middle: a gap or two on each of the cross's five rows.
+    CHECK(crossed == 7);
+    CHECK(packed.pixels != key.shown->pixels);
+    CHECK(apart(with_pack(key, {&packed}), key.sharp) <= 1);
+    // Its edge is a quarter of the way from the face's grey, the middle of the blank key, to white.
+    const std::size_t rows = key.blank.size() / 3 / static_cast<std::size_t>(key.w * key.scale);
+    const std::size_t middle = (rows + 1) * static_cast<std::size_t>(key.w * key.scale) / 2;
+    const int face = key.blank[middle * 3];
+
+    CHECK(std::abs(key.edge[0] - (face + (key.white[0] - face) / 4)) <= 1);
 }
 
 // A pack's picture of the game's font draws the keys' letters and its signs, in its colours; the
@@ -1271,6 +1321,39 @@ void glyphs_centred() {
                 // Their middle on the game's tab text's middle row (8.5).
                 CHECK(std::abs(box.top + box.bottom - 2 * 51) <= 1);
             }
+        }
+    }
+}
+
+// F1 to F12 are one size on a tab, and one on a narrow key, where F10 is the widest.
+void test_function_keys_are_one_size() {
+    namespace sharp = openrac::renderer::sharp_cells;
+    std::array<int, 2> top = {-1, -1};
+    std::array<int, 2> bottom = {-1, -1};
+
+    // Each function key on a tab and on a narrow key.
+    for (int n = 1; n <= 12; ++n) {
+        std::vector<std::uint8_t> m = game_memory(3, 64);
+
+        draw_letters(m.data() + kBank + kp::kFontBytes);
+        kp::Fonts f;
+
+        CHECK(kp::find_fonts(m.data(), kRam, kBankWord, kTable, f));
+        kp::Labels l{};
+
+        l[kp::L1] = l[kp::kCross] = "F" + std::to_string(n);
+        CHECK(kp::paint(f, l));
+        sharp::Picture big;
+
+        CHECK(sharp::picture(256, 128, converted(m).data(), big));
+
+        // The narrow key's cell, then the tab's.
+        for (const std::size_t i : {0u, 1u}) {
+            const WhiteBox box = white_box(big, i == 0 ? 0 : 96);
+
+            top[i] = n == 1 ? box.top : top[i];
+            bottom[i] = n == 1 ? box.bottom : bottom[i];
+            CHECK(box.bottom > box.top && box.top == top[i] && box.bottom == bottom[i]);
         }
     }
 }
@@ -1559,7 +1642,7 @@ void test_shown_atlas_is_pinned() {
         "shown own", painted_case(3, 64, false, own_letter_labels()).shown, 0x2456fac2518c0936ull
     ));
     CHECK(pinned(
-        "shown game", painted_case(3, 64, true, game_letter_labels()).shown, 0x2ad3e41884aabe96ull
+        "shown game", painted_case(3, 64, true, game_letter_labels()).shown, 0xaed57bf33cda4913ull
     ));
 }
 
@@ -1591,9 +1674,11 @@ int main() {
     edge_is_opaque();
     game_letters();
     test_a_dump_changes_nothing();
+    test_backspace_shows_its_cross();
     test_a_pack_font_reaches_the_keys();
     test_an_older_atlas_still_draws();
     glyphs_centred();
+    test_function_keys_are_one_size();
     test_painted_texels_are_pinned();
     test_sharp_pictures_are_pinned();
     test_blank_pictures_are_pinned();
