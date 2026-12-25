@@ -88,6 +88,10 @@ bool chat_captures(int port = -1);
 // own shortcut bound to the same key (the frame counter's, by default) leaves to chat.
 bool chat_roster_key(const SDL_Event& event);
 void ping_controls(int port, std::uint16_t& buttons, std::uint8_t* right);
+// Whether the controller's local player is in plain play, where the d-pad shortcuts take the d-pad.
+bool dpad_free(SDL_JoystickID controller);
+// Whether a d-pad shortcut on the controller counts now: alone in play, with Select held elsewhere.
+bool dpad_chord(SDL_JoystickID controller);
 
 // Whether the mouse's pointer is shown: only while one of the overlay's windows or menus that
 // a pointer uses is out (the menu, the debug panel, Enhanced Settings, the object viewer, the

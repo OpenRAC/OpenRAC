@@ -52,21 +52,42 @@ Players and Admin rows. A player who hides their card keeps that name private.
 
 | Action | Keyboard and mouse | Default pad | Touch |
 |---|---|---|---|
-| Chat | Enter, T for team | Hold Select and D-pad up, release at centre | Tap Chat, then tap the draft for the system keyboard if available |
-| Quick message | Y then 1 to 8 | Hold Select and D-pad up, point the right stick and release | Tap a message in the list |
-| Team ping | G, arrows while held | Select and D-pad right, right stick while held | Tap or swipe from Ping |
+| Chat | Enter, T for team | Hold D-pad up, release at centre | Tap Chat, then tap the draft for the system keyboard if available |
+| Quick message | Y then 1 to 8 | Hold D-pad up, point the right stick and release | Tap a message in the list |
+| Team ping | G, arrows while held | D-pad right, right stick while held | Tap or swipe from Ping |
 | Push to talk | Hold B | Hold Mic / Misc 1 | Hold the mic |
 | Change score page | Page Up, Page Down or wheel | Left or right shoulder | Swipe |
 
-The pad chords keep the face buttons free for play. Quick chat, ping and talk
+In plain play during a match, D-pad up (quick chat), D-pad right (team ping) and D-pad
+down (push to talk, when chosen) work alone, and the game does not get the d-pad: move
+with the left stick. While the weapon quick select is open, while you choose where to
+respawn, in the pause menu, on the start and end screens and in the lobby, the game keeps
+the d-pad and these need Select held. If none of the three uses a d-pad button, the game
+always gets the d-pad.
+
+The pad bindings keep the face buttons free for play. Quick chat, ping and talk
 share one set of assignments across modes. Selectors skip a button already
 taken by another action. If an old file assigns the same button to quick chat
-and talk, talk keeps it and quick chat uses its default chord.
+and talk, talk keeps it and quick chat goes back to D-pad up.
+
+Quick messages are in English in every language. Each mode has its own
+eight, and Thanks and Sorry keep their places in all of them:
+
+| Direction | Lobby | Siege | Capture the flag | Deathmatch |
+|---|---|---|---|---|
+| Up | Good luck, have fun | Help! | Help! | Nice shot! |
+| Up right | Ready | Attacking the base | I have the flag! | Get in! |
+| Right | Thanks | Thanks | Thanks | Thanks |
+| Down right | Sorry | Sorry | Sorry | Sorry |
+| Down | Good game | Defend the base | They have our flag! | Help! |
+| Down left | One more? | Take the nodes | Defend the base | One more? |
+| Left | On my way | Get in! | Follow me | On my way |
+| Up left | Follow me | Good game | Good game | Good game |
 
 **Quick messages** lets you exchange two directions and replace a preset
 with your own words. Custom phrases use ordinary chat and its rate and text
-limits. **Quick chat only** hides typed messages and always sends translated
-preset IDs. Saved phrases remain available when you turn it off.
+limits. **Quick chat only** hides typed messages but still shows the presets.
+Saved phrases remain available when you turn it off.
 
 Chat keeps 64 lines. By default up to five recent messages stay on screen for
 eight seconds and fade in the last second. Messages received while paused, in a

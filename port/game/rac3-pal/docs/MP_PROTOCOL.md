@@ -2380,11 +2380,21 @@ requires all local players on a console to have the same validated team. Incompl
 or individual teams get no team messages. There is no fallback to a wider audience.
 
 Format 0 is 1 to 128 UTF-8 bytes, without a length prefix, control codes or line breaks. Format 1
-is one byte, localized by the recipient. IDs 0 to 7 mean Good game, Help, Attacking the base,
-Defend the base, Thanks, Sorry, Follow me and On my way. Message ids are nonzero and scoped
-to the sending session. Zero denotes a legacy CHAT translated to a party line. Party text
-alone also translates back to packet 2 for older recipients. Both encodings share a bucket
-of five sends and one refill per second. The server neither stores history nor logs message bodies.
+is one byte. IDs 0 to 7 mean Good game, Help!, Attacking the base, Defend the base, Thanks,
+Sorry, Follow me and On my way, shown in English. The port's newer presets (Good luck, have fun;
+Ready; One more?; I have the flag!; They have our flag!; Take the nodes; Nice shot!; Get in!)
+travel as format 0 with exactly that text. A server lets a new key that may only send quick
+messages send these exact lines too. A server older than this list refuses them from such a key,
+and the player sees "Finish a few games to type. Quick chat works." An older port shows them as
+ordinary text, and drops them in quick chat only mode. Message ids are nonzero and scoped to the
+sending session. Zero denotes a legacy CHAT translated to a party line. Party text alone also
+translates back to packet 2 for older recipients. Both encodings share a bucket of five sends and
+one refill per second. The server neither stores history nor logs message bodies.
+
+A line the sender may not send goes nowhere. The server then answers the sender alone with
+CHAT2 channel 3: its own session, channel 3, reason u8 (0 muted, 1 quick messages only until
+the key has enough finished games), the line's id and no body. The port prints the reason as a
+gold line, at most once per reason in five seconds. Older ports drop channel 3.
 
 Card fields in order are platform u8 (Windows 0, Linux 1, macOS 2, Android 3, other 4),
 other-platform string (1 to 16 printable ASCII bytes for other, empty otherwise), input u8

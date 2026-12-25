@@ -33,6 +33,12 @@ inline constexpr std::array talk{
     SDL_GAMEPAD_BUTTON_DPAD_DOWN
 };
 
+// Whether `button` is on the d-pad. A d-pad shortcut works alone in plain play (chat.cpp).
+constexpr bool on_dpad(SDL_GamepadButton button) {
+    return button == SDL_GAMEPAD_BUTTON_DPAD_UP || button == SDL_GAMEPAD_BUTTON_DPAD_DOWN
+           || button == SDL_GAMEPAD_BUTTON_DPAD_LEFT || button == SDL_GAMEPAD_BUTTON_DPAD_RIGHT;
+}
+
 // Every ping binding is disjoint. Each of the other two actions has a dedicated chord.
 template <std::size_t N>
 constexpr int step(

@@ -330,6 +330,11 @@ int rac3_mp_wide_limit(void) {
 
 void rac3_mp_ui_reset(void) {}
 
+/* No match settings object: quick chat always uses the lobby set. */
+gaddr rac3_mp_ui_settings(void) {
+    return 0;
+}
+
 void rac3_mp_ui_channel_password(void) {}
 
 /* No launcher: the social bridge answers nothing and no invitation names a room. */
@@ -3206,7 +3211,7 @@ static void chat_test(void) {
     lobby_queued = 0;
     mp_net_lobby_request(1, 0x3b, req, sizeof req);
     assert(srv.out_len == end);
-    /* Lobby presets stay localized in quick-only mode. A custom line has the text tag. */
+    /* Quick-only mode sends the lobby set's English presets. A custom line has the text tag. */
     strcpy(openrac_online.hud.phrases[6], "Go west");
     assert(chat_send(0, 6, NULL));
     assert(srv.out[end + 5] == CHAT_LOBBY && !srv.out[end + 6]);
@@ -3214,7 +3219,14 @@ static void chat_test(void) {
     const size_t custom = srv.out_len;
     test_quick = 1;
     assert(!chat_send(0, -1, "manual") && srv.out_len == custom);
-    assert(chat_send(0, 6, NULL) && srv.out[custom + 6] == 1 && srv.out[custom + 11] == 6);
+    /* The lobby's slot 6 is "On my way", phrase 7, which still travels as a quick id. */
+    assert(chat_send(0, 6, NULL) && srv.out[custom + 6] == 1 && srv.out[custom + 11] == 7);
+    /* Its slot 0 is "Good luck, have fun", phrase 8, which travels as its English text. */
+    const size_t preset = srv.out_len;
+    /* Three lines spent the rate limit's credit; 4500 ms of it is room for three more. */
+    sending.credit = 4500;
+    assert(chat_send(0, 0, NULL) && !srv.out[preset + 6]);
+    assert(!memcmp(srv.out + preset + 11, "Good luck, have fun", 19));
     test_quick = 0;
     srv.out_len = end;
     openrac_online.mute(20);
@@ -3239,10 +3251,11 @@ static void chat_test(void) {
     mp_chat_receive(PACKET_VOICE_ROSTER, (reader){voice, sizeof voice});
     assert(!openrac_online.voice.revision);
     room.in = previous_room;
+    /* A quick id reads in English in every language. */
     const uint8_t quick[] = {2, 1, 0, 0, 0, 1, 4};
     openrac_game_language = 2;
     assert(read_line(PACKET_CHAT2, (reader){quick, sizeof quick}, 20));
-    assert(!strcmp(openrac_online.history[openrac_online.lines - 1].text, "Merci"));
+    assert(!strcmp(openrac_online.history[openrac_online.lines - 1].text, "Thanks"));
     assert(!lobby_queued);
     party[sizeof party - 1] = 0;
     assert(read_roster((reader){party, sizeof party}));
@@ -3818,6 +3831,70 @@ static void named_room_test(void) {
     mp_net_link_close(&srv);
     mp_chat_logout();
     memset(&srv, 0, sizeof srv);
+}
+
+/* A server's refusal of the player's own line says why, at most once per reason in five
+ * seconds, and only as CHAT2 channel 3 with reason 0 or 1, a message id and no body. */
+static void test_a_refusal_says_why_once(void) {
+    srv.session = 10;
+    room.in = 0;
+    openrac_online.lines = 0;
+    const uint8_t quick_only[] = {CHAT_REFUSED, 1, 0, 0, 0, 5};
+    const uint8_t muted_line[] = {CHAT_REFUSED, 0, 0, 0, 0, 6};
+    assert(!read_line(PACKET_CHAT2, (reader){quick_only, sizeof quick_only - 1}, srv.session));
+    assert(read_line(PACKET_CHAT2, (reader){quick_only, sizeof quick_only}, srv.session));
+    assert(openrac_online.lines == 1 && openrac_online.history[0].channel == CHAT_LOBBY);
+    assert(
+        !strcmp(openrac_online.history[0].text, "Finish a few games to type. Quick chat works.")
+    );
+    /* The same reason again, well within five seconds, adds nothing. */
+    assert(read_line(PACKET_CHAT2, (reader){quick_only, sizeof quick_only}, srv.session));
+    assert(openrac_online.lines == 1);
+    /* An unknown reason, a body, no message id or another sender is no refusal. */
+    const uint8_t unknown[] = {CHAT_REFUSED, 2, 0, 0, 0, 7};
+    const uint8_t body[] = {CHAT_REFUSED, 0, 0, 0, 0, 8, 'x'};
+    const uint8_t no_id[] = {CHAT_REFUSED, 0, 0, 0, 0, 0};
+    assert(!read_line(PACKET_CHAT2, (reader){unknown, sizeof unknown}, srv.session));
+    assert(!read_line(PACKET_CHAT2, (reader){body, sizeof body}, srv.session));
+    assert(!read_line(PACKET_CHAT2, (reader){no_id, sizeof no_id}, srv.session));
+    assert(!read_line(PACKET_CHAT2, (reader){muted_line, sizeof muted_line}, 20));
+    assert(openrac_online.lines == 1);
+    /* The other reason has its own line and its own quiet time. */
+    assert(read_line(PACKET_CHAT2, (reader){muted_line, sizeof muted_line}, srv.session));
+    assert(openrac_online.lines == 2);
+    assert(!strcmp(openrac_online.history[1].text, "Your chat is muted on this server."));
+    openrac_online.lines = 0;
+    srv.session = 0;
+}
+
+/* Quick chat only shows a lobby line typed as a preset, with its phrase id, and no whisper. */
+static void test_quick_only_shows_presets_sent_as_text(void) {
+    /* Sender 66 "C", account 66, message 3, format 0, then the text. */
+    const uint8_t ready[] = {0, 0,  0, 66, 0, 1, 'C', 0,   0,   0,   0,   0,  0,
+                             0, 66, 0, 0,  0, 3, 0,   'R', 'e', 'a', 'd', 'y'};
+    const uint8_t hello[] = {0, 0,  0, 66, 0, 1, 'C', 0,   0,   0,   0,   0,  0,
+                             0, 66, 0, 0,  0, 4, 0,   'h', 'e', 'l', 'l', 'o'};
+    /* The same sender whispers "Ready" to session 10 as message 5. */
+    const uint8_t whisper[] = {0,  0, 0, 66, 0,  1, 'C', 0, 0, 0,   0,   0,   0,   0,
+                               66, 0, 0, 0,  10, 0, 0,   0, 5, 'R', 'e', 'a', 'd', 'y'};
+    srv.session = 10;
+    openrac_online.lines = 0;
+    test_quick = 1;
+    assert(!city_line((reader){hello, sizeof hello}, 0) && !openrac_online.lines);
+    assert(city_line((reader){ready, sizeof ready}, 0) && openrac_online.lines == 1);
+    const chat_line* line = &openrac_online.history[0];
+    /* "Ready" is phrase 9 of mp_text.c's table. */
+    assert(!strcmp(line->text, "Ready") && line->quick == 9 && line->channel == CHAT_LOBBY);
+    int count = 0;
+    mp_whispers(&count);
+    const int whispers = count;
+    assert(!city_line((reader){whisper, sizeof whisper}, 1));
+    test_quick = 0;
+    assert(city_line((reader){whisper, sizeof whisper}, 1));
+    mp_whispers(&count);
+    assert(count == whispers + 1);
+    openrac_online.lines = 0;
+    srv.session = 0;
 }
 
 /* Rebind on a new socket. Replacing the roster must wait for matching stable seats. */
@@ -4600,6 +4677,8 @@ int main(int argc, char** argv) {
     notices();
     chat_test();
     named_room_test();
+    test_a_refusal_says_why_once();
+    test_quick_only_shows_presets_sent_as_text();
     int pair[2];
     assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
     openrac_transport stream = {.socket = pair[0]};

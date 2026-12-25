@@ -110,6 +110,8 @@ int rac3_mp_ui_skin_allowed(int skin, int local);
 
 /* Returns how many teams a player may choose from, 0 outside a team mode. */
 int rac3_mp_ui_teams(void);
+/* The game's settings object (mode at +0x180: 0 Siege, 1 CTF, 2 Deathmatch), 0 for none. */
+gaddr rac3_mp_ui_settings(void);
 
 /* mp_front_drive.c */
 

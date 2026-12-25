@@ -2,6 +2,7 @@
  * Copyright (c) 2026 the OpenRAC contributors */
 #undef NDEBUG
 #include <assert.h>
+#include <stdint.h>
 #include <string.h>
 
 #include "mp_text.h"
@@ -40,6 +41,150 @@ static void test_name_cleaning(void) {
     assert(!mp_text_name_allowed("Bo1t", "Bolt"));
     assert(mp_text_name_allowed("Nick2", "Nick"));
     assert(mp_text_name_allowed("AdminFan", NULL));
+}
+
+static uint32_t next_random(uint32_t* state) {
+    *state ^= *state << 13;
+    *state ^= *state >> 17;
+    *state ^= *state << 5;
+    return *state;
+}
+
+/* Strict UTF-8 reader for checking the cleaner's output: no overlong form, no surrogate and
+ * nothing past U+10FFFF. -1 means broken. */
+static int read_scalar(const uint8_t** p, const uint8_t* end) {
+    /* The smallest scalar each count of extra bytes may carry; a smaller one is overlong. */
+    static const int least[4] = {0, 0x80, 0x800, 0x10000};
+    int c = *(*p)++;
+    const int extra = c < 0x80                 ? 0
+                      : c >= 0xc2 && c < 0xe0  ? 1
+                      : c >= 0xe0 && c < 0xf0  ? 2
+                      : c >= 0xf0 && c <= 0xf4 ? 3
+                                               : -1;
+    if (extra < 0) {
+        return -1;
+    }
+    c &= extra ? 63 >> extra : 0x7f;
+    for (int i = 0; i < extra; i++) {
+        if (*p == end || (**p & 0xc0) != 0x80) {
+            return -1;
+        }
+        c = c * 64 + (*(*p)++ & 63);
+    }
+    /* An overlong form, a surrogate (U+D800 to U+DFFF) or a value past U+10FFFF is broken. */
+    if (c < least[extra] || (c >= 0xd800 && c <= 0xdfff) || c > 0x10ffff) {
+        return -1;
+    }
+    return c;
+}
+
+static size_t put_scalar(uint8_t* out, uint32_t c) {
+    if (c < 0x80) {
+        out[0] = (uint8_t)c;
+        return 1;
+    }
+    if (c < 0x800) {
+        out[0] = (uint8_t)(0xc0 | c >> 6);
+        out[1] = (uint8_t)(0x80 | (c & 63));
+        return 2;
+    }
+    if (c < 0x10000) {
+        out[0] = (uint8_t)(0xe0 | c >> 12);
+        out[1] = (uint8_t)(0x80 | (c >> 6 & 63));
+        out[2] = (uint8_t)(0x80 | (c & 63));
+        return 3;
+    }
+    out[0] = (uint8_t)(0xf0 | c >> 18);
+    out[1] = (uint8_t)(0x80 | (c >> 12 & 63));
+    out[2] = (uint8_t)(0x80 | (c >> 6 & 63));
+    out[3] = (uint8_t)(0x80 | (c & 63));
+    return 4;
+}
+
+/* The checker refuses overlong forms, surrogates and values past U+10FFFF, and reads U+10FFFF. */
+static void test_reader_is_strict(void) {
+    /* Overlong U+0000, overlong U+FFFF, U+D800 and U+110000. */
+    static const uint8_t broken[][4] = {
+        {0xe0, 0x80, 0x80}, {0xf0, 0x8f, 0xbf, 0xbf}, {0xed, 0xa0, 0x80}, {0xf4, 0x90, 0x80, 0x80}
+    };
+    for (size_t i = 0; i < sizeof broken / sizeof broken[0]; i++) {
+        const uint8_t* p = broken[i];
+        assert(read_scalar(&p, broken[i] + 4) == -1);
+    }
+    const uint8_t last[] = {0xf4, 0x8f, 0xbf, 0xbf};
+    const uint8_t* p = last;
+    assert(read_scalar(&p, last + sizeof last) == 0x10ffff && p == last + sizeof last);
+}
+
+/* Hostile lines: broken bytes, controls, bidi and blank characters, piled accents and long runs.
+ * Whatever comes in, what goes out is short, valid, visible text the game's font can print. */
+static void test_hostile_lines(void) {
+    static const uint32_t nasty[] = {0,      9,      10,     13,     27,      0x7f,    0x85,
+                                     0xa0,   0xad,   0x300,  0x301,  0x34f,   0x61c,   0x115f,
+                                     0x200b, 0x200d, 0x200e, 0x2028, 0x202e,  0x2066,  0x2800,
+                                     0x3164, 0xfe0f, 0xfeff, 0xfffd, 0x1f600, 0xe0041, 0x10ffff};
+    uint32_t seed = 0x5eed1234u;
+    for (int round = 0; round < 200000; round++) {
+        uint8_t in[160];
+        size_t n = 0;
+        const size_t want = next_random(&seed) % 140;
+        while (n + 4 <= sizeof in && n < want) {
+            const uint32_t r = next_random(&seed);
+            switch (r % 16) {
+                case 0:
+                    in[n++] = (uint8_t)(r >> 8); /* any byte, often broken */
+                    break;
+                case 1:
+                case 2:
+                case 3:
+                case 4:
+                case 5:
+                    in[n++] = (uint8_t)(32 + (r >> 8) % 95);
+                    break;
+                case 6:
+                case 7:
+                case 8:
+                case 9:
+                    n += put_scalar(in + n, nasty[(r >> 8) % (sizeof nasty / sizeof nasty[0])]);
+                    break;
+                default: {
+                    uint32_t c = (r >> 8) % 0x110000;
+                    n += put_scalar(in + n, c >= 0xd800 && c <= 0xdfff ? 'x' : c);
+                }
+            }
+        }
+        char out[129];
+        const int count = mp_text_clean(out, in, n, round & 1);
+        if (!count) {
+            continue;
+        }
+        const size_t length = strlen(out);
+        assert(length && length <= 128 && length <= n);
+        assert(out[0] != ' ' && out[length - 1] != ' ');
+        const uint8_t* p = (const uint8_t*)out;
+        while (p < (const uint8_t*)out + length) {
+            const int c = read_scalar(&p, (const uint8_t*)out + length);
+            assert(c >= 32 && !(c >= 0x7f && c <= 0x9f) && !(c >= 0x200b && c <= 0x200f));
+            assert(!(c >= 0x2028 && c <= 0x202e) && !(c >= 0x2060 && c <= 0x206f) && c != 0xfeff);
+        }
+        char again[129];
+        assert(mp_text_clean(again, (const uint8_t*)out, length, round & 1) == count);
+        assert(!strcmp(again, out));
+        char game[64 + 8];
+        memset(game, 0x5a, sizeof game);
+        /* The game's field takes 62 glyphs and a terminator, so game[63] stays as it was. */
+        mp_text_game(game, 64, out);
+        assert(strlen(game) < 63 && (uint8_t)game[63] == 0x5a);
+        for (const char* g = game; *g; g++) {
+            assert(*g >= 32 && *g <= 126);
+        }
+        char tiny[6 + 4];
+        uint8_t marks[6 + 4];
+        memset(tiny, 0x5a, sizeof tiny);
+        memset(marks, 0x5a, sizeof marks);
+        mp_text_marked(tiny, marks, 6, out, NULL);
+        assert(strlen(tiny) < 6 && (uint8_t)tiny[6] == 0x5a && marks[6] == 0x5a);
+    }
 }
 
 /* Names a player sees: no button icons, and no "Key" for an account without a name. */
@@ -118,6 +263,8 @@ int main(void) {
     test_shown_names();
     test_account_names();
     test_converted_names();
+    test_reader_is_strict();
+    test_hostile_lines();
     char text[129], game[64];
     const uint8_t invalid[][4] =
         {{0xc0, 0x80},
@@ -161,13 +308,26 @@ int main(void) {
         !strcmp(text, "azc") && accents[0] == MP_OGONEK && accents[1] == MP_DOT
         && accents[2] == MP_ACUTE
     );
+    /* Every preset survives cleaning, reads the same in every language and is found again. */
     for (int lang = 1; lang <= 5; lang++) {
-        for (int id = 0; id < 8; id++) {
+        for (int id = 0; id < MP_QUICK_PHRASES; id++) {
             const char* quick = mp_text_quick(lang, id);
             assert(mp_text_clean(text, (const uint8_t*)quick, strlen(quick), 0));
-            assert(!strcmp(text, quick));
+            assert(!strcmp(text, quick) && !strcmp(quick, mp_text_quick(1, id)));
+            assert(mp_text_quick_find(quick) == id);
         }
     }
-    assert(!*mp_text_quick(1, 8) && !strcmp(mp_text_quick(2, 4), "Merci"));
+    assert(!*mp_text_quick(1, MP_QUICK_PHRASES) && !strcmp(mp_text_quick(2, 4), "Thanks"));
+    assert(mp_text_quick_find("thanks") < 0);
+    /* Each mode puts eight different phrases on the eight directions. */
+    for (int mode = 0; mode < MP_QUICK_MODES; mode++) {
+        unsigned seen = 0;
+        for (int slot = 0; slot < 8; slot++) {
+            const int id = mp_text_quick_slot(mode, slot);
+            assert(id >= 0 && id < MP_QUICK_PHRASES && !(seen & 1u << id));
+            seen |= 1u << id;
+        }
+        assert(mp_text_quick_slot(mode, 2) == 4 && mp_text_quick_slot(mode, 3) == 5);
+    }
     return 0;
 }

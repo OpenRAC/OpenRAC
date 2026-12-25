@@ -539,47 +539,48 @@ void mp_text_game(char* out, size_t size, const char* text) {
     mp_text_hud(out, size < 63 ? size : 63, text, NULL);
 }
 
+/* Quick chat is English in every language. Ids 0 to 7 travel as quick ids, which every port
+ * shows; the others travel as their exact English text. */
+static const char* const quick_phrases[MP_QUICK_PHRASES] =
+    {"Good game",
+     "Help!",
+     "Attacking the base",
+     "Defend the base",
+     "Thanks",
+     "Sorry",
+     "Follow me",
+     "On my way",
+     "Good luck, have fun",
+     "Ready",
+     "One more?",
+     "I have the flag!",
+     "They have our flag!",
+     "Take the nodes",
+     "Nice shot!",
+     "Get in!"};
+
 const char* mp_text_quick(int language, int id) {
-    static const char* const messages[5][8] =
-        {{"Good game",
-          "Help!",
-          "Attacking the base",
-          "Defend the base",
-          "Thanks",
-          "Sorry",
-          "Follow me",
-          "On my way"},
-         {"Bien joué",
-          "À l'aide !",
-          "J'attaque la base",
-          "Défendez la base",
-          "Merci",
-          "Désolé",
-          "Suivez-moi",
-          "J'arrive"},
-         {"Buena partida",
-          "¡Ayuda!",
-          "Ataco la base",
-          "Defended la base",
-          "Gracias",
-          "Lo siento",
-          "Seguidme",
-          "Voy de camino"},
-         {"Gut gespielt",
-          "Hilfe!",
-          "Greife die Basis an",
-          "Verteidigt die Basis",
-          "Danke",
-          "Tut mir leid",
-          "Folgt mir",
-          "Bin unterwegs"},
-         {"Bella partita",
-          "Aiuto!",
-          "Attacco la base",
-          "Difendete la base",
-          "Grazie",
-          "Scusa",
-          "Seguitemi",
-          "Sto arrivando"}};
-    return (unsigned)id < 8 ? messages[between(language, 1, 5) ? language - 1 : 0][id] : "";
+    (void)language;
+    return (unsigned)id < MP_QUICK_PHRASES ? quick_phrases[id] : "";
+}
+
+/* Per mode, the phrase id in each of the eight wire slots. Thanks and Sorry keep slots 2 and 3
+ * in every set. */
+int mp_text_quick_slot(int mode, int slot) {
+    static const uint8_t sets[MP_QUICK_MODES][8] = {
+        [MP_QUICK_LOBBY] = {8, 9, 4, 5, 0, 10, 7, 6},
+        [MP_QUICK_SIEGE] = {1, 2, 4, 5, 3, 13, 15, 0},
+        [MP_QUICK_CTF] = {1, 11, 4, 5, 12, 3, 6, 0},
+        [MP_QUICK_DEATHMATCH] = {14, 15, 4, 5, 1, 10, 7, 0},
+    };
+    return (unsigned)mode < MP_QUICK_MODES && (unsigned)slot < 8 ? sets[mode][slot] : slot & 7;
+}
+
+int mp_text_quick_find(const char* text) {
+    for (int id = 0; id < MP_QUICK_PHRASES; id++) {
+        if (!strcmp(text, quick_phrases[id])) {
+            return id;
+        }
+    }
+    return -1;
 }

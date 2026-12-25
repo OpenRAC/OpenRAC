@@ -89,6 +89,23 @@ int option(const char* name, int value, int low, int high) {
     return std::clamp(settings::game_option(name, value), low, high);
 }
 
+// Whether local player `local` is in plain play on a map (openrac_online.dpad, from the game).
+bool local_dpad_free(int local) {
+    return local >= 0 && local < 2 && openrac_online.active && openrac_online.match
+           && ((openrac_online.dpad >> local) & 1u) != 0;
+}
+
+// Whether quick chat, the team ping or talk is on the d-pad.
+bool dpad_bound() {
+    const int talk = option("game_voice_pad", 0, 0, 5);
+    const int chat = match_buttons::resolve(option("game_chat_pad", 0, 0, 3), talk);
+    return match_buttons::on_dpad(match_buttons::quick[static_cast<std::size_t>(chat)])
+           || match_buttons::on_dpad(
+               match_buttons::ping[static_cast<std::size_t>(option("game_ping_pad", 0, 0, 3))]
+           )
+           || match_buttons::on_dpad(match_buttons::talk[static_cast<std::size_t>(talk)]);
+}
+
 bool chat_enabled() {
     return option("game_chat", 1, 0, 1)
            && (openrac_online.extended || !option("game_quick_only", 0, 0, 1));
@@ -441,13 +458,12 @@ void observe_device(const SDL_Event& event) {
 }
 
 // Start+Select opens the menu, L3+R3 is the developer camera, and the face buttons
-// all play. The default chord leaves Select and the d-pad usable separately.
+// all play. D-pad up works alone in play and with Select in the menus (dpad_chord).
 bool quick_button(const SDL_GamepadButtonEvent& button) {
     const int binding =
         match_buttons::resolve(option("game_chat_pad", 0, 0, 3), option("game_voice_pad", 0, 0, 5));
-    SDL_Gamepad* pad = SDL_GetGamepadFromID(button.which);
-    return pad && button.button == match_buttons::quick[static_cast<std::size_t>(binding)]
-           && (binding || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_BACK));
+    return button.button == match_buttons::quick[static_cast<std::size_t>(binding)]
+           && (binding || dpad_chord(button.which));
 }
 
 int direction(SDL_JoystickID controller) {
@@ -600,7 +616,7 @@ bool ping_event(const SDL_Event& e) {
         const auto index = static_cast<std::size_t>(option("game_ping_pad", 0, 0, 3));
         SDL_Gamepad* pad = SDL_GetGamepadFromID(e.gbutton.which);
         if (!pad || e.gbutton.button != match_buttons::ping[index]
-            || (!index && !SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_BACK))) {
+            || (!index && !dpad_chord(e.gbutton.which))) {
             return false;
         }
         local = input->gamepad(0) == pad ? 0 : 1;
@@ -1117,6 +1133,19 @@ void ping_controls(int port, std::uint16_t& buttons, std::uint8_t* right) {
             right[0] = right[1] = 128;
         }
     }
+    // In plain play a shortcut on the d-pad owns it, so the game gets no d-pad (raw bits, 1 is up).
+    if (port >= 0 && port < 2 && local_dpad_free(port) && dpad_bound()) {
+        buttons |= 0xF0;
+    }
+}
+
+bool dpad_free(SDL_JoystickID controller) {
+    return local_dpad_free(pad_player(controller));
+}
+
+bool dpad_chord(SDL_JoystickID controller) {
+    SDL_Gamepad* pad = SDL_GetGamepadFromID(controller);
+    return dpad_free(controller) || (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_BACK));
 }
 
 bool chat_roster_key(const SDL_Event& event) {
@@ -1393,7 +1422,7 @@ void quick_messages() {
         return;
     }
     if (only) {
-        menu_note("Quick chat only uses the eight translated messages.");
+        menu_note("Quick chat only uses the quick messages. They are in English.");
     } else {
         // The online settings screen can edit the same wire id between visits.
         if (edit != id || phrases[current] != original) {
@@ -1489,7 +1518,7 @@ void chat_panel(bool controls_only) {
     }
 #endif
     if (controls_only) {
-        constexpr std::array labels = {"Select + D-pad up", "Misc 1", "Touchpad", "Right paddle"};
+        constexpr std::array labels = {"D-pad up", "Misc 1", "Touchpad", "Right paddle"};
         const int talk = option("game_voice_pad", 0, 0, 5);
         const int current = match_buttons::resolve(option("game_chat_pad", 0, 0, 3), talk);
         const int by = menu_choice("Quick chat", labels[static_cast<std::size_t>(current)]);
@@ -1504,8 +1533,7 @@ void chat_panel(bool controls_only) {
                 )
             );
         }
-        constexpr std::array ping =
-            {"Select + D-pad right", "Right paddle 2", "Left paddle 2", "Misc 3"};
+        constexpr std::array ping = {"D-pad right", "Right paddle 2", "Left paddle 2", "Misc 3"};
         const int pad = option("game_ping_pad", 0, 0, 3);
         if (const int change = menu_choice("Team ping", ping[static_cast<std::size_t>(pad)])) {
             settings::set_game_option("game_ping_pad", (pad + change + 4) % 4);

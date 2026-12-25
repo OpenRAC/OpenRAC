@@ -1698,12 +1698,15 @@ static void timer1_feed(void) {
     }
 }
 
+void rac3_mp_dpad_update(void); /* mp_fixes.c */
+
 /* sceGsSyncV (the library's, game_lib.h): the port's tick, then timer 1's count of the time it took.
  *
  * Replaces the game's func_00139E08 (rac3-decomp, src/mp_core/gs/gs_put_draw_env.c). */
 int mp_func_00139E08(void) {
     mp_net_link_flush(&hub);
     mp_net_link_flush(&srv);
+    rac3_mp_dpad_update();
     const int field = openrac_lib_sceGsSyncV(0);
 
     timer1_feed();

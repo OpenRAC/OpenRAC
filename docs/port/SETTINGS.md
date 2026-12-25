@@ -165,7 +165,7 @@ shown, `OPENRAC_FRAME_COST=N` where a frame's time goes (section 5),
 
 The [Multiplayer tab](MATCH_OVERLAYS.md) and the touch drawer share the same settings.
 `game_phrase_0` through `game_phrase_7` hold one line of up to 128 UTF-8 bytes each.
-A missing or empty value uses the translated preset. The eight direction settings
+A missing or empty value uses the preset, which depends on the mode. The eight direction settings
 (`game_quick_n` through `game_quick_nw`) store the order separately.
 
 `game_quiet_<account>` saves a chat mute in bit 0 and the two ping mutes in bits 1 and 2.

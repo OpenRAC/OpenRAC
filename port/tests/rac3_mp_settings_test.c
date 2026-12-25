@@ -18,6 +18,11 @@
 static openrac_front_state state;
 static int stepped;
 
+/* The preset a lobby wheel slot shows. */
+static const char* lobby_preset(int slot) {
+    return mp_text_quick(0, mp_text_quick_slot(MP_QUICK_LOBBY, slot));
+}
+
 /* The network fixture owns the option store. Its live chat slots stand in for saved strings. */
 const char* openrac_game_quick_phrase(int id, const char* text) {
     assert((unsigned)id < 8);
@@ -227,10 +232,10 @@ static void test_wheel(void) {
     openrac_game_set_option("game_quick_only", 1);
     write_text(text, "Ignored");
     assert(!state.settings[text].enabled);
-    assert(!strcmp(state.settings[text].value, mp_text_quick(openrac_game_language, 0)));
+    assert(!strcmp(state.settings[text].value, lobby_preset(0)));
     assert(!strcmp(openrac_game_quick_phrase(0, NULL), "Meet at 0"));
     openrac_game_set_option("game_quick_only", 0);
-    write_text(text, mp_text_quick(openrac_game_language, 0));
+    write_text(text, lobby_preset(0));
     assert(!*openrac_game_quick_phrase(0, NULL));
 }
 

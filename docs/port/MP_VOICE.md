@@ -10,13 +10,16 @@ use [text chat](MULTIPLAYER_LOBBY.md). Audio never falls back to TCP.
 
 * Choose a microphone, then use **Test microphone locally** with headphones. The meter
   shows input after mic volume. Testing plays only to you. Closing the menu ends the test.
-* **Voice detection** opens when the level reaches the detection threshold. A short
-  hold keeps the ends of words. For **Push to talk**, hold **B** or the selected pad
-  button (initially Mic / Misc 1). **Controls** also offers Select + D-pad down for
-  pads without extra buttons and lets you change the keyboard shortcut. On maps, touch players
-  can hold the mic button with a free finger. Staging shows speakers in the player rows.
-  Releasing the button, opening a lobby popup or losing focus stops push-to-talk.
-  The input stays warm for 30 seconds after the last press.
+* **Voice detection** opens when the level reaches the detection threshold. A short hold
+  keeps the ends of words. For **Push to talk**, hold **B** or the selected pad button
+  (initially Mic / Misc 1). **Controls** also offers D-pad down for pads without extra
+  buttons and lets you change the keyboard shortcut. D-pad down works alone in plain play,
+  and the game does not get the d-pad then. With the weapon quick select open, while
+  choosing where to respawn, in the pause menu, on the start and end screens and in the
+  lobby, hold **Select** with it ([Match overlays](MATCH_OVERLAYS.md#during-a-match)). On
+  maps, touch players can hold the mic button with a free finger. Staging shows speakers
+  in the player rows. Releasing the button, opening a lobby popup or losing focus stops
+  push-to-talk. The input stays warm for 30 seconds after the last press.
 * **Mute me** closes capture. Listening still works. Use each player row to mute voice
   independently of chat or adjust that player's volume from 0 to 200 percent.
   Identified players keep their settings by account. A linked profile supplies

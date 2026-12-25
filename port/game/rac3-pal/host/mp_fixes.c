@@ -409,6 +409,63 @@ int rac3_mp_player_dead(gaddr player) {
     return is_dead(player);
 }
 
+/* ---- The d-pad in play ----
+ * The game reads the d-pad in a match as a second left stick (walking, flips, vehicles), in the
+ * weapon quick select and on the respawn map. The port's d-pad shortcuts (chat.cpp) take it only
+ * while a local player is in plain play: the match running, not paused, not dead, not choosing
+ * where to respawn and with the quick select closed. The game gets no d-pad then. */
+#ifdef RAC3_PAL
+#define LOCAL_HEROES 0x002FB000u /* mp_local_heroes, the local players in order */
+#define MAP_CHOOSING 0x0024C3F8u /* mp_map_choosing: a byte per local player picking a respawn */
+#define HUD_WIDGETS 0x00498B10u  /* mp_hud_item_table: 13 widgets */
+#else
+#define LOCAL_HEROES 0x002FB100u
+#define MAP_CHOOSING 0x0024C4F8u
+#define HUD_WIDGETS 0x00498BD0u
+#endif
+#define LOCAL_HERO_SIZE 0x4500u
+#define PLAYER_PAUSED 0x2518u /* a byte: its pause menu is up */
+#define HUD_WIDGET_SIZE 0x90u
+#define HUD_WIDGET_UPDATE 0x34u             /* the update it was given; 0 once it is removed */
+#define QUICK_SELECT_WIDGET 8u              /* local player k's quick select is widget 8 + k */
+#define MATCH_STATE RAC3_MADDR(0x00241128u) /* the maps' main loop state: 0 while playing */
+
+void rac3_mp_dpad_update(void);
+
+/* Called once a frame (mp_dme.c): sets bit k of openrac_online.dpad for each local player k in
+ * plain play. */
+void rac3_mp_dpad_update(void) {
+    const int overlay = openrac_game_loaded_overlay();
+    unsigned free = 0;
+
+    /* Only an online match on a map, while it runs. */
+    if (openrac_online.active && openrac_online.match && overlay >= 40 && overlay <= 55
+        && GREF(int32_t, MATCH_STATE) == 0) {
+        const gaddr heroes = OPENRAC_LDATA(39, LOCAL_HEROES);
+        const gaddr widgets = OPENRAC_LDATA(39, HUD_WIDGETS);
+        const gaddr choosing = OPENRAC_LDATA(39, MAP_CHOOSING);
+        const int locals = mp_net_local_players();
+
+        for (int k = 0; k < locals && k < 2; k++) {
+            const gaddr p = heroes + (gaddr)k * LOCAL_HERO_SIZE;
+            const gaddr ring = widgets + (QUICK_SELECT_WIDGET + (gaddr)k) * HUD_WIDGET_SIZE;
+
+            /* Any of these needs the d-pad itself. */
+            if (GREF(uint8_t, p + PLAYER_IS_LOCAL) != 0 && GREF(uint8_t, p + PLAYER_PAUSED) == 0
+                && !is_dead(p) && GREF(uint8_t, choosing + (gaddr)k) == 0
+                && GREF(uint32_t, ring + HUD_WIDGET_UPDATE) == 0) {
+                free |= 1u << k;
+            }
+        }
+    }
+
+    /* Logged as it changes, with the net log on. */
+    if (free != openrac_online.dpad && mp_net_log()) {
+        rac3_mp_log("[info] rac3: d-pad in play: %u\n", free);
+    }
+    openrac_online.dpad = free;
+}
+
 /* Notes local player `p`'s update for the on-screen pad: the first local player is kept until its
  * updates stop. */
 static void touch_player_update(gaddr p) {

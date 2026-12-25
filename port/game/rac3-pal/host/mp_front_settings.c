@@ -174,9 +174,8 @@ static const preference options[] = {
         "Hide swear words in messages and player names.",
         1
     ),
-    [QUICK_ONLY] = SWITCH(
-        CHAT, "game_quick_only", "QUICK CHAT ONLY", "Use only the eight translated messages.", 0
-    ),
+    [QUICK_ONLY] =
+        SWITCH(CHAT, "game_quick_only", "QUICK CHAT ONLY", "Use only the quick messages.", 0),
     [CHAT_EVENTS] = SWITCH(
         CHAT,
         "game_chat_events",
@@ -261,11 +260,10 @@ static const preference options[] = {
 };
 
 static const char* const talk_buttons[] =
-    {"Mic / Misc 1", "Left paddle", "Right paddle", "Touchpad", "Misc 2", "Select + D-pad down"};
-static const char* const chat_buttons[] =
-    {"Select + D-pad up", "Misc 1", "Touchpad", "Right paddle"};
+    {"Mic / Misc 1", "Left paddle", "Right paddle", "Touchpad", "Misc 2", "D-pad down"};
+static const char* const chat_buttons[] = {"D-pad up", "Misc 1", "Touchpad", "Right paddle"};
 static const char* const ping_buttons[] =
-    {"Select + D-pad right", "Right paddle 2", "Left paddle 2", "Misc 3"};
+    {"D-pad right", "Right paddle 2", "Left paddle 2", "Misc 3"};
 static const char* const directions[] = {
     "NORTH:", "NORTH EAST:", "EAST:", "SOUTH EAST:", "SOUTH:", "SOUTH WEST:", "WEST:", "NORTH WEST:"
 };
@@ -455,14 +453,15 @@ static void describe_option(int id, const preferences* current) {
     }
 }
 
-/* A custom phrase follows its translated preset when two directions trade places. */
+/* A custom phrase follows its preset when two directions trade places. The presets shown are the
+ * lobby's; on a map the same direction holds that mode's phrase. */
 static void describe_wheel(const preferences* current) {
     describe(PHRASE_HEADING, CHAT, OPENRAC_FRONT_OPTION_HEADING, "QUICK MESSAGES", "");
     describe(WHEEL_HEADING, CHAT, OPENRAC_FRONT_OPTION_HEADING, "WHEEL PRESETS", "");
 
     for (int i = 0; i < MESSAGES; ++i) {
         const int id = current->values[WHEEL_FIRST + i];
-        const char* preset = mp_text_quick(current->language, id);
+        const char* preset = mp_text_quick(0, mp_text_quick_slot(MP_QUICK_LOBBY, id));
         const char* phrase = current->phrases[id];
         openrac_front_option* text =
             describe(PHRASE_FIRST + i, CHAT, OPENRAC_FRONT_OPTION_TEXT, directions[i], "");
@@ -603,8 +602,8 @@ static void edit_phrase(int id, const openrac_front_command* command) {
         return;
     }
 
-    /* A restored preset travels as a translated quick id. */
-    if (!strcmp(clean, mp_text_quick(previous.language, wire))) {
+    /* Typing the preset back restores it. */
+    if (!strcmp(clean, mp_text_quick(0, mp_text_quick_slot(MP_QUICK_LOBBY, wire)))) {
         clean[0] = 0;
     }
 

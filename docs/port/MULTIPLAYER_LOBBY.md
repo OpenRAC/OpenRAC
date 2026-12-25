@@ -381,17 +381,20 @@ greyed, as the pause menu greys its own: both mutes on your own line, voice for 
 talk. Square or Backspace still toggles voice mute. Triangle, Circle or Escape goes back. Touch and
 the mouse use the same rows. Platform, version and mods have no field on any of the game's in-match
 screens, so the panel leaves them to the Multiplayer page. F2 also opens the panel directly from
-play. When text chat is off, the quick-chat chord and touch Players button still reach it. A panel
+play. When text chat is off, the quick chat button and touch Players button still reach it. A panel
 the HUD stops refreshing (the pause menu, the end of the match) comes down by itself. The highlight
 follows `func_L39_005E3F08`'s two sets: 0.45 x 0.05 on the entry's line with one player on the
 console, 0.45 x 0.07 and 0.02 lower with two to four (the level's `.lit` at `$gp` - 0x457C on PAL,
 the same values 0x18 lower on NTSC-U).
 
 **Match chat.** On a map, Enter opens party chat, T opens team chat and Y opens the
-quick list. Hold Select and D-pad up, point the right stick and release up to send.
-Release at centre for the keyboard. Quick-only keeps the list open. D-pad and Cross
-select a key or command. Square deletes, Start sends, L3 changes audience, R3 or Tab
-switches between keys and commands. Escape, Back or the pad's east button cancels.
+quick list. Hold D-pad up, point the right stick and release up to send. Release at
+centre for the keyboard. D-pad up works alone in plain play, and the game does not get
+the d-pad then. With the weapon quick select open, while choosing where to respawn, in
+the pause menu, on the start and end screens and in the lobby, hold **Select** with it
+([Match overlays](MATCH_OVERLAYS.md#during-a-match)). Quick-only keeps the list open.
+D-pad and Cross select a key or command. Square deletes, Start sends, L3 changes audience,
+R3 or Tab switches between keys and commands. Escape, Back or the pad's east button cancels.
 Touch Chat in either view to type directly on the game keys.
 Mouse hover shares the pad cursor. Right click backs out. Scroll history or
 the roster with the wheel or a vertical drag. A drag stays in the view that

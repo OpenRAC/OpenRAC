@@ -6,6 +6,7 @@
  * Only the game thread pumps these frames and the window's input. */
 #include "mp_chat_feed.h"
 #include "mp_hud_panel.h"
+#include "mp_menus.h"
 #include "mp_net_internal.h"
 #include "mp_rooms.h"
 #include "mp_text.h"
@@ -26,6 +27,14 @@ enum {
     CHAT_TEAM,
     CHAT_WHISPER
 };
+
+/* CHAT2's channel when the server answers the sender why its line went nowhere. */
+#define CHAT_REFUSED 3
+/* The match settings' game mode (rac3_mp_ui_settings) and its values. */
+#define SETTINGS_MODE 0x180u
+#define MODE_SIEGE 0
+#define MODE_CTF 1
+#define MODE_DEATHMATCH 2
 
 typedef struct openrac_chat_member chat_member;
 typedef struct openrac_player_card chat_card;
@@ -194,6 +203,21 @@ static int spend(int64_t now, const char* text, int quick) {
     return 1;
 }
 
+/* The quick set: the match's mode on a map, the lobby set everywhere else. */
+static int quick_mode(void) {
+    const gaddr settings = openrac_online.match ? rac3_mp_ui_settings() : 0;
+    switch (settings ? GREF(int32_t, settings + SETTINGS_MODE) : -1) {
+        case MODE_SIEGE:
+            return MP_QUICK_SIEGE;
+        case MODE_CTF:
+            return MP_QUICK_CTF;
+        case MODE_DEATHMATCH:
+            return MP_QUICK_DEATHMATCH;
+        default:
+            return MP_QUICK_LOBBY;
+    }
+}
+
 static int chat_send(int team, int quick, const char* text) {
     const int channel = team ? CHAT_TEAM : room.in ? CHAT_PARTY : CHAT_LOBBY;
     char clean[129];
@@ -205,17 +229,22 @@ static int chat_send(int team, int quick, const char* text) {
         chat_log("drop=audience", srv.session, channel);
         return 0;
     }
-    /* Custom phrases are ordinary chat. Only a localized preset travels as a quick id. */
+    /* Custom phrases are ordinary chat. Presets 0 to 7 travel as quick ids, the rest as their
+     * exact English text (servers before the preset list refuse it from quick-only keys). */
     if (quick >= 0 && !openrac_game_option("game_quick_only", 0)
         && openrac_online.hud.phrases[quick][0]) {
         text = openrac_online.hud.phrases[quick];
         quick = -1;
+    } else if (quick >= 0) {
+        quick = mp_text_quick_slot(quick_mode(), quick);
+        text = mp_text_quick(0, quick);
+        if (quick >= 8) {
+            quick = -1;
+        }
     }
-    if (quick >= 0) {
-        text = mp_text_quick(1, quick);
-    } else {
-        if (openrac_game_option("game_quick_only", 0) || !text
-            || !mp_text_clean(clean, (const uint8_t*)text, strlen(text), 0)) {
+    if (quick < 0) {
+        if (!text || !mp_text_clean(clean, (const uint8_t*)text, strlen(text), 0)
+            || (openrac_game_option("game_quick_only", 0) && mp_text_quick_find(clean) < 0)) {
             chat_log("drop=text", srv.session, channel);
             return 0;
         }
@@ -322,6 +351,28 @@ static void system_line(const chat_member* player, const char* english) {
         snprintf(line.text, sizeof line.text, "%.*s %s", (int)end, player->name, action);
         history(line);
     }
+}
+
+/* How long the same refusal stays quiet after it was shown. */
+#define REFUSAL_QUIET_MS 5000
+
+/* The server passed the player's line to nobody. Says why, at most once per reason in
+ * REFUSAL_QUIET_MS. Reasons: 0 muted, 1 quick chat only; anything else, or a body, is bad. */
+static int refused(int reason, reader r) {
+    static int64_t said[2];
+    static const char* const why[2] =
+        {"Your chat is muted on this server.", "Finish a few games to type. Quick chat works."};
+    const int64_t now = mp_net_host_ms();
+    if (r.n || (unsigned)reason > 1) {
+        return 0;
+    }
+    if (!said[reason] || now - said[reason] > REFUSAL_QUIET_MS) {
+        said[reason] = now;
+        chat_line line = {.team = -1, .quick = -1, .channel = room.in ? CHAT_PARTY : CHAT_LOBBY};
+        snprintf(line.text, sizeof line.text, "%s", openrac_say(why[reason]));
+        history(line);
+    }
+    return 1;
 }
 
 static int mute_index(const chat_member* player) {
@@ -677,12 +728,19 @@ static int read_line(int packet, reader r, int32_t id) {
             player = &legacy;
         }
     } else {
-        if (r.n < 7 || !player) {
+        if (r.n < 6) {
             return 0;
         }
         channel = mp_net_rd_u8(&r);
         format = mp_net_rd_u8(&r);
         message = mp_net_rd_i32(&r);
+        /* A refusal of the player's own line carries no text. */
+        if (channel == CHAT_REFUSED) {
+            return id == srv.session && message && refused(format, r);
+        }
+        if (!r.n || !player) {
+            return 0;
+        }
         if ((!message && (format || channel != CHAT_PARTY))
             || (message && roster.last_message[player - roster.members] == message)) {
             return 0;
@@ -696,20 +754,21 @@ static int read_line(int packet, reader r, int32_t id) {
         }
     }
     if (player->muted || mp_contacts_blocked(id, player->account) || mp_filters_blocked(id)
-        || !openrac_game_option("game_chat", 1)
-        || (!format && openrac_game_option("game_quick_only", 0))) {
+        || !openrac_game_option("game_chat", 1)) {
         return 0;
     }
     if (format) {
         if (r.n != 1 || r.p[0] >= 8) {
             return 0;
         }
-        deliver(player, channel, r.p[0], mp_text_quick(openrac_game_language, r.p[0]));
+        deliver(player, channel, r.p[0], mp_text_quick(0, r.p[0]));
     } else {
-        if (!mp_text_clean(text, r.p, r.n, filtering())) {
+        /* Quick chat only still shows the presets that travel as text. */
+        if (!mp_text_clean(text, r.p, r.n, filtering())
+            || (openrac_game_option("game_quick_only", 0) && mp_text_quick_find(text) < 0)) {
             return 0;
         }
-        deliver(player, channel, -1, text);
+        deliver(player, channel, mp_text_quick_find(text), text);
     }
     if (packet == PACKET_CHAT2) {
         mp_filters_delivered(id, message);
@@ -893,7 +952,7 @@ static int city_line(reader r, int whisper) {
                 || (to != srv.session && peer.session != srv.session)))
         || peer.muted || mp_contacts_blocked(peer.session, peer.account)
         || !openrac_game_option("game_chat", 1)
-        || (!format && openrac_game_option("game_quick_only", 0))) {
+        || (whisper && openrac_game_option("game_quick_only", 0))) {
         return 0;
     }
     chat_line line =
@@ -908,9 +967,14 @@ static int city_line(reader r, int whisper) {
             return 0;
         }
         line.quick = *r.p;
-        snprintf(line.text, sizeof line.text, "%s", mp_text_quick(openrac_game_language, *r.p));
-    } else if (!mp_text_clean(line.text, r.p, r.n, filtering())) {
-        return 0;
+        snprintf(line.text, sizeof line.text, "%s", mp_text_quick(0, *r.p));
+    } else {
+        /* Quick chat only still shows the presets that travel as text. */
+        if (!mp_text_clean(line.text, r.p, r.n, filtering())
+            || (openrac_game_option("game_quick_only", 0) && mp_text_quick_find(line.text) < 0)) {
+            return 0;
+        }
+        line.quick = mp_text_quick_find(line.text);
     }
     if (!whisper && same_history && mp_filters_replayed(peer.session, message)) {
         return 1;
@@ -1083,7 +1147,7 @@ void mp_chat_tick(void) {
     for (int i = 0; i < 8; ++i) {
         const char* custom = openrac_online.hud.phrases[i];
         openrac_online.quick[i] =
-            !only && *custom ? custom : mp_text_quick(openrac_game_language, i);
+            !only && *custom ? custom : mp_text_quick(0, mp_text_quick_slot(quick_mode(), i));
     }
     if (overlay != 39 || !room.in) {
         openrac_online.staging = 0;
@@ -1139,7 +1203,7 @@ void mp_chat_open(void) {
     openrac_online.mute_ping = toggle_ping;
     openrac_online.now = mp_net_host_ms;
     for (int i = 0; i < 8; i++) {
-        openrac_online.quick[i] = mp_text_quick(openrac_game_language, i);
+        openrac_online.quick[i] = mp_text_quick(0, mp_text_quick_slot(MP_QUICK_LOBBY, i));
     }
     memset(&sending, 0, sizeof sending);
     sending.input = -1;

@@ -1,13 +1,17 @@
 # Team pings
 
-In a team match, aim the centre of the camera at a surface. Tap **G** or hold **Select**
-and tap **D-pad right** for Go here. On touch screens tap the gold reticle near the top
-of player one's view. Hold and choose with the arrow keys, right stick or a swipe, then
-release. A second ping within one world unit cancels your marker. A miss sends nothing.
+In a team match, aim the centre of the camera at a surface. Tap **G** or **D-pad right**
+for Go here. D-pad right works alone in plain play, and the game does not get the d-pad
+then. With the weapon quick select open, while choosing where to respawn, in the pause
+menu, on the start and end screens and in the lobby, hold **Select** with it
+([Match overlays](MATCH_OVERLAYS.md#during-a-match)). On touch screens tap the gold
+reticle near the top of player one's view. Hold and choose with the arrow keys, right
+stick or a swipe, then release. A second ping within one world unit cancels your marker.
+A miss sends nothing.
 
 Change **Team ping** in Controls → Hotkeys in the game or launcher. Both read
 `shortcut_team_ping` from `controls/global.ini`. In the game's Controls → Quick chat,
-push to talk and pings, choose the Select chord, either second paddle or Misc 3.
+push to talk and pings, choose D-pad right, either second paddle or Misc 3.
 The Multiplayer panel links back to Controls. Each remote player's **Mute pings**
 switch is independent of mute chat and voice. A remote split pair gets a P1 and a P2
 switch. A shared screen with players on different teams has no team ping controls.

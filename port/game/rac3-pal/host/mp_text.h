@@ -53,7 +53,25 @@ enum mp_text_accent {
 void mp_text_marked(
     char* out, uint8_t* marks, size_t size, const char* text, const uint16_t* glyphs
 );
-/* Localize the eight fixed quick ids in the console language. */
+
+/* How many quick chat phrases there are: mp_text_quick's ids are 0 to 15. */
+#define MP_QUICK_PHRASES 16
+
+/* The sets of eight quick phrases: the lobby's, and one for each match mode. */
+enum mp_quick_mode {
+    MP_QUICK_LOBBY,
+    MP_QUICK_SIEGE,
+    MP_QUICK_CTF,
+    MP_QUICK_DEATHMATCH,
+    MP_QUICK_MODES /* how many sets there are */
+};
+
+/* A quick phrase by id, in English whatever the language; "" for an unknown id. */
 const char* mp_text_quick(int language, int id);
+/* The phrase id `mode` puts in `slot`, the wire slot: 0 to 7 in the wheel's order, not a
+ * direction. An unknown mode or slot gives `slot & 7`. */
+int mp_text_quick_slot(int mode, int slot);
+/* The id of a phrase typed exactly as written, -1 for other text. */
+int mp_text_quick_find(const char* text);
 
 #endif

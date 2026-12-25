@@ -59,7 +59,7 @@ Panel& panel() {
 }
 
 constexpr std::array pad_names{
-    "Mic / Misc 1", "Left paddle", "Right paddle", "Touchpad", "Misc 2", "Select + D-pad down"
+    "Mic / Misc 1", "Left paddle", "Right paddle", "Touchpad", "Misc 2", "D-pad down"
 };
 
 int option(const char* name, int initial = 0, int maximum = 1) {
@@ -507,14 +507,16 @@ bool voice_event(const SDL_Event& event, bool talk_button) {
     }
     const auto selected = static_cast<std::size_t>(option("game_voice_pad", 0, 5));
     if (match_buttons::talk[selected] == SDL_GAMEPAD_BUTTON_DPAD_DOWN) {
+        // Outside plain play talk needs Select held, so letting go of it ends talk there.
         if (event.type == SDL_EVENT_GAMEPAD_BUTTON_UP
-            && event.gbutton.button == SDL_GAMEPAD_BUTTON_BACK && c.pad == event.gbutton.which) {
+            && event.gbutton.button == SDL_GAMEPAD_BUTTON_BACK && c.pad == event.gbutton.which
+            && !dpad_free(event.gbutton.which)) {
             c.pad = 0;
             return false;
         }
-        SDL_Gamepad* pad = SDL_GetGamepadFromID(event.gbutton.which);
         if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN
-            && (!pad || !SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_BACK))) {
+            && event.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_DOWN
+            && !dpad_chord(event.gbutton.which)) {
             return false;
         }
     }

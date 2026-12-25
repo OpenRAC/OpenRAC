@@ -125,9 +125,11 @@ The four switches `game_chat_events`, `game_ping_markers`, `game_score_badges` a
 scoreboard card icons and speaker list respectively. Talk controls and warnings stay active.
 
 The audio worker supplies device names and stable keys. A custom chat message follows
-its translated preset when the player swaps wheel directions. Typing the preset restores
-translation. The stored limit is 128 bytes. The option value can preview 63 bytes, ending
-on a complete UTF-8 character. Accepting that preview unchanged keeps the full message.
+its preset when the player swaps wheel directions. The presets are English in every
+language and depend on the mode: the list shows the lobby's, and on a map the same slot
+holds that mode's phrase. Typing the shown preset back clears the custom message. The
+stored limit is 128 bytes. The option value can preview 63 bytes, ending on a complete
+UTF-8 character. Accepting that preview unchanged keeps the full message.
 
 ## Tests
 

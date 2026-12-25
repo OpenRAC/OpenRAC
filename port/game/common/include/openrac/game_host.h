@@ -274,7 +274,7 @@ struct openrac_match_hud {
     int system_keyboard; /* The device can offer its own keyboard on a draft tap. */
     int mic_off, udp_blocked;
     float levels[64];     /* Playout by member index, before spatial gain. */
-    char phrases[8][129]; /* Empty slots use the localised preset. */
+    char phrases[8][129]; /* Empty slots use the mode's English preset. */
     int scores[2];        /* Per-view visibility, also suppresses world markers. */
     /* Live scoreboard, published only by the map's drawing callback. */
     uint32_t score_tick;
@@ -320,6 +320,10 @@ struct openrac_online_session {
         unsigned players;
         int selection[2], release[2], touch;
     } ping;
+
+    /* Bit k: local player k is in plain play on a map, so the d-pad shortcuts take the d-pad and
+     * the game gets none (rac3: mp_fixes.c, once a frame). */
+    unsigned dpad;
 
     void (*mute_ping)(int32_t session, int local);
     struct openrac_voice_scene voice;
@@ -393,7 +397,7 @@ int openrac_game_option(const char* key, int fallback);
 void openrac_game_set_option(const char* key, int value);
 
 /* Read a saved quick message by wire id, or replace it when text is non-null. An empty
- * message restores the translated preset. The pointer lasts until that message changes. */
+ * message restores the preset. The pointer lasts until that message changes. */
 const char* openrac_game_quick_phrase(int id, const char* text);
 
 /* ---- Provided by the program, called by the replacements ---- */
