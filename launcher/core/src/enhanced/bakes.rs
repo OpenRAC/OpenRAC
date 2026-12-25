@@ -126,6 +126,19 @@ fn current_ceiling_placement(stamp: &Value, level: &Path) -> bool {
         .is_ok_and(|profile| profile["area_lights"].as_array().is_none_or(Vec::is_empty))
 }
 
+/// Up Your Arsenal's rooms take their light from the level's placed objects. Its bakes from before
+/// that have black interiors and no such revision.
+fn current_placed_lighting(stamp: &Value, manifest: &Path) -> bool {
+    if stamp["regions"]["interior_lighting"] != true {
+        return true;
+    }
+    let game = std::fs::read_to_string(manifest)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .map(|manifest| manifest["game"].clone());
+    game.is_none_or(|game| game != "rac3") || stamp["placed_lighting_revision"] == 1
+}
+
 /// Current native bake stamps must match the resolved transport profile exactly.
 fn made_by(stamp: &Value, profile: &str) -> bool {
     let digest = crate::sha256_hex(profile.as_bytes());
@@ -514,6 +527,7 @@ fn bake_status_selected(
                     == sha256(&level.join("bake-inputs/cutscene-cameras.json")).as_deref()
                 && directional_lighting_matches(s, &level, overrides.as_deref())
                 && current_ceiling_placement(s, &level)
+                && current_placed_lighting(s, &manifest)
                 && has_baker
                 && verified_bake(&baked, ReflectionRequirement::from_stamp(s))
                 && prepared_water(&level, &manifest)
@@ -819,6 +833,21 @@ mod tests {
         assert!(current_ceiling_placement(&stamp, level));
         std::fs::write(level.join("probe-interiors.json"), "{}").unwrap();
         assert!(!current_ceiling_placement(&stamp, level));
+    }
+
+    #[test]
+    fn placed_lighting_invalidates_only_up_your_arsenals_interiors() {
+        let temp = tempfile::tempdir().unwrap();
+        let manifest = temp.path().join("manifest.json");
+        let mut stamp = serde_json::json!({"regions":{"interior_lighting":true}});
+        std::fs::write(&manifest, r#"{"game":"rac2"}"#).unwrap();
+        assert!(current_placed_lighting(&stamp, &manifest));
+        std::fs::write(&manifest, r#"{"game":"rac3"}"#).unwrap();
+        assert!(!current_placed_lighting(&stamp, &manifest));
+        stamp["placed_lighting_revision"] = 1.into();
+        assert!(current_placed_lighting(&stamp, &manifest));
+        let stamp = serde_json::json!({"regions":{"interior_lighting":false}});
+        assert!(current_placed_lighting(&stamp, &manifest));
     }
 
     #[test]

@@ -164,6 +164,10 @@ MobyInstance read_moby_instance(ByteView g, std::size_t r, std::size_t i) {
     return m;
 }
 
+// The later games' moby list: its offset in the header, and the size of a record.
+constexpr std::size_t kGcMobyPointer = 0x4c;
+constexpr std::size_t kGcMobySize = 0x88;
+
 // Going Commando stores the count before a 16-byte aligned array of fixed-size records.
 ByteView gc_placements(ByteView gameplay, std::size_t pointer, std::size_t record_size) {
     const auto offset = gameplay.u32_at(pointer);
@@ -259,11 +263,10 @@ std::optional<std::size_t> nearest_gc_tie_group(
 DobboBuildingScenery read_dobbo_building_scenery(ByteView gameplay) {
     constexpr std::size_t kTieSize = 0x60;
     constexpr std::size_t kShrubSize = 0x70;
-    constexpr std::size_t kMobySize = 0x88;
     constexpr u32 kBuildingController = 3389;
     const auto ties = gc_placements(gameplay, 0x34, kTieSize);
     const auto shrubs = gc_placements(gameplay, 0x40, kShrubSize);
-    const auto mobys = gc_placements(gameplay, 0x4c, kMobySize);
+    const auto mobys = gc_placements(gameplay, kGcMobyPointer, kGcMobySize);
     DobboBuildingScenery scenery{
         std::vector<bool>(ties.size() / kTieSize), std::vector<bool>(shrubs.size() / kShrubSize)
     };
@@ -271,7 +274,7 @@ DobboBuildingScenery read_dobbo_building_scenery(ByteView gameplay) {
     const auto shrub_groups = gc_scenery_groups(gameplay, 0x44, scenery.shrubs.size());
 
     // barrier_pieces_update attaches the shrub group with the same index as its tie group.
-    for (std::size_t at = 0; at < mobys.size(); at += kMobySize) {
+    for (std::size_t at = 0; at < mobys.size(); at += kGcMobySize) {
         if (mobys.u32_at(at + 0x28) != kBuildingController) {
             continue;
         }
@@ -295,6 +298,25 @@ DobboBuildingScenery read_dobbo_building_scenery(ByteView gameplay) {
     }
 
     return scenery;
+}
+
+std::vector<PlacedMobyLight> read_placed_moby_lights(ByteView gameplay) {
+    const auto mobys = gc_placements(gameplay, kGcMobyPointer, kGcMobySize);
+    std::vector<PlacedMobyLight> lights(mobys.size() / kGcMobySize);
+
+    for (std::size_t index = 0; index < lights.size(); ++index) {
+        const auto record = index * kGcMobySize;
+        auto& light = lights[index];
+
+        for (std::size_t axis = 0; axis < light.position.size(); ++axis) {
+            light.position[axis] = mobys.f32_at(record + 0x40 + 4 * axis);
+            light.colour[axis] = mobys.s32_at(record + 0x74 + 4 * axis);
+        }
+
+        light.light = mobys.s32_at(record + 0x80);
+    }
+
+    return lights;
 }
 
 // Throws (via at()) for a value outside the enum.

@@ -27,6 +27,10 @@
 
 namespace openrac::lighting {
 namespace {
+// The brightest ceiling light of a level lit by its placed mobys. Up Your Arsenal's halls are tall:
+// the common limit of 12 leaves the floor of Starship Phoenix's bridge at half its light.
+constexpr float kPlacedCeilingLimit = 48;
+
 // One authored endpoint mood, before the existing lighting module converts it to linear radiance.
 struct Mood {
     int light = 0;                                  // Authored light-set ID.
@@ -367,7 +371,9 @@ InteriorAuthoring read_authoring(const std::filesystem::path& path) {
 }
 
 // Separates this stage's cache from transport rebuilds and captures default source changes.
-std::string generation_identity(std::string_view source, const std::filesystem::path& authoring) {
+std::string generation_identity(
+    std::string_view source, const std::filesystem::path& authoring, bool placed_lighting
+) {
     assets::disc::Sha256 hash;
 
     hash.update(source);
@@ -382,6 +388,10 @@ std::string generation_identity(std::string_view source, const std::filesystem::
     hash.update(source_settings());
     // Bump the domain when native input decoding or source-plan selection changes.
     hash.update("native-interior-preparation-v1");
+
+    if (placed_lighting) {
+        hash.update(std::format("placed-lighting-v{}", kPlacedLightingRevision));
+    }
 
     return assets::disc::to_hex(hash.finish());
 }
@@ -423,6 +433,17 @@ std::map<unsigned, Mood> label_moods(
         // Only sources that reached a label.
         if (label != ~0u) {
             const auto& source = settings.lighting_sources[index];
+
+            labels.emplace(label, Mood{source.light, source.ambient, source.up, source.ceiling});
+        }
+    }
+
+    // And each placed source's.
+    for (std::size_t index = 0; index < result.placed_labels.size(); ++index) {
+        const unsigned label = result.placed_labels[index];
+
+        if (label != ~0u) {
+            const auto& source = settings.placed_sources[index];
 
             labels.emplace(label, Mood{source.light, source.ambient, source.up, source.ceiling});
         }
@@ -493,10 +514,15 @@ std::string source_plan(
         const unsigned authored = result.source_cell_labels.empty()
                                       ? interiors::kUnreachedSourceCell
                                       : result.source_cell_labels[i];
-        const unsigned label =
-            authored == interiors::kUnreachedSourceCell && region.labels.size() == 1
-                ? region.labels.front()
-                : authored;
+        unsigned label = authored == interiors::kUnreachedSourceCell && region.labels.size() == 1
+                             ? region.labels.front()
+                             : authored;
+
+        // The light of the nearest placed object stands in where nothing authored says more.
+        if (label == interiors::kUnreachedSourceCell && region.labels.empty()
+            && !result.placed_cell_labels.empty()) {
+            label = result.placed_cell_labels[i];
+        }
 
         // Sky exposure above one fifth or conflicting labels do not establish an interior mood.
         if (cell.sky > .2f || label == interiors::kUnreachedSourceCell
@@ -593,7 +619,9 @@ Result<bool> prepare_level_interiors(
         }
 
         const auto authoring = level / "lighting-environments.json";
-        const auto generation = generation_identity(*source, authoring);
+        const bool placed_lighting =
+            uses_placed_lighting(bake_json::document(level / "manifest.json")["game"].string());
+        const auto generation = generation_identity(*source, authoring, placed_lighting);
         const auto original = level / "probe-interiors.json";
         const auto sidecar = (overrides.empty() ? level : output) / "probe-interiors.json";
         const auto previous = read_json(sidecar);
@@ -615,7 +643,13 @@ Result<bool> prepare_level_interiors(
         }
 
         input->generation_sha256 = generation;
-        const auto settings = read_authoring(authoring);
+        auto settings = read_authoring(authoring);
+
+        settings.inference.placed_sources = input->placed_sources;
+
+        if (placed_lighting && !std::filesystem::exists(authoring)) {
+            settings.lights.ceiling_limit = kPlacedCeilingLimit;
+        }
 
         const auto result =
             interiors::infer(input->triangles, input->transitions, settings.inference);

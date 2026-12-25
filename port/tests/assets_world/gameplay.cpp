@@ -580,6 +580,38 @@ void dobbo_building_scenery() {
     CHECK(asset_error([&] { read_dobbo_building_scenery(w.bytes()); }));
 }
 
+// Each moby of the later games carries its room's ambient colour and directional light set.
+void test_placed_moby_lights() {
+    constexpr std::size_t kMobys = 0x100;
+    ByteWriter w;
+
+    w.resize(kMobys + 0x10 + 2 * 0x88);
+    w.put_at<u32>(0x4c, kMobys);
+    w.put_at<u32>(kMobys, 2);
+    const std::size_t second = kMobys + 0x10 + 0x88;
+
+    w.put_at<f32>(second + 0x40, 1.5f);
+    w.put_at<f32>(second + 0x44, -2.f);
+    w.put_at<f32>(second + 0x48, 3.f);
+    w.put_at<s32>(second + 0x74, 74);
+    w.put_at<s32>(second + 0x78, 76);
+    w.put_at<s32>(second + 0x7c, 81);
+    w.put_at<s32>(second + 0x80, 4);
+
+    const auto lights = read_placed_moby_lights(w.bytes());
+
+    CHECK(lights.size() == 2);
+    CHECK((lights[0].colour == std::array<s32, 3>{0, 0, 0}));
+    CHECK((lights[1].position == std::array<float, 3>{1.5f, -2.f, 3.f}));
+    CHECK((lights[1].colour == std::array<s32, 3>{74, 76, 81}));
+    CHECK(lights[1].light == 4);
+
+    w.put_at<u32>(kMobys, 3);
+    CHECK(asset_error([&] { read_placed_moby_lights(w.bytes()); }));
+    w.put_at<u32>(0x4c, 0);
+    CHECK(read_placed_moby_lights(w.bytes()).empty());
+}
+
 // A rotated, wide portal can be closer than a narrower portal with a nearer centre.
 void test_review_transition() {
     std::array<EnvTransition, 2> volumes{};
@@ -610,6 +642,7 @@ int main() {
     cameras();
     going_commando();
     test_review_transition();
+    test_placed_moby_lights();
     dobbo_building_scenery();
     test_moby_instances_absent_or_malformed();
     test_pvar_blocks_out_of_range_stay_empty();

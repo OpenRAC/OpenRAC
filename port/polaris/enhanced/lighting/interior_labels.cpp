@@ -157,14 +157,17 @@ public:
         finish();
     }
 
-    // Explicit sources override transition evidence in enclosed space they reach.
-    void propagate_sources() {
-        auto& labels = m_context.result.source_labels;
-
+    // Floods the enclosed space each of `sources` reaches. `labels` holds their labels and loses
+    // those of rejected sources; `overrides` receives the label of each floor cell.
+    void propagate_sources(
+        std::span<const LightingSource> sources,
+        std::vector<unsigned>& labels,
+        std::vector<unsigned>& overrides
+    ) {
         // Each label.
         for (std::size_t index = 0; index < labels.size(); ++index) {
             auto& value = labels[index];
-            const auto point = m_context.settings.lighting_sources[index].position;
+            const auto point = sources[index].position;
             const auto voxel = key(point);
 
             // Both the authored position and the snapped voxel must be inside the enclosure.
@@ -178,7 +181,6 @@ public:
 
         flood();
         const auto& cells = m_context.result.cells;
-        auto& overrides = m_context.result.source_cell_labels;
 
         overrides.resize(cells.size(), kUnreachedSourceCell);
 
@@ -435,7 +437,20 @@ void propagate_lighting_labels(const SeedContext& context) {
 
     // Authored sources spread through the air grid.
     if (!context.result.source_labels.empty()) {
-        LightingAirGrid(context).propagate_sources();
+        LightingAirGrid(context).propagate_sources(
+            context.settings.lighting_sources,
+            context.result.source_labels,
+            context.result.source_cell_labels
+        );
+    }
+
+    // Placed sources spread on their own, so that they never displace authored evidence.
+    if (!context.result.placed_labels.empty()) {
+        LightingAirGrid(context).propagate_sources(
+            context.settings.placed_sources,
+            context.result.placed_labels,
+            context.result.placed_cell_labels
+        );
     }
 }
 
@@ -483,18 +498,24 @@ void assign_transition_labels(
         }
     }
 
-    // Each authored source.
-    for (const auto& source : settings.lighting_sources) {
-        const auto mood = std::tuple{source.light, source.ambient, source.frame, source.ceiling};
-        const auto found = std::find(labels.begin(), labels.end(), mood);
+    // Agreeing sources and transition endpoints must share a label.
+    const auto add_sources = [&](std::span<const LightingSource> sources,
+                                 std::vector<unsigned>& source_labels) {
+        for (const auto& source : sources) {
+            const auto mood =
+                std::tuple{source.light, source.ambient, source.frame, source.ceiling};
+            const auto found = std::find(labels.begin(), labels.end(), mood);
 
-        result.source_labels.push_back(static_cast<unsigned>(found - labels.begin()));
+            source_labels.push_back(static_cast<unsigned>(found - labels.begin()));
 
-        // Agreeing sources and transition endpoints must share a label.
-        if (found == labels.end()) {
-            labels.push_back(mood);
+            if (found == labels.end()) {
+                labels.push_back(mood);
+            }
         }
-    }
+    };
+
+    add_sources(settings.lighting_sources, result.source_labels);
+    add_sources(settings.placed_sources, result.placed_labels);
 
     propagate_lighting_labels(context);
 }

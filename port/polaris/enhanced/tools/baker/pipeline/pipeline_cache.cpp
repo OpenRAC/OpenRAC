@@ -18,6 +18,7 @@
 #include "polaris/enhanced/tools/baker/planning/coverage_hints.h"
 #include "polaris/enhanced/tools/baker/planning/structure_hints.h"
 #include "polaris/enhanced/tools/baker/sources/emission_textures.h"
+#include "polaris/enhanced/tools/baker/sources/interior_inputs.h"
 #include "polaris/enhanced/tools/baker/sources/interior_stage.h"
 #include "polaris/enhanced/tools/baker/sources/probe_fingerprint.h"
 
@@ -223,6 +224,11 @@ json::Value stamp(
         || std::filesystem::is_regular_file(level / "probe-interiors.json")
         || !resolved.area_lights.empty()) {
         fields.emplace("ceiling_placement_revision", parsed("4"));
+    }
+
+    if (settings["interior_lighting"].boolean()
+        && uses_placed_lighting(manifest["game"].string())) {
+        fields.emplace("placed_lighting_revision", parsed(std::to_string(kPlacedLightingRevision)));
     }
 
     stamp_lighting_sources(fields, level, overrides, options.profiles);

@@ -73,6 +73,29 @@ class NativePipeline(unittest.TestCase):
         self.assertEqual(upward['axis_v'], [0, 1, 0])
         self.assertEqual(upward['radiance'], [1, 2, .5])
 
+    def test_placed_mobys_light_the_rooms_of_up_your_arsenal_only(self):
+        """Its levels mostly have no lighting transition: a room without one baked black."""
+        gameplay = bytearray(0x1a0)
+        struct.pack_into('<I', gameplay, 0x4c, 0x100)
+        struct.pack_into('<I', gameplay, 0x100, 1)
+        struct.pack_into('<3f', gameplay, 0x110 + 0x40, 0, 0, 0)
+        struct.pack_into('<4i', gameplay, 0x110 + 0x74, 74, 76, 81, 4)
+        for level, game in zip(self.levels, ('rac3', 'rac2')):
+            (level/'bake-inputs/gameplay.bin').write_bytes(gameplay)
+            manifest = json.loads((level/'manifest.json').read_text())
+            manifest.update(game=game, version='pal' if game == 'rac3' else 'ntsc')
+            (level/'manifest.json').write_text(json.dumps(manifest))
+            (level/'probe-bake.json').write_text(json.dumps(dict(version=1,
+                regions=dict(enabled=False, interior_lighting=True))))
+        self.run_bake()
+        lit, dark = [json.loads((level/'probe-interiors.json').read_text())['samples'] for level in self.levels]
+        self.assertTrue(lit)
+        self.assertEqual({(s['light_set'], *s['ambient']) for s in lit}, {(4, 74, 76, 81)})
+        self.assertEqual(dark, [])
+        stamps = [json.loads((self.cache/level.name/'openrac-bake.json').read_text()) for level in self.levels]
+        self.assertEqual(stamps[0]['placed_lighting_revision'], 1)
+        self.assertNotIn('placed_lighting_revision', stamps[1])
+
     def test_log_build_identity_survives_packaging_and_appended_retries(self):
         """Main and per-level logs identify the compiled baker and each calling launcher."""
         prefix = 'Probe build context: '

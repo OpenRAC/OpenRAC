@@ -156,6 +156,16 @@ inline constexpr u32 dobbo_building_transport_version(std::string_view game, int
 
 DobboBuildingScenery read_dobbo_building_scenery(ByteView gameplay);
 
+// The light one placed moby starts with, in Going Commando's and Up Your Arsenal's gameplay.
+struct PlacedMobyLight {
+    std::array<float, 3> position{};
+    std::array<s32, 3> colour{};  // the ambient colour r, g, b (0..255, 128 is 1.0)
+    s32 light = 0;                // the directional light set
+};
+
+// Reads the moby list at header offset 0x4c, in file order.
+std::vector<PlacedMobyLight> read_placed_moby_lights(ByteView gameplay);
+
 // ---- Moby instances ----
 
 // Section 0x44.

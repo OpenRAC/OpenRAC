@@ -10,6 +10,7 @@
 #include <cmath>
 #include <fstream>
 #include <iterator>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 
@@ -19,6 +20,7 @@
 #include "polaris/enhanced/tools/baker/output/report_storage.h"
 #include "polaris/enhanced/tools/baker/pipeline/bake_json.h"
 #include "polaris/enhanced/tools/baker/sources/activation.h"
+#include "polaris/enhanced/tools/baker/sources/interior_sources.h"
 #include "polaris/features/scene/level.h"
 
 namespace openrac::lighting {
@@ -135,10 +137,8 @@ interiors::Transition convert_transition(const assets::EnvTransition& source, un
     return transition;
 }
 
-// Converts the validated asset reader's transition records to the inference interface.
-std::vector<interiors::Transition> read_transitions(
-    const std::filesystem::path& path, assets::Game game
-) {
+// Reads the exported gameplay file whole.
+std::vector<std::uint8_t> read_gameplay(const std::filesystem::path& path) {
     std::ifstream stream(path, std::ios::binary);
 
     // The asset reader borrows this owned gameplay buffer only within this function.
@@ -151,7 +151,13 @@ std::vector<interiors::Transition> read_transitions(
         throw std::runtime_error("interior gameplay exceeds the export limit");
     }
 
-    const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(stream)), {});
+    return {std::istreambuf_iterator<char>(stream), {}};
+}
+
+// Converts the validated asset reader's transition records to the inference interface.
+std::vector<interiors::Transition> read_transitions(
+    std::span<const std::uint8_t> bytes, assets::Game game
+) {
     const assets::GameplayFile gameplay(game, bytes);
     const auto authored = assets::read_env_transitions(gameplay);
     std::vector<interiors::Transition> transitions;
@@ -169,6 +175,44 @@ std::vector<interiors::Transition> read_transitions(
     }
 
     return transitions;
+}
+
+// Up Your Arsenal gives most levels no lighting transition: each placed moby carries the light of
+// its room instead.
+std::vector<interiors::LightingSource> read_placed_sources(std::span<const std::uint8_t> bytes) {
+    constexpr int kMaximumChannel = 255;
+    // Above the floor the moby stands on, where the inference looks for a room.
+    const float raise = interiors::Settings{}.height * .5f;
+    std::vector<interiors::LightingSource> sources;
+
+    for (const auto& placed : assets::read_placed_moby_lights(bytes)) {
+        const auto& colour = placed.colour;
+        const bool lit = std::ranges::any_of(colour, [](int channel) { return channel != 0; });
+        const bool valid =
+            placed.light >= 0 && placed.light < static_cast<int>(kInteriorLightSetCount)
+            && std::ranges::all_of(
+                colour, [](int channel) { return channel >= 0 && channel <= kMaximumChannel; }
+            )
+            && std::ranges::all_of(
+                placed.position, [](float component) { return std::isfinite(component); }
+            );
+
+        // A black or unset light says nothing of the room.
+        if (!lit || !valid) {
+            continue;
+        }
+
+        interiors::LightingSource source;
+
+        source.position = {placed.position[0], placed.position[1], placed.position[2] + raise};
+        source.light = placed.light;
+        std::ranges::transform(colour, source.ambient.begin(), [](int channel) {
+            return static_cast<unsigned>(channel);
+        });
+        sources.push_back(source);
+    }
+
+    return sources;
 }
 
 // Writes the authored lighting boundaries for standalone inspection and reproducible diagnostics.
@@ -268,6 +312,10 @@ assets::Game gameplay_game(std::string_view game) {
 }
 }  // namespace
 
+bool uses_placed_lighting(std::string_view game) {
+    return game == "rac3";
+}
+
 Result<std::string> bake_source_identity(const std::filesystem::path& path) {
     // Read failures must not become reusable cache identities.
     try {
@@ -363,7 +411,14 @@ Result<InteriorInput> load_interior_input(
         input.triangles = read_collision(bake_input(level / "collision.glb", overrides));
         const auto& game = manifest["game"].string();
 
-        input.transitions = read_transitions(gameplay, gameplay_game(game));
+        const auto bytes = read_gameplay(gameplay);
+
+        input.transitions = read_transitions(bytes, gameplay_game(game));
+
+        if (uses_placed_lighting(game)) {
+            input.placed_sources = read_placed_sources(bytes);
+        }
+
         return input;
     } catch (const std::exception& error) {
         return unexpected(Error{error.what()});

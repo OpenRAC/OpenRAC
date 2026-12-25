@@ -302,6 +302,44 @@ void test_authored_lighting_barriers_and_sources() {
     CHECK(checked_exterior);
 }
 
+// A placed object lights its own room, apart from what is authored, and never the open.
+void test_placed_sources_label_enclosed_floors() {
+    Settings settings;
+
+    settings.placed_sources = {{{4, 0, 1.25f}, 2, {74, 76, 81}}, {{-6, 0, 1.25f}, 0, {63, 63, 63}}};
+    const auto placed = infer(room(), {}, settings);
+
+    CHECK(placed.placed_labels == std::vector<unsigned>({0, ~0u}));
+    CHECK(placed.source_cell_labels.empty());
+    CHECK(placed.placed_cell_labels.size() == placed.cells.size());
+    unsigned indoors = 0;
+
+    for (std::size_t i = 0; i < placed.cells.size(); ++i) {
+        const auto& position = placed.cells[i].position;
+
+        if (position[2] > 1) {
+            continue;
+        }
+
+        if (position[0] > 2 && position[0] < 11 && std::abs(position[1]) < 7) {
+            CHECK(placed.placed_cell_labels[i] == 0);
+            ++indoors;
+        } else if (position[0] < -2) {
+            CHECK(placed.placed_cell_labels[i] == kUnreachedSourceCell);
+        }
+    }
+
+    CHECK(indoors > 0);
+
+    // Authored evidence keeps its labels and its own cells beside a placed source.
+    settings.lighting_sources = {{{4, 0, 2}, 1, {30, 40, 50}}};
+    const auto both = infer(room(), {}, settings);
+
+    CHECK(both.source_labels == std::vector<unsigned>({0}));
+    CHECK(both.placed_labels == std::vector<unsigned>({1, ~0u}));
+    CHECK(infer(room(), {}).placed_cell_labels.empty());
+}
+
 }  // namespace
 
 void sloping_tunnel_floor() {
@@ -411,6 +449,7 @@ int main() {
     adaptive_floor_boundaries();
     sloping_tunnel_floor();
     test_authored_lighting_barriers_and_sources();
+    test_placed_sources_label_enclosed_floors();
     test_nonfinite_inference_settings();
     test_labels_propagate_between_floor_components();
     test_air_labels_route_around_floor_obstructions();

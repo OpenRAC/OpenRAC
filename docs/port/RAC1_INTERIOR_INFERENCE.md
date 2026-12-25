@@ -68,6 +68,15 @@ conservative enclosure checks can leave narrow/exposed routes unresolved. A labe
 not exact runtime state, source coverage or sufficient illumination. Reports and overlays show
 actual placed rectangles.
 
+### Up Your Arsenal
+
+Most of its levels have no lighting transition (Starship Phoenix and Annihilation Nation among them),
+so nothing above labels their rooms. Each placed moby carries the ambient colour and light set of
+its room instead. The baker spreads them through enclosed air as weaker evidence: they light a floor
+that no transition and no authored source reaches. These levels allow ceiling lights up to 48, not
+12, for their tall halls. A `lighting-environments.json` replaces that limit with its own settings.
+The other games' bakes do not read placed mobys.
+
 ## Interior sources
 
 `prepare_interior_lights.py --inference REPORT --level-dir EXPORTED_LEVEL` writes a fresh

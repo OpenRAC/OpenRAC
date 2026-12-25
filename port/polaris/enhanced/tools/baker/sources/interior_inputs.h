@@ -7,12 +7,19 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "common/result.h"
 #include "polaris/enhanced/lighting/interiors.h"
 
 namespace openrac::lighting {
+
+// Bump when the reading or use of Up Your Arsenal's placed lights changes its bakes.
+inline constexpr unsigned kPlacedLightingRevision = 1;
+
+// Whether a level of `game` ("rac1", "rac2" or "rac3") takes its rooms' light from its placed mobys.
+[[nodiscard]] bool uses_placed_lighting(std::string_view game);
 
 // Hashes one source with bounded streaming memory, reporting read failures without a partial digest.
 [[nodiscard]] Result<std::string> bake_source_identity(const std::filesystem::path& path);
@@ -27,6 +34,8 @@ struct InteriorInput {
         triangles;  // World-space collision with support classification.
     std::vector<interiors::Transition>
         transitions;  // Authored lighting boundaries in source order.
+    std::vector<interiors::LightingSource>
+        placed_sources;  // The lights of Up Your Arsenal's placed mobys, in source order.
 };
 
 // Returns the edited copy of bake input `original` in `overrides` when there is one, else

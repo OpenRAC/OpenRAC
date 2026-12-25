@@ -59,6 +59,8 @@ struct Settings {
     // Triangulated two-sided polygons used only for lighting connectivity.
     std::vector<Triangle> lighting_barriers;
     std::vector<LightingSource> lighting_sources;  // Authored indoor seeds, in input order.
+    // Lights the level gives its placed objects. They label only what nothing above reaches.
+    std::vector<LightingSource> placed_sources;
 };
 
 // One sampled floor cell.
@@ -97,6 +99,8 @@ struct Result {
     std::vector<Seed> seeds;                   // Two seeds per transition.
     std::vector<unsigned> source_cell_labels;  // Optional per-cell overrides in floor sample order.
     std::vector<unsigned> source_labels;       // Label per authored source, or ~0u if rejected.
+    std::vector<unsigned> placed_cell_labels;  // As source_cell_labels, from the placed sources.
+    std::vector<unsigned> placed_labels;       // As source_labels, from the placed sources.
     std::vector<Region> regions;               // Every region.
     // Physical walkability includes edges across authored lighting transitions.
     std::vector<std::array<unsigned, 2>> walkable_edges;
