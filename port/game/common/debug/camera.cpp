@@ -56,6 +56,14 @@ float trigger(SDL_Gamepad* pad, SDL_GamepadAxis a) {
     return t > kTriggerDeadZone ? (t - kTriggerDeadZone) / (1.0f - kTriggerDeadZone) : 0.0f;
 }
 
+// Whether `pad` moves the camera: its left stick or a trigger is past its dead zone.
+bool pad_moves(SDL_Gamepad* pad) {
+    return std::hypot(axis(pad, SDL_GAMEPAD_AXIS_LEFTX), axis(pad, SDL_GAMEPAD_AXIS_LEFTY))
+               > kStickDeadZone
+           || trigger(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 0.0f
+           || trigger(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 0.0f;
+}
+
 // The gamepads fly the freecam (any of them, added up): left stick moves and strafes, right stick
 // looks, R2 rises and L2 sinks, R1 held is faster and L1 held slower, as Shift and Ctrl.
 void pad_controls(scene::FlyControls& c, float seconds) {
@@ -97,12 +105,14 @@ void pad_controls(scene::FlyControls& c, float seconds) {
         c.vertical += trigger(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)
                       - trigger(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
 
-        // In photo mode the shoulders change the bar's tab; its Speed chip sets the speed.
-        if (!s.photo.on) {
+        // In photo mode the shoulders change the panel's tab while the camera stands still.
+        if (!s.photo.on || photo_shoulders_set_speed(pad)) {
             c.fast = c.fast || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
             c.slow = c.slow || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
-        } else {
-            // The left stick pressed is photo mode's slower: Fine turn while held.
+        }
+
+        // The left stick pressed is photo mode's slower too: Fine turn while held.
+        if (s.photo.on) {
             c.slow = c.slow || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_STICK);
         }
     }
@@ -175,6 +185,10 @@ void read_fly_keys(scene::FlyControls& c) {
 }
 
 }  // namespace
+
+bool photo_shoulders_set_speed(SDL_Gamepad* pad) {
+    return s.photo.hidden || (pad != nullptr && pad_moves(pad));
+}
 
 // Routes gameplay input away from the game while the window owns a free camera.
 bool free_camera_enabled() {
@@ -406,6 +420,8 @@ CameraDebugFrame camera_debug_frame() {
     if (result.photo) {
         result.photo->turn = photo_turn(result.controls.slow);
         result.photo->nearer *= photo_turn(false);
+        result.photo->pan[0] *= photo_turn(false);
+        result.photo->pan[1] *= photo_turn(false);
     }
 
     s.camera_look_x = s.camera_look_y = 0;

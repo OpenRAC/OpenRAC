@@ -1045,11 +1045,16 @@ openrac_add_test(frontend_geometry SOURCES tests/frontend_geometry_test.cpp
 # Photo mode's sizes, shapes and file types (frontend/photo_output.cpp), pure arithmetic.
 openrac_add_test(frontend_photo_output SOURCES tests/frontend_photo_output_test.cpp
                  game/common/frontend/photo_output.cpp INCLUDES .)
+# Photo mode's held arrow repeats (frontend/held_repeat.h), pure arithmetic.
+openrac_add_test(held_repeat SOURCES tests/held_repeat_test.cpp INCLUDES .)
 # Photo mode's Panorama projection (polaris/features/ui/photo_projection.h), pure arithmetic.
 openrac_add_test(photo_projection INCLUDES .)
 # The effects that go with photo mode's hidden mobys (frontend/photo_hide.cpp).
 openrac_add_test(frontend_photo_hide SOURCES tests/frontend_photo_hide_test.cpp
                  game/common/frontend/photo_hide.cpp INCLUDES . LIBS openrac_renderer)
+# What the hero wears and holds in photo mode's poses (frontend/photo_items.cpp), pure arithmetic.
+openrac_add_test(frontend_photo_items SOURCES tests/frontend_photo_items_test.cpp
+                 game/common/frontend/photo_items.cpp INCLUDES .)
 # The menu's tab rows (debug/tab_strip.cpp), pure arithmetic.
 openrac_add_test(tab_strip SOURCES tests/tab_strip_test.cpp game/common/debug/tab_strip.cpp
                  INCLUDES .)

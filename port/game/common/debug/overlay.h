@@ -87,6 +87,9 @@ void leave_photo_mode();
 // Photo mode's keys, buttons, wheel and left mouse button while the menu is shut. True when the
 // event was its own.
 bool photo_mode_event(const SDL_Event& e);
+// Whether photo mode's shoulder buttons set the speed of the camera now, not the panel's tab: `pad`
+// moves the camera (its left stick or a trigger is pushed), or the panel is hidden.
+bool photo_shoulders_set_speed(SDL_Gamepad* pad);
 // Once a frame: draws the bar, the grid or the hint, and takes the photo when asked.
 void photo_mode_frame(const Shown& shown);
 // Draws photo mode's look over the picture in the window (polaris/features/ui/photo_look.h), before the
@@ -284,9 +287,11 @@ struct PhotoMode {
     std::array<float, 2> focus{0.5f, 0.5f};      // the lens blur's sharp point, picture units
     scene::Vec3 pivot{};                         // the hero's chest when it began
     int level = -1;                              // the level it began in
-    std::uint64_t serial = 0;  // counts its starts and resets: each aims the camera anew
-    bool shoot = false;        // the next frame is the photo
-    float nearer = 0.0f;       // game units a pinch moved the camera nearer since the last frame
+    std::uint64_t serial = 0;    // counts its starts and resets: each aims the camera anew
+    bool shoot = false;          // the next frame is the photo
+    float nearer = 0.0f;         // game units a pinch moved the camera nearer since the last frame
+    std::array<float, 2> pan{};  // game units two fingers moved it right and up since then
+    int touch_speed = 0;         // the Speed button's pick on a touch screen: 1x, 4x, 1/4x
     std::vector<PhotoFinger> fingers;  // the fingers on the picture
     ImVec2 box_at{}, box_size{};       // the picture in the window, in ImGui's units
     std::optional<ImVec2> press;       // where the left button went down on the picture

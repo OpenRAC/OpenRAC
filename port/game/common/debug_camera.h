@@ -119,6 +119,8 @@ struct PhotoView {
     std::optional<PoseChoice> pose;           // Ratchet's pose; none: the game's own.
     std::vector<std::uint32_t> hidden_mobys;  // Mobys left out of the picture, by address, sorted.
     std::uint64_t serial = 0;  // Changes on each new start, which aims the camera at the pivot.
+    // Game units two dragged fingers move the eye this frame: to its right, and up.
+    std::array<float, 2> pan{};
 };
 
 // Window-thread input copied into each bounded scene snapshot, including paused frames.

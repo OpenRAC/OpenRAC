@@ -1001,6 +1001,64 @@ void test_photo_free_flight_limit() {
     CHECK(distance(input.camera.position, frame.photo->pivot) <= 6 + 1e-3f);
     CHECK(distance(input.camera.position, frame.photo->pivot) > 5);
 }
+
+// Returns how far photo mode's eye moves in one frame with `pan` of two fingers, and with the
+// sideways push of a held key `fast` or not when `push`; it orbits or flies.
+scene::Vec3 photo_moved(bool orbit, std::array<float, 2> pan, bool push, bool fast) {
+    frontend::DebugCamera tools;
+    frontend::CameraDebugFrame frame;
+    renderer::FrameInput input;
+
+    frame.settings.enabled = true;
+    frame.settings.speed = 10;
+    frame.photo = frontend::PhotoView{
+        .orbit = orbit,
+        .pivot = {10, 9, 3},
+        .limit = 6,
+        .go_to = {},
+        .shot = {},
+        .pose = {},
+        .hidden_mobys = {},
+        .serial = 1
+    };
+    input.camera = camera();
+    tools.apply(input, frame, 1);
+    const scene::Vec3 before = input.camera.position;
+
+    frame.photo->pan = pan;
+    frame.controls.right = push;
+    frame.controls.fast = fast;
+    frame.seconds = .05f;
+    input.camera = camera();
+    tools.apply(input, frame, 1);
+    const scene::Vec3 after = input.camera.position;
+
+    return {after[0] - before[0], after[1] - before[1], after[2] - before[2]};
+}
+
+// Two fingers move the eye to its right and up by what they ask, orbiting and flying; the camera
+// looks along +X, so its right is -Y.
+void test_photo_pan() {
+    // Orbit and flight.
+    for (const bool orbit : {true, false}) {
+        const scene::Vec3 side = photo_moved(orbit, {.1f, 0}, false, false);
+        const scene::Vec3 up = photo_moved(orbit, {0, .1f}, false, false);
+
+        CHECK(std::abs(side[1] + .1f) < 1e-2f);
+        CHECK(std::abs(side[2]) < 1e-3f);
+        CHECK(std::abs(up[2] - .1f) < 1e-3f);
+    }
+
+    // The limit holds: 6 units up from the pivot at most.
+    CHECK(photo_moved(true, {0, 50}, false, false)[2] <= 6 + 1e-3f);
+}
+
+// Faster held turns the orbit faster than the plain push.
+void test_photo_orbit_faster() {
+    const float plain = std::abs(photo_moved(true, {}, true, false)[1]);
+
+    CHECK(std::abs(photo_moved(true, {}, true, true)[1]) > plain * 2);
+}
 }  // namespace
 
 int main() {
@@ -1027,6 +1085,8 @@ int main() {
     test_photo_orbit();
     test_photo_fine_turn();
     test_photo_free_flight_limit();
+    test_photo_pan();
+    test_photo_orbit_faster();
 
     return openrac::test::result();
 }

@@ -104,6 +104,7 @@ port/game/common/debug/object_viewer_gizmos.cpp	port/game/common/debug/object_vi
 port/game/common/debug/photo_mode.cpp	port/game/common/debug/photo_mode.cpp	4ca19d90bff5fc599dee159b	photo mode tables (its settings, its filter presets): rows alike by shape
 port/game/common/debug/photo_mode.cpp	port/game/common/debug/photo_mode.cpp	59b2652710d4e5334cd593da	photo mode tables (its settings, its filter presets): rows alike by shape
 port/game/common/debug/photo_mode.cpp	port/game/common/debug/photo_mode.cpp	ae5b435153ee0b0f5c1416c4	photo mode tables (its settings, its filter presets): rows alike by shape
+port/game/common/debug/photo_mode.cpp	port/game/common/frontend/tick_2d.cpp	a8ec94d66b542236fa0cf662	include lists: files of one module include the same headers
 port/game/common/debug_overlay.cpp	port/game/common/frontend.cpp	0319e1fe43159ed6a16572d9
 port/game/common/debug_overlay.cpp	port/game/common/frontend.cpp	047f0b31fd78ad5a4bc49338
 port/game/common/debug_overlay.cpp	port/game/common/frontend/interpolation.cpp	0319e1fe43159ed6a16572d9

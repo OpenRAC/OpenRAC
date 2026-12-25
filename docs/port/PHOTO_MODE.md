@@ -36,7 +36,7 @@ picked row does under them, what Enter saves, then the actions and **Take photo*
 [UI rules](#ui-rules).
 
 - Switch tabs with `Tab` / `Shift+Tab` (L1 / R1), their keys at the top, or a click.
-- Pick a row with Up / Down, change it with Left / Right.
+- Pick a row with Up / Down, change it with Left / Right. Hold to go on; a slider speeds up.
 - Drag a slider anywhere on its track. Click a choice to move on; its left arrow goes back.
 - Scroll the rows with the mouse wheel (up and down, or sideways), a touchpad or a drag.
 
@@ -59,6 +59,7 @@ Notes:
 - Light works on the finished picture. The game has no dynamic lights or shadows.
 - Depth blur turns off anti-aliasing while it is on.
 - Poses are Ratchet's own animations. They work in Ratchet & Clank and Going Commando.
+  Clank and all he wears or holds follow the pose. His shadow on the ground stays as the game drew it.
 - Hide enemies hides every creature the game marks so (people too). Ratchet & Clank and Going
   Commando only.
 - What is hidden takes its shadow and effects with it: Clank's antenna light, flames, sparks. An
@@ -76,12 +77,14 @@ Notes:
 
 | Action | Keyboard | Controller | Touch |
 |---|---|---|---|
-| Move | `W` `A` `S` `D`, `E` / `Q` | Left stick, triggers | |
+| Move | `W` `A` `S` `D`, `E` / `Q` | Left stick, triggers | Drag two fingers, pinch |
+| Faster | Hold `Shift` | Hold R1 while moving | Speed button, bottom left |
+| Slower | Hold `Ctrl` | Hold L1 while moving | Speed button, bottom left |
 | Look | Hold a mouse button and move, or hold `Alt` | Right stick | Drag |
-| Zoom | Mouse wheel over the picture | | Pinch |
+| Zoom | Mouse wheel over the picture | | |
 | Fine turn | Hold `Ctrl` | Hold the left stick pressed | Fine button, bottom left |
 | Roll | `Z` / `C` | | |
-| Tabs | `Tab` / `Shift+Tab` | L1 / R1 | Tap |
+| Tabs | `Tab` / `Shift+Tab` | L1 / R1 while the camera stands still | Tap |
 | Pick, change | Up / Down, Left / Right | D-pad | Tap, drag |
 | Take photo | `Enter` | A / Cross | Camera button |
 | Hide the panel | `H` | X / Square | Hide button |
@@ -92,7 +95,11 @@ Notes:
 | Views | `1`-`4`, `Shift` saves | | |
 | Leave | `Esc` | B / Circle | Leave button |
 
-`Shift` moves faster, `Ctrl` (or the left stick pressed) slower.
+With the panel hidden, L1 / R1 are always slower and faster. The left stick pressed is slower too.
+Slower also turns on Fine turn while held.
+
+On a touch screen, the Speed button goes round 1x, 4x and 1/4x. The Speed row in the Camera tab
+also sets how far a pinch or a drag moves the camera.
 
 With **Developer > Moby picker** enabled, left-click the picture to select an object. Hold the
 right mouse button or `Alt` to look around.
@@ -193,6 +200,8 @@ touch target sizes of 44 pt (Apple) and 48 dp (Material).
 - `port/polaris/features/scene/screenshot.cpp`: writing PNG, JPG, BMP and TGA.
 - `port/common/jpeg_text.cpp`: text in a JPG.
 - `port/game/common/frontend/photo_pose.cpp`: poses.
+- `port/game/common/frontend/photo_items.cpp`: which joint each worn or held object follows.
 - `port/game/common/frontend/step_glide.h`: the step glide.
+- `port/game/common/frontend/held_repeat.h`: how a held direction repeats.
 - `port/common/png_text.cpp`: text chunks in a PNG.
 - `port/game/common/frontend/debug_camera.cpp` (`apply_photo`): the camera.

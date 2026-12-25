@@ -8,12 +8,16 @@
 #include "game/common/frontend/photo_pose.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstring>
 #include <span>
 #include <vector>
 
+#include "game/common/frontend/photo_hide.h"
+#include "game/common/frontend/photo_items.h"
+#include "openrac/game_host.h"
 #include "openrac/memory.h"
 #include "polaris/features/scene/moby_pose.h"
 
@@ -28,6 +32,15 @@ constexpr float kBlendSeconds = 0.35f;  // a change of pose
 // The address bits of a pointer in game memory; the top three pick a view of it (assumed).
 constexpr std::uint32_t kAddress = 0x1FFFFFFFu;
 
+// A moby on the hero (his helmet, Clank) as the game had it in the kept tick.
+struct KeptItem {
+    std::uint32_t address = 0;            // the moby's address
+    photo_items::Posed game;              // its matrix and pose then
+    std::array<float, 4> sphere{};        // its bounding sphere then, in the world
+    std::optional<photo_items::Item> on;  // the hero's joint it is on, none when it is loose
+    std::vector<std::size_t> quads;       // the effect quads that are its own (Clank's lamp's glow)
+};
+
 // The pose drawn last, the game's own under it, and the blend between two.
 struct PoseState {
     std::uint64_t frame = ~0ull;   // the kept tick `game` was read from
@@ -37,6 +50,8 @@ struct PoseState {
     std::vector<Columns> drawn;    // the pose drawn last
     std::optional<PoseChoice> to;  // the pose a blend goes to (none: the game's)
     float t = 1.0f;                // 0 to 1: the blend, done at 1
+    std::vector<KeptItem> items;   // the mobys on the hero in that tick
+    std::vector<renderer::EffectQuad> effects;  // that tick's effect quads
 };
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): pose_hero and hero_pose_count are free functions that carry no state pointer (11.4)
@@ -107,6 +122,34 @@ std::optional<std::pair<std::uint32_t, int>> sequence_of(std::uint32_t hero, int
     return std::pair{entry, count};
 }
 
+// `pose`'s matrices as frame.cpp lays them out (columns; translation in mesh units).
+std::vector<Columns> to_columns(const std::vector<assets::rac1::JointMatrix>& pose) {
+    std::vector<Columns> out;
+
+    out.reserve(pose.size());
+
+    // Each joint.
+    for (const auto& f : pose) {
+        Columns c{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+
+        // Its three axes.
+        for (int k = 0; k < 3; ++k) {
+            c[4 * k + 0] = f[k][0];
+            c[4 * k + 1] = f[k][1];
+            c[4 * k + 2] = f[k][2];
+            c[4 * k + 3] = 0.0f;
+        }
+
+        // The translation, 1024 to a mesh unit (assumed).
+        c[12] = f[3][0] / 1024.0f;
+        c[13] = f[3][1] / 1024.0f;
+        c[14] = f[3][2] / 1024.0f;
+        out.push_back(c);
+    }
+
+    return out;
+}
+
 // `choice`'s pose of the hero, as palette columns; empty when it cannot be read.
 std::vector<Columns> posed(std::uint32_t hero, const PoseChoice& choice) {
     const auto seq = sequence_of(hero, choice.sequence);
@@ -138,31 +181,7 @@ std::vector<Columns> posed(std::uint32_t hero, const PoseChoice& choice) {
         return {};
     }
 
-    const auto pose = scene::moby_palette(bytes, hero, keys);
-    std::vector<Columns> out;
-
-    out.reserve(pose.size());
-
-    // Each joint, as frame.cpp lays it out (columns; translation in mesh units).
-    for (const auto& f : pose) {
-        Columns c{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-
-        // Its three axes.
-        for (int k = 0; k < 3; ++k) {
-            c[4 * k + 0] = f[k][0];
-            c[4 * k + 1] = f[k][1];
-            c[4 * k + 2] = f[k][2];
-            c[4 * k + 3] = 0.0f;
-        }
-
-        // The translation, 1024 to a mesh unit (assumed).
-        c[12] = f[3][0] / 1024.0f;
-        c[13] = f[3][1] / 1024.0f;
-        c[14] = f[3][2] / 1024.0f;
-        out.push_back(c);
-    }
-
-    return out;
+    return to_columns(scene::moby_palette(bytes, hero, keys));
 }
 
 // The hero's sequence count, or 0 when his first frame cannot be read (a game that lays its
@@ -213,6 +232,224 @@ void write(std::vector<Columns>& palette, int start, int joints, const std::vect
         if (at < palette.size()) {
             palette[at] = pose[static_cast<std::size_t>(j)];
         }
+    }
+}
+
+// Writes `pose` over the last tick's pose of the moby at `address`, so a frame between ticks keeps
+// it.
+void write_last_pose(Kept& kept, std::uint32_t address, const std::vector<Columns>& pose) {
+    // Each model it was drawn as.
+    for (const auto& [key, place] : kept.prev_poses) {
+        // The moby's, by its address.
+        if (static_cast<std::uint32_t>(key) == address) {
+            write(kept.prev_palette, place.first, place.second, pose);
+        }
+    }
+}
+
+// Returns the skinning matrices of the live moby at place `n` in `kept`; empty for an unposed one.
+std::vector<Columns> palette_of(const Kept& kept, std::size_t n) {
+    const int first = kept.live[n].palette;
+    const int joints = n < kept.joints.size() ? kept.joints[n] : 0;
+
+    // Not posed, or past the palette's end.
+    if (first < 0 || joints <= 0
+        || static_cast<std::size_t>(first) + static_cast<std::size_t>(joints)
+               > kept.palette.size()) {
+        return {};
+    }
+
+    const auto begin = kept.palette.begin() + first;
+
+    return {begin, begin + joints};
+}
+
+// Finds the mobys on the hero in the new tick `kept`, and the joint of his each is on. `hero` is
+// his place in `kept`.
+std::vector<KeptItem> items_on_hero(const Kept& kept, std::size_t hero) {
+    std::vector<KeptItem> items;
+
+    // The game does not list them: only his body is posed.
+    if (openrac_game_front_end == nullptr || openrac_game_front_end->hero_mobys == nullptr) {
+        return items;
+    }
+
+    std::array<gaddr, 32> mobys{};  // more than a hero's seven items and his extras need
+    const std::size_t count = std::min<std::size_t>(
+        openrac_game_front_end->hero_mobys(mobys.data(), mobys.size()), mobys.size()
+    );
+    const std::uint32_t body = kept.addresses[hero];
+
+    const photo_items::Posed posed_hero{
+        kept.live[hero].matrix, to_columns(scene::moby_pose_matrices(ram(), body)), {}
+    };
+    std::vector<photo_items::Item> carriers;
+    std::vector<photo_items::Posed> carrier_poses;
+
+    // Each listed moby, carriers before what they carry (Clank before his lamp).
+    for (const gaddr moby : std::span(mobys).first(count)) {
+        const auto address = static_cast<std::uint32_t>(moby);
+        const auto at = std::find(kept.addresses.begin(), kept.addresses.end(), address);
+        const auto n = static_cast<std::size_t>(at - kept.addresses.begin());
+
+        // The body itself, or one that is not drawn.
+        if (address == body || n >= kept.live.size()) {
+            continue;
+        }
+
+        const scene::Instance& live = kept.live[n];
+
+        KeptItem item{address, {live.matrix, {}, palette_of(kept, n)}, live.world_sphere, {}, {}};
+
+        // An unposed one has no joints of its own.
+        if (!item.game.palette.empty()) {
+            item.game.joints = to_columns(scene::moby_pose_matrices(ram(), address));
+        }
+
+        item.on = photo_items::find_item(posed_hero, item.game, carriers, carrier_poses);
+
+        // One on the hero can carry others.
+        if (item.on) {
+            carriers.push_back(*item.on);
+            carrier_poses.push_back(item.game);
+        }
+
+        items.push_back(std::move(item));
+    }
+
+    return items;
+}
+
+// Gives each effect quad of the new tick `kept` that belongs to one of `items` to it: to the
+// smallest that takes it, as Clank's sphere has his lamp's glow in it too.
+void find_quads(const Kept& kept, std::vector<KeptItem>& items) {
+    std::vector<std::uint32_t> drawn = kept.addresses;
+
+    std::sort(drawn.begin(), drawn.end());
+    std::vector<HiddenMobys> alone;  // each item as the only one hidden
+
+    alone.reserve(items.size());
+
+    // One set an item, for every quad's test.
+    for (const KeptItem& item : items) {
+        alone.push_back({{item.address}, {item.sphere}, drawn});
+    }
+
+    // Each quad.
+    for (std::size_t q = 0; q < kept.effects.size(); ++q) {
+        KeptItem* owner = nullptr;
+
+        // Each item on the hero.
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            KeptItem& item = items[i];
+            const bool smaller = owner == nullptr || item.sphere[3] < owner->sphere[3];
+
+            // The quad is on it, as when photo mode hides it.
+            if (item.on && smaller && hides_quad(alone[i], kept.effects[q])) {
+                owner = &item;
+            }
+        }
+
+        // An effect of the world, or of the hero's body, has none.
+        if (owner != nullptr) {
+            owner->quads.push_back(q);
+        }
+    }
+}
+
+// Moves `item`'s effect quads in `kept` as far as its middle moved, to `sphere`.
+void write_quads(Kept& kept, const KeptItem& item, const std::array<float, 4>& sphere) {
+    // Each of its quads, from where the game had it.
+    for (const std::size_t q : item.quads) {
+        // The list is the same tick's.
+        if (q >= kept.effects.size() || q >= g_pose.effects.size()) {
+            continue;
+        }
+
+        // Its four corners: it keeps facing as the game drew it.
+        for (std::size_t c = 0; c < 4; ++c) {
+            // Their x, y and z.
+            for (std::size_t axis = 0; axis < 3; ++axis) {
+                kept.effects[q].corner[c][axis] =
+                    g_pose.effects[q].corner[c][axis] + sphere[axis] - item.sphere[axis];
+            }
+        }
+    }
+}
+
+// Returns `item`'s bounding sphere with its moby moved to `matrix`.
+std::array<float, 4> moved_sphere(const KeptItem& item, const renderer::Mat4& matrix) {
+    const auto back = renderer::inverse_affine(item.game.matrix);
+
+    // A moby of no size keeps the sphere it had.
+    if (!back) {
+        return item.sphere;
+    }
+
+    const renderer::Mat4 move = renderer::multiply(matrix, *back);
+    const auto centre =
+        renderer::transform_point(move, {item.sphere[0], item.sphere[1], item.sphere[2]});
+
+    return {centre[0], centre[1], centre[2], item.sphere[3]};
+}
+
+// Writes `item` into `kept` as `drawn`, in the frame of the hero at place `hero`: this tick's and
+// the last's, so a frame between ticks keeps it on him.
+void write_item(
+    Kept& kept, std::size_t hero, const KeptItem& item, const photo_items::Drawn& drawn
+) {
+    const renderer::Mat4 matrix = renderer::multiply(kept.live[hero].matrix, drawn.place);
+
+    // Each time it is drawn.
+    for (std::size_t n = 0; n < kept.live.size() && n < kept.addresses.size(); ++n) {
+        // Only this moby's.
+        if (kept.addresses[n] != item.address) {
+            continue;
+        }
+
+        kept.live[n].matrix = matrix;
+        kept.live[n].world_sphere = moved_sphere(item, matrix);
+
+        // Its joints, where it has any.
+        if (kept.live[n].palette >= 0 && n < kept.joints.size()) {
+            write(kept.palette, kept.live[n].palette, kept.joints[n], drawn.palette);
+        }
+    }
+
+    write_quads(kept, item, moved_sphere(item, matrix));
+
+    const auto hero_before = kept.prev_matrices.find(kept.addresses[hero]);
+    const auto before = kept.prev_matrices.find(item.address);
+
+    // Both were there the last tick.
+    if (hero_before != kept.prev_matrices.end() && before != kept.prev_matrices.end()) {
+        before->second = renderer::multiply(hero_before->second, drawn.place);
+        kept.prev_spheres[item.address] = moved_sphere(item, before->second);
+    }
+
+    write_last_pose(kept, item.address, drawn.palette);
+}
+
+// Moves what the hero at place `hero` wears and holds with the pose drawn now. `settled`: his own
+// pose is back, so each goes exactly where the game had it.
+void write_items(Kept& kept, std::size_t hero, bool settled) {
+    const auto moves = photo_items::joint_moves(g_pose.game, g_pose.drawn);
+
+    // Each one that is on a joint of his.
+    for (const KeptItem& item : g_pose.items) {
+        // A loose one (a thrown wrench) is left alone.
+        if (!item.on) {
+            continue;
+        }
+
+        photo_items::Drawn drawn{item.on->place, item.game.palette};
+
+        // In a pose, or on the way back from one.
+        if (!settled) {
+            drawn = photo_items::move_item(*item.on, item.game.palette, moves);
+        }
+
+        write_item(kept, hero, item, drawn);
     }
 }
 
@@ -300,6 +537,9 @@ void pose_hero(Kept& kept, std::optional<PoseChoice> choice, float seconds) {
     // A new tick: its own pose is the game's to give back.
     if (kept.frame != g_pose.frame || hero != g_pose.hero) {
         keep_game_pose(kept, hero, start, joints);
+        g_pose.items = items_on_hero(kept, *i);
+        g_pose.effects = kept.effects;
+        find_quads(kept, g_pose.items);
     }
 
     // A new pose asked for: the blend starts from the one drawn.
@@ -315,13 +555,8 @@ void pose_hero(Kept& kept, std::optional<PoseChoice> choice, float seconds) {
     g_pose.drawn = pose;
     write(kept.palette, start, joints, pose);
 
-    // The last tick's pose too, so a frame between ticks keeps it.
-    for (const auto& [key, place] : kept.prev_poses) {
-        // The hero's, by his address.
-        if (static_cast<std::uint32_t>(key) == hero) {
-            write(kept.prev_palette, place.first, std::min(place.second, joints), pose);
-        }
-    }
+    write_last_pose(kept, hero, pose);
+    write_items(kept, *i, !choice && g_pose.t >= 1.0f);
 
     // Back at the game's own and settled: nothing more to do until asked.
     if (!choice && g_pose.t >= 1.0f) {

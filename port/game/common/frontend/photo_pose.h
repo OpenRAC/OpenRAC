@@ -3,7 +3,7 @@
 //
 // Photo mode's poses: Ratchet drawn in a frame of one of his own animations from the disc (his
 // class's sequences), in place of the pose the game left him in. Only the picture changes: the
-// kept scene's joint matrices for him are written over, read from the game's memory, which is
+// kept scene's joint matrices for him, and for the mobys he wears and holds, are written over, read from the game's memory, which is
 // never written. A change of pose blends over a moment; "Game" gives his own pose back.
 
 #pragma once

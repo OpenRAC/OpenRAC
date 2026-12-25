@@ -19,6 +19,7 @@ constexpr float kNearestOrbit = 0.8f;   // game units: the closest the eye comes
 constexpr float kWallMargin = 0.3f;     // game units kept between the eye and a wall
 constexpr float kFastFactor = 4.0f;     // Shift or R1, as in free flight
 constexpr float kSlowFactor = 0.25f;    // Ctrl or L1, as in free flight
+constexpr float kFastTurn = 2.5f;       // Shift or R1 on the orbit's turn: 4 would be too quick
 constexpr float kGoSeconds = 0.9f;      // the glide to a saved view
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): DebugCamera's static readers carry no state pointer (11.4)
@@ -305,13 +306,18 @@ bool orbit_step(
     // Fine turn slows every way the view turns.
     const float look = kLookRadiansPerPixel * photo.turn;
 
-    st.fly.yaw += push(c.right, c.left, c.sideways) * kOrbitTurnRate * photo.turn * seconds;
+    // The faster modifier turns the orbit faster too, but less than it moves the eye.
+    const float turn = kOrbitTurnRate * photo.turn * (c.fast && !c.slow ? kFastTurn : 1.0f);
+
+    st.fly.yaw += push(c.right, c.left, c.sideways) * turn * seconds;
+    // Two fingers dragged move the eye that far along the orbit.
+    st.fly.yaw += photo.pan[0] / std::max(st.orbit_distance, kNearestOrbit);
     st.fly.yaw -= c.look_x * look;
     st.fly.pitch = std::clamp(st.fly.pitch - c.look_y * look, -kMaxPitch, kMaxPitch);
     st.orbit_distance = std::max(
         kNearestOrbit, st.orbit_distance - push(c.forward, c.back, c.ahead) * step - photo.nearer
     );
-    st.orbit_height += push(c.up, c.down, c.vertical) * step;
+    st.orbit_height += push(c.up, c.down, c.vertical) * step + photo.pan[1];
 
     // The limit holds both the distance and the centre's rise.
     if (photo.limit > 0) {
@@ -351,6 +357,11 @@ bool flight_step(
     for (int i = 0; i < 3; ++i) {
         st.fly.position[i] += ahead[i] * photo.nearer;
     }
+
+    // Two fingers dragged move it to its right (level, from its yaw) and up.
+    st.fly.position[0] += std::sin(st.fly.yaw) * photo.pan[0];
+    st.fly.position[1] -= std::cos(st.fly.yaw) * photo.pan[0];
+    st.fly.position[2] += photo.pan[1];
 
     const scene::Vec3 out = minus(st.fly.position, photo.pivot);
     const float reach = length(out);

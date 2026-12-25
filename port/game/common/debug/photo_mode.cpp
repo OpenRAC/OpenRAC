@@ -21,6 +21,7 @@
 #include "debug/menu_ui.h"
 #include "debug/overlay.h"
 #include "frontend.h"
+#include "game/common/frontend/held_repeat.h"
 #include "game/common/frontend/photo_output.h"
 #include "game/common/frontend/photo_pose.h"
 #include "game/common/frontend/tick_picture.h"
@@ -66,7 +67,10 @@ constexpr float kMinFov = 10.0f;      // degrees across, the narrowest lens
 constexpr float kMaxFov = 140.0f;     // degrees across, the widest lens
 constexpr float kFovStep = 2.0f;      // degrees for a wheel notch or an up or down press
 constexpr float kRollRate = 30.0f;    // degrees a second while Z or C is held
-constexpr float kPinchUnits = 0.02f;  // game units the eye moves for a pixel of pinch
+constexpr float kPinchUnits = 0.02f;  // game units the eye moves for a pixel of pinch or drag
+// The touch screen's Speed button: what each tap picks, times the Speed row.
+constexpr std::array<float, 3> kTouchSpeeds = {1.0f, 4.0f, 0.25f};
+constexpr std::array<const char*, 3> kTouchSpeedNames = {"1x", "4x", "1/4x"};
 constexpr float kTouchLook = 1.5f;    // look pixels for a pixel a finger drags
 constexpr double kHintSeconds = 3.0;  // the hint with the bar hidden, before it fades
 constexpr float kTapSlop = 6.0f;      // pixels a click may move and still be a tap (focus)
@@ -496,16 +500,17 @@ float slider_value(int setting) {
     return setting == kFov ? lens_fov() : value(setting);
 }
 
+// Returns a slider's top end: Pose's is the hero's last pose, the rest have their own.
+float slider_high(int setting) {
+    return setting == kPose ? static_cast<float>(std::max(1, hero_pose_count()))
+                            : kSpecs[setting].high;
+}
+
 // Sets a slider, held to its ends.
 void set_slider(int setting, float v) {
     const Spec& spec = kSpecs[setting];
 
-    v = std::clamp(v, spec.low, spec.high);
-
-    // A pose no further than the hero's last.
-    if (setting == kPose) {
-        v = std::min(v, static_cast<float>(hero_pose_count()));
-    }
+    v = std::clamp(v, spec.low, slider_high(setting));
 
     // The field of view is the zoom's; the rest are kept as they are.
     if (setting == kFov) {
@@ -853,6 +858,15 @@ void use_slot(int setting, int slot, bool save) {
     }
 }
 
+// Moves slider `setting` by `by` steps and lands on a whole one; the field of view keeps the
+// fraction its lens has.
+void step_slider(int setting, int by) {
+    const Spec& spec = kSpecs[setting];
+    const float steps = (slider_value(setting) - spec.low) / spec.step + static_cast<float>(by);
+
+    set_slider(setting, spec.low + (setting == kFov ? steps : std::round(steps)) * spec.step);
+}
+
 // Moves setting `setting` by `by` (-1 back, 1 on): a choice to its next name, round its ends; a
 // slider by a step; an action is done.
 void step_setting(int setting, int by) {
@@ -876,7 +890,7 @@ void step_setting(int setting, int by) {
             break;
         }
         case Kind::Slider:
-            set_slider(setting, slider_value(setting) + static_cast<float>(by) * spec.step);
+            step_slider(setting, by);
             break;
         case Kind::Action:
             act(setting);
@@ -1400,6 +1414,18 @@ enum class Press : std::uint8_t {
     Scroll
 };
 
+// An arrow or a D-pad direction held down, for its repeats (held_repeat.h).
+struct Hold {
+    int across = 0;                           // -1 left, 1 right: the picked row's value
+    int along = 0;                            // -1 up, 1 down: the pick
+    int setting = -1;                         // the row a value is changed on
+    SDL_Keycode key = SDLK_UNKNOWN;           // the key held, unless a pad's button is
+    int button = SDL_GAMEPAD_BUTTON_INVALID;  // the pad's button held
+    SDL_JoystickID pad = 0;                   // the pad it is on
+    float seconds = 0.0f;                     // how long it has been held
+    int repeats = 0;                          // the repeats done so far
+};
+
 // Photo mode's motion: what the screen shows, eased each frame toward what the settings ask, so
 // nothing jumps: the look, the lens, the panel and its parts.
 struct Motion {
@@ -1430,6 +1456,7 @@ struct Motion {
     double limited_at = -1.0;                 // ImGui's time the limit last held the camera back
     std::array<float, kSettingCount> knob{};  // each slider's knob, 0 to 1 along its track
     bool shoot_armed = false;                 // the photo is taken next frame, the lens settled
+    Hold hold;                                // the direction held down
 };
 
 // Photo mode's motion as last drawn; only the window's thread touches it.
@@ -1908,7 +1935,7 @@ void drag_row(int setting, ImVec2 at, float inner, float total, float room) {
     if (g_motion.press == Press::Slide) {
         const Spec& spec = kSpecs[setting];
         const Track track = track_of(at, inner);
-        const float range = spec.high - spec.low;
+        const float range = slider_high(setting) - spec.low;
         const float t = std::clamp((io.MousePos.x - track.x) / track.width, 0.0f, 1.0f);
 
         const float v = g_motion.press_track ? spec.low + range * t
@@ -1977,17 +2004,15 @@ bool row_input(const RowPlace& row, std::size_t n, float height, float total, fl
 // A slider's track and knob under its row's line; the knob eases to its value.
 void draw_track(ImDrawList* list, int setting, const Track& track, float alpha, bool held) {
     const Spec& spec = kSpecs[setting];
-
-    const float t =
-        std::clamp((slider_value(setting) - spec.low) / (spec.high - spec.low), 0.0f, 1.0f);
+    const float range = slider_high(setting) - spec.low;
+    const float t = std::clamp((slider_value(setting) - spec.low) / range, 0.0f, 1.0f);
     float& shown = g_motion.knob[static_cast<std::size_t>(setting)];
 
     ease(shown, t, kUiRate * 1.4f);
     const float knob = track.x + track.width * shown;
 
     // A slider that can go below zero fills from its middle; the rest from the left.
-    const float from =
-        spec.low < 0.0f ? track.x + track.width * (-spec.low / (spec.high - spec.low)) : track.x;
+    const float from = spec.low < 0.0f ? track.x + track.width * (-spec.low / range) : track.x;
     const float half = dp(2.0f);  // half the track's thickness
 
     list->AddRectFilled(
@@ -2415,18 +2440,32 @@ constexpr int kLimitTip = kSettingCount;
 std::string tip_keys(int setting) {
     const Hand now = hand();
 
-    // A controller: only the next tick and Fine turn have a button of their own.
+    // A controller: Speed, Fine turn and the next tick have buttons of their own.
     if (now == Hand::Pad) {
         // Held, not pressed once.
         if (setting == kFineTurn) {
             return "hold " + pad_name(pad_type(), SDL_GAMEPAD_BUTTON_LEFT_STICK);
         }
 
+        // The shoulders, which change the tab while the camera stands still.
+        if (setting == kSpeed) {
+            return std::format(
+                "while moving, hold {}: faster, {}: slower",
+                pad_name(pad_type(), SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER),
+                pad_name(pad_type(), SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)
+            );
+        }
+
         return setting == kNextTick ? pad_name(pad_type(), SDL_GAMEPAD_BUTTON_RIGHT_STICK) : "";
     }
 
-    // A touch screen: only Fine turn has a button on the picture; the rows are tapped.
+    // A touch screen: Speed and Fine turn have buttons on the picture; the rows are tapped.
     if (now == Hand::Touch) {
+        // Its button multiplies the row's speed.
+        if (setting == kSpeed) {
+            return "the Speed button: faster or slower";
+        }
+
         return setting == kFineTurn ? "the button on the left" : "";
     }
 
@@ -2856,16 +2895,26 @@ void draw_panel(float appear, bool live, const photo_output::Plan& plan) {
     ImGui::End();
 }
 
-constexpr float kFineButton = 64.0f;  // dp: Fine turn's button on the picture
+constexpr float kPictureButton = 64.0f;  // dp: a round button on the picture (touch)
 
-// On a touch screen, Fine turn's switch on the picture, at the bottom left where the other thumb
-// is: lit while it is on. `appear` (0 to 1) fades it in with the panel; `live`: it takes presses.
-void draw_fine_button(float appear, bool live) {
+// A round button on the picture at the bottom left, where the other thumb is.
+struct PictureButton {
+    const char* id;     // its ImGui window's name
+    const char* label;  // the small word in it
+    const char* value;  // the word over it in place of the icon; null: Fine turn's icon
+    int place;          // 0 the lowest, 1 the one over it
+    bool on;            // drawn lit
+};
+
+// Draws `button`; `appear` (0 to 1) fades it in with the panel; `live`: it takes presses. True
+// when it was tapped.
+bool draw_picture_button(const PictureButton& button, float appear, bool live) {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    const float size = dp(kFineButton);
+    const float size = dp(kPictureButton);
+    const float up = static_cast<float>(button.place) * (size + dp(kMargin));
 
     const ImVec2 at(
-        viewport->Pos.x + dp(kMargin), viewport->Pos.y + viewport->Size.y - dp(kMargin) - size
+        viewport->Pos.x + dp(kMargin), viewport->Pos.y + viewport->Size.y - dp(kMargin) - size - up
     );
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground
                              | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav
@@ -2879,34 +2928,67 @@ void draw_fine_button(float appear, bool live) {
     ImGui::SetNextWindowPos(at);
     ImGui::SetNextWindowSize(ImVec2(size, size));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    ImGui::Begin("##photo_fine", nullptr, flags);
+    ImGui::Begin(button.id, nullptr, flags);
     ImGui::PopStyleVar();
     ImGui::SetCursorScreenPos(at);
 
-    // Tapped: on or off.
-    if (ImGui::InvisibleButton("##photo_fine_button", ImVec2(size, size))) {
-        step_setting(kFineTurn, 1);
-    }
-
-    const float on = lit(ImGui::GetID("##photo_fine_on"), choice(kFineTurn) == 1);
+    const bool tapped = ImGui::InvisibleButton("##button", ImVec2(size, size));
+    const float on = lit(ImGui::GetID("##on"), button.on);
 
     const ImU32 ground =
         ui_colors::mix(ui().panel, ui_colors::mix(ui().ink, ui().amber, 0.22f), on);
     const ImU32 ink = ui_colors::fade(ui_colors::mix(ui().text, ui().gold, on), appear);
     const ImVec2 centre(at.x + size * 0.5f, at.y + size * 0.5f);
+    const ImVec2 top(centre.x, at.y + size * 0.4f);
     ImDrawList* list = ImGui::GetWindowDrawList();
     ImFont* small = menu_fonts.small;
+    ImFont* strong = menu_fonts.strong;
 
     list->AddCircleFilled(centre, size * 0.5f, ui_colors::fade(ground, 0.94f * appear));
-    draw_icon(list, Icon::Fine, ImVec2(centre.x, at.y + size * 0.4f), dp(22.0f), ink);
+
+    // Its value, or its icon.
+    if (button.value != nullptr) {
+        const ImVec2 place = centred_text(strong, strong->FontSize, button.value, top);
+
+        list->AddText(strong, strong->FontSize, place, ink, button.value);
+    } else {
+        draw_icon(list, Icon::Fine, top, dp(22.0f), ink);
+    }
+
     list->AddText(
         small,
         small->FontSize,
-        centred_text(small, small->FontSize, "Fine", ImVec2(centre.x, at.y + size * 0.74f)),
+        centred_text(small, small->FontSize, button.label, ImVec2(centre.x, at.y + size * 0.74f)),
         ink,
-        "Fine"
+        button.label
     );
     ImGui::End();
+
+    return tapped;
+}
+
+// On a touch screen, Fine turn's switch on the picture, lit while it is on; `appear` and `live` as
+// for draw_picture_button.
+void draw_fine_button(float appear, bool live) {
+    const PictureButton button{"##photo_fine", "Fine", nullptr, 0, choice(kFineTurn) == 1};
+
+    // Tapped: on or off.
+    if (draw_picture_button(button, appear, live)) {
+        step_setting(kFineTurn, 1);
+    }
+}
+
+// On a touch screen, the speed two fingers move the camera at, over the Fine button; lit when it is
+// not 1x. `appear` and `live` as for draw_picture_button.
+void draw_speed_button(float appear, bool live) {
+    int& speed = s.photo.touch_speed;
+    const char* value = kTouchSpeedNames[static_cast<std::size_t>(speed)];
+    const PictureButton button{"##photo_speed", "Speed", value, 1, speed != 0};
+
+    // Tapped: the next speed, round the end.
+    if (draw_picture_button(button, appear, live)) {
+        speed = (speed + 1) % static_cast<int>(kTouchSpeeds.size());
+    }
 }
 
 // With the bar hidden: what brings it back and what takes the photo (`plan`, the file type), at
@@ -3028,6 +3110,8 @@ void reset_motion() {
     g_motion.press_row = -1;
     g_motion.tip = -1;
     g_motion.shoot_armed = false;
+    g_motion.hold = {};
+    s.photo.touch_speed = 0;
 }
 
 // Holds the game and turns the freecam on. Needs a world in the last tick. Developer mode
@@ -3121,6 +3205,7 @@ void leave_photo_mode() {
 
     g_motion.shoot_armed = false;
     g_motion.press_row = -1;
+    g_motion.hold = {};
     s.photo.press.reset();
     s.photo.fingers.clear();
     settings::set_quiet(false);
@@ -3249,7 +3334,13 @@ std::optional<PhotoView> photo_view() {
     view.walls = choice(kWalls) == 1;
     view.zoom = g_motion.zoom;
     view.roll = radians(g_motion.roll);
-    view.nearer = std::exchange(s.photo.nearer, 0.0f);
+    // Fingers move the camera by the Speed row and the Speed button; at the row's start, 1x.
+    const float touch =
+        value(kSpeed) / kStartSpeed * kTouchSpeeds[static_cast<std::size_t>(s.photo.touch_speed)];
+    const std::array<float, 2> pan = std::exchange(s.photo.pan, {});
+
+    view.nearer = std::exchange(s.photo.nearer, 0.0f) * touch;
+    view.pan = {pan[0] * touch, pan[1] * touch};
     view.hide_hero = choice(kHideHero) == 1;
     view.depth_blur = g_motion.depth;
     view.depth_range = value(kFocusSize);
@@ -3400,9 +3491,9 @@ int along_of(SDL_Keycode key, int b) {
     return 0;
 }
 
-// Takes `key` or pad button `b` as a move: up and down pick a row, left and right change it (with
-// the panel shown). True when it was one.
-bool move_key(SDL_Keycode key, int b) {
+// Takes `key` or button `b` of `pad` as a move: up and down pick a row, left and right change it
+// (with the panel shown), again while it is held (repeat_hold). True when it was one.
+bool move_key(SDL_Keycode key, int b, SDL_JoystickID pad) {
     const int across = across_of(key, b);
     const int along = along_of(key, b);
 
@@ -3415,10 +3506,94 @@ bool move_key(SDL_Keycode key, int b) {
             step_setting(picked(), across);
         }
 
+        g_motion.hold =
+            {.across = along != 0 ? 0 : across,
+             .along = along,
+             .setting = picked(),
+             .key = key,
+             .button = b,
+             .pad = pad};
+
         return true;
     }
 
     return false;
+}
+
+// Lets go of the held direction when `e` is its release, its pad went away or the window lost the
+// focus.
+void release_hold(const SDL_Event& e) {
+    const Hold& hold = g_motion.hold;
+
+    const bool key = e.type == SDL_EVENT_KEY_UP && e.key.key == hold.key;
+
+    const bool button = e.type == SDL_EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == hold.button
+                        && e.gbutton.which == hold.pad;
+    const bool gone = e.type == SDL_EVENT_GAMEPAD_REMOVED && e.gdevice.which == hold.pad;
+
+    // Any of them ends the repeats.
+    if (key || button || gone || e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+        g_motion.hold = {};
+    }
+}
+
+// Returns how many times `hold` has repeated by now: rows and choices steadily, a slider faster
+// the longer it is held, an action or a slot never.
+int hold_repeats(const Hold& hold) {
+    // Along the rows.
+    if (hold.along != 0) {
+        return held_repeat::steady(hold.seconds, held_repeat::kRowRate);
+    }
+
+    const Spec& spec = kSpecs[hold.setting];
+
+    // A choice's names pass slowly enough to read.
+    if (spec.kind == Kind::Choice) {
+        return held_repeat::steady(hold.seconds, held_repeat::kChoiceRate);
+    }
+
+    // A slider is crossed in the same time whatever its length.
+    if (spec.kind == Kind::Slider) {
+        const float steps = (slider_high(hold.setting) - spec.low) / spec.step;
+
+        return held_repeat::growing(hold.seconds, steps);
+    }
+
+    return 0;
+}
+
+// Repeats the direction held down, once a frame. `live`: photo mode shows its panel and takes keys.
+void repeat_hold(bool live) {
+    Hold& hold = g_motion.hold;
+
+    // Nothing held.
+    if (hold.across == 0 && hold.along == 0) {
+        return;
+    }
+
+    // The panel is away, or a press elsewhere picked another row: the hold is over.
+    if (!live || (hold.across != 0 && picked() != hold.setting)) {
+        hold = {};
+        return;
+    }
+
+    hold.seconds += frame_seconds();
+    const int due = hold_repeats(hold);
+    const int more = due - std::exchange(hold.repeats, due);
+
+    // None due this frame.
+    if (more <= 0) {
+        return;
+    }
+
+    // Along the rows, a slider's steps at once, or a choice's next name.
+    if (hold.along != 0) {
+        move_pick(hold.along);
+    } else if (kSpecs[hold.setting].kind == Kind::Slider) {
+        step_slider(hold.setting, hold.across * more);
+    } else {
+        step_setting(hold.setting, hold.across);
+    }
 }
 
 // Takes a left button press or release `e` over the picture, `over_bar` when the pointer is over
@@ -3463,6 +3638,8 @@ bool photo_mode_event(const SDL_Event& e) {
     const bool down = e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat;
     const bool button = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
 
+    release_hold(e);
+
     // A key or a button: what photo mode does with it.
     if (down || button) {
         s.menu_motion.pad = button;
@@ -3478,8 +3655,15 @@ bool photo_mode_event(const SDL_Event& e) {
             return true;
         }
 
+        // While the camera moves or the panel is hidden, the shoulders are its speed (camera.cpp).
+        if ((b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER || b == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)
+            && photo_shoulders_set_speed(SDL_GetGamepadFromID(e.gbutton.which))) {
+            return true;
+        }
+
         // An action, a setting's key or a move, in that order.
-        return action_key(key, b) || setting_key(key, b, shift) || move_key(key, b);
+        return action_key(key, b) || setting_key(key, b, shift)
+               || move_key(key, b, button ? e.gbutton.which : 0);
     }
 
     const ImGuiIO* io = s.initialised ? &ImGui::GetIO() : nullptr;
@@ -3785,9 +3969,10 @@ void draw_overlays(const Shown& shown, bool on) {
     if (g_motion.appear > 0.002f) {
         draw_panel(smooth(g_motion.appear), on && !s.photo.hidden, plan);
 
-        // A touch screen has no key to hold for Fine turn.
+        // A touch screen has no keys to hold for Fine turn or the speed.
         if (hand() == Hand::Touch) {
             draw_fine_button(smooth(g_motion.appear), on && !s.photo.hidden);
+            draw_speed_button(smooth(g_motion.appear), on && !s.photo.hidden);
         }
     }
 }
@@ -3809,6 +3994,11 @@ void photo_mode_frame(const Shown& shown) {
         stop_exposure();
     }
 
+    // A held direction repeats only on a panel that takes keys, with no photo under way.
+    repeat_hold(
+        on && !s.photo.hidden && !photo_gallery_open() && !s.photo.shoot && !s.photo.exposing
+        && !s.photo.pending_shot && s.photo.shot_frame[0] == 0
+    );
     give_up_large_photo();
     ease_lens(on);
 
@@ -3944,7 +4134,7 @@ void photo_mode_look(const Shown& shown) {
 }
 
 // A finger while photo mode is on, not on the bar: one drags the view round, two pinch the camera
-// nearer or further. A quick tap with the bar hidden shows it again. True: the finger is photo
+// nearer or further and drag it sideways, up or down. A quick tap with the bar hidden shows it again. True: the finger is photo
 // mode's.
 bool photo_mode_finger(const SDL_TouchFingerEvent& f, Uint32 type) {
     SDL_Window* window = SDL_GetWindowFromID(f.windowID);
@@ -3994,6 +4184,9 @@ bool photo_mode_finger(const SDL_TouchFingerEvent& f, Uint32 type) {
         const float now = std::hypot(at.x - other.at.x, at.y - other.at.y);
 
         s.photo.nearer += (now - was) * kPinchUnits;
+        // Dragged together, the scene follows; each finger brings half of the way.
+        s.photo.pan[0] -= (at.x - before.x) * 0.5f * kPinchUnits;
+        s.photo.pan[1] += (at.y - before.y) * 0.5f * kPinchUnits;
     } else {
         s.camera_look_x += (at.x - before.x) * kTouchLook;
         s.camera_look_y += (at.y - before.y) * kTouchLook;
