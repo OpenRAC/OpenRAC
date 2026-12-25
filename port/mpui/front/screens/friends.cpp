@@ -91,7 +91,7 @@ void draw_card(Front& front, Area area, const openrac_front_person* person) {
     Painter& paint = front.paint();
 
     if (person == nullptr) {
-        const Area box = draw_box(ui, area);
+        const Area box = draw_text_box(ui, area);
         paint.icon(
             Icon::PEOPLE,
             {box.x, box.y + box.h * 0.25f, box.w, 34.0f},
@@ -115,7 +115,7 @@ void draw_card(Front& front, Area area, const openrac_front_person* person) {
                                                             : 3;
     CommandBox commands(ui, area.cut_bottom(CommandBox::height(count)), count);
     area.cut_bottom(theme::kGap);
-    Area box = draw_box(ui, area);
+    Area box = draw_text_box(ui, area);
 
     Area title = box.cut_top(theme::kRow);
     front.ui().ping(title.cut_right(42.0f), person->ping);

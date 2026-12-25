@@ -343,14 +343,13 @@ player's name. The bank lines used:
 | Account already playing | 0x1288 "Account already logged in…" | none |
 | Bad Player key | 0x128B "Login failed! Please check your account details…" | none |
 | Mods loaded | 0xF78 "Login failed" | "Please turn off mods and try again." (the local check names them) |
-| Rules not accepted | 0xF78 "Login failed" | "Please accept this server's rules in the launcher and try again." |
+| Rules not accepted | none | none: the game shows the rules to accept |
 | Other version or room size | 0xF6C "Connection failed" | "This server needs …" |
 | Game data mismatch, TLS failure, bad server list | 0xF6C "Connection failed" | the reason |
 | Server that never greets (an older protocol) | 0x1144 "Connection timed out…" | none |
 
-The licence page shows the server's terms in the game's licence style: "By playing online on
-<server> you agree to its rules and privacy policy." The microphone notice has no bank line
-either: "Microphone access denied. Please allow microphone access in your system settings to talk."
+The game's own licence page is passed by: the player accepts a server's rules on the way into it.
+The microphone notice has no bank line either: "Microphone access denied. Please allow microphone access in your system settings to talk."
 
 **[Voice chat](MP_VOICE.md).** In Multiplayer, turn on Voice chat to hear party members
 and set up a microphone. The speaker beside a name means that player is talking. The player

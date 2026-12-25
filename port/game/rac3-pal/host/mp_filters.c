@@ -513,7 +513,12 @@ static int current_server(char* text, size_t size) {
         host = city->host[0] ? city->host : net_login.host;
         port = city->port;
     }
-    const int n = snprintf(text, size, strchr(host, ':') ? "[%s]:%d" : "%s:%d", host, port);
+
+    char address[MP_ADDRESS_BYTES];
+
+    mp_net_address(address, host, port);
+    const int n = snprintf(text, size, "%s", address);
+
     return n > 0 && (size_t)n < size && host[0] && port > 0;
 }
 
@@ -628,16 +633,18 @@ static int test_invitation(const char* command, const char* endpoint, char* answ
         fclose(file);
     }
     sscanf(line, "%199s %32s", address, code);
-    for (size_t i = 0; address[i] && 2 * i + 2 < sizeof hex; i++) {
-        snprintf(hex + 2 * i, 3, "%02x", (unsigned char)address[i]);
-    }
-    const int here = !strcmp(hex, endpoint);
     if (!strncmp(command, "invited ", 8)) {
+        for (size_t i = 0; address[i] && 2 * i + 2 < sizeof hex; i++) {
+            snprintf(hex + 2 * i, 3, "%02x", (unsigned char)address[i]);
+        }
+
         char asked[33] = "";
         sscanf(command + 8, "%32s", asked);
-        snprintf(answer, size, "%d", here && code[0] && same_code(asked, code));
+        snprintf(answer, size, "%d", !strcmp(hex, endpoint) && code[0] && same_code(asked, code));
+    } else if (address[0]) {
+        snprintf(answer, size, "1 %s %s", address, code);
     } else {
-        snprintf(answer, size, "%s", here ? code : "");
+        answer[0] = 0;
     }
     return 1;
 }
@@ -648,7 +655,7 @@ static int ask_launcher(const char* command, const char* endpoint, char* answer,
 }
 
 /* A room code that an invitation the player opened in the launcher names, for this very game
- * server (the launcher selected the invitation's endpoint first, and checks it again here): JOIN2
+ * server (its endpoint is checked here): JOIN2
  * route 2. The launcher drops invitations after ten minutes. The server applies the same
  * admission checks to every route. */
 static int invited(const char* code) {
@@ -660,28 +667,41 @@ static int invited(const char* code) {
     return ask_launcher(command, endpoint, answer, sizeof answer) && !strcmp(answer, "1");
 }
 
-/* The room code of the invitation the player opened in the launcher, while it is unexpired and
- * names this game server and a code ("" for none: an invitation to a server alone opens its
- * lobby). Asked at most every few seconds. */
-const char* mp_filters_invitation(void) {
-    static char code[33];
-    static int64_t asked_ms;
-    static int32_t asked_session;
-    const int64_t now = mp_net_host_ms();
-    if (asked_ms && asked_session == srv.session && now - asked_ms < 5000) {
-        return code;
+/* Reads "SERIAL ADDRESS [CODE]". Returns 0 for anything else. */
+static int read_opened(const char* answer, mp_opened* out) {
+    char address[262] = "", code[34] = "";
+    unsigned serial = 0;
+
+    if (sscanf(answer, "%u %261s %33s", &serial, address, code) < 2 || serial == 0
+        || strlen(address) >= sizeof out->address || (code[0] && !room_code(code))) {
+        return 0;
     }
-    asked_ms = now ? now : 1;
-    asked_session = srv.session;
-    code[0] = 0;
-    char command[448], answer[40], endpoint[400];
-    if (srv.login == LOGIN_READY && server_endpoint(endpoint, sizeof endpoint)) {
-        snprintf(command, sizeof command, "invitation %s", endpoint);
-        if (ask_launcher(command, endpoint, answer, sizeof answer) && room_code(answer)) {
-            snprintf(code, sizeof code, "%s", answer);
+
+    out->serial = serial;
+    snprintf(out->address, sizeof out->address, "%s", address);
+    snprintf(out->code, sizeof out->code, "%s", code);
+
+    return 1;
+}
+
+const mp_opened* mp_filters_invitation(void) {
+    static mp_opened opened;
+    static int64_t asked_ms;
+    const int64_t now = mp_net_host_ms();
+
+    if (!asked_ms || now - asked_ms >= 5000) {
+        char answer[320];
+
+        asked_ms = now ? now : 1;
+        memset(&opened, 0, sizeof opened);
+
+        if (ask_launcher("invitation", "", answer, sizeof answer)
+            && !read_opened(answer, &opened)) {
+            memset(&opened, 0, sizeof opened);
         }
     }
-    return code;
+
+    return &opened;
 }
 
 /* The world of the listed game whose room code is `code`, -1 for none. */

@@ -38,9 +38,9 @@ next cursor. A friend with a nonempty game code supports `mp_friend_join`.
 Use `mp_invite` from a game and display `mp_invite_status`. Read `mp_inbox`
 on each draw for countdowns and expiry. `mp_invite_answer(id, 0)` declines.
 Accept with `mp_invite_answer(id, 1)` from the lobby. A one-use grant can
-supply a private listing without adding it to the public browser. The
-launcher's separate path still uses `mp_filters_invitation`, the reviewed
-endpoint and the normal JOIN2 code/password checks.
+supply a private listing without adding it to the public browser. What
+the player opened in the launcher comes from `mp_filters_invitation`, and
+JOIN2 checks its code and password as always.
 
 `mp_quick_start` takes -1 for any mode, 0 for Siege, 1 for CTF or 2 for Deathmatch.
 It requests a list within the ordinary two-second list budget. Reject unavailable,
@@ -76,12 +76,11 @@ fallback. Show the TLS protocol and the SHA-256 leaf certificate fingerprint
 separately from the SHA-256 public key pin.
 
 Read `mp_servers` from `mp_servers.h`. Hub rows use negotiated WATCH updates.
-`mp_servers_refresh` queues a TLS STATUS v2 query for each unlisted favourite
-in the launcher's accepted catalog. A single worker pins the approved key and
-measures the reply after TLS. Cancel outstanding updates with `mp_servers_cancel`.
-Use `details` to distinguish old count-only rows. Modes are Siege 1, CTF 2 and
-Deathmatch 4. An index of -1 identifies a favourite outside the current retail
-city table. Open these through the approved launcher selection.
+`mp_servers_refresh` queues a STATUS v2 query over TLS for each server the player
+added, one after another, and measures the reply after the handshake. `added` marks
+those, `pending` one that has not answered yet and `live` one that did. Modes are
+Siege 1, CTF 2 and Deathmatch 4. `mp_servers_add` and `mp_servers_remove` change the
+player's own.
 
 Friends here counts known, unblocked friends. The directory and current roster
 supply observations on the connected server. `mp_server_presence` accepts

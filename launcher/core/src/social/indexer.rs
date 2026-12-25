@@ -1,7 +1,7 @@
 //! The player chooses a ranking hub independently of game and home addresses.
 //! Replays require an explicit launcher action. The game can only read ladders.
 use super::{history, lookup, profile, Device, Hub, Result, INVALID};
-use crate::server_list::endpoint;
+use crate::multiplayer::endpoint;
 
 pub(super) fn check(address: &str, d: &Device) -> Result<u64> {
     let (host, port) = endpoint(address)?;

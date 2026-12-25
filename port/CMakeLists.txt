@@ -235,6 +235,7 @@ add_library(openrac_mpui STATIC
   mpui/front/screens/person.cpp
   mpui/front/screens/popups.cpp
   mpui/front/screens/results.cpp
+  mpui/front/screens/rules.cpp
   mpui/front/screens/server.cpp
   mpui/front/screens/servers.cpp
   mpui/front/screens/staging.cpp
@@ -397,6 +398,10 @@ openrac_add_test(program_options
   SOURCES tests/program_options_test.cpp tests/program_options_stubs/game.c
           game/common/program/options.cpp game/common/program/custom_map.cpp
   INCLUDES . game/common game/common/include runtime/include LIBS openrac_common)
+# A game's own small text files in the data home (openrac/data_file.h).
+openrac_add_test(data_file
+  SOURCES tests/data_file_test.cpp game/common/program/data_file.cpp common/staged_file.cpp
+  INCLUDES . game/common game/common/include)
 # The 2D layer's sharper cells (polaris/assets/textures/sharp_cells.h), a library of their own: the
 # renderer draws from them, and the built-ins and the mods' interface (openrac_api.sharp_cells) set
 # them, in builds without a window too.
@@ -741,7 +746,8 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     LIBS openrac_words)
   target_sources(rac3_mp_netcore_test PRIVATE game/common/lib/social.c
     game/rac3-pal/host/mp_front_records.c tests/rac3_mp_records_test.c
-    game/rac3-pal/host/mp_front_settings.c tests/rac3_mp_settings_test.c)
+    game/rac3-pal/host/mp_front_settings.c tests/rac3_mp_settings_test.c
+    game/rac3-pal/host/mp_known.c game/rac3-pal/host/mp_rules.c game/rac3-pal/host/mp_status.c)
   openrac_add_test_run(rac3_mp_records rac3_mp_netcore records)
   openrac_add_test_run(rac3_mp_settings rac3_mp_netcore settings)
   target_compile_options(rac3_mp_netcore_test PRIVATE -ffunction-sections -fdata-sections)
@@ -752,6 +758,7 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(rac3_mp_netcore_test PRIVATE pthread)
   endif()
 endif()
+openrac_add_c_test(rac3_mp_known INCLUDES game/rac3-pal/host game/common/include runtime/include)
 openrac_add_c_test(rac3_mp_text SOURCES tests/rac3_mp_text_test.c game/rac3-pal/host/mp_text.c
   INCLUDES game/rac3-pal/host)
 # Build the disc's login code against the same generated-prototype stand-in as the keyboard.

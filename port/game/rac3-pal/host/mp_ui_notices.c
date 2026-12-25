@@ -189,6 +189,27 @@ void mp_ui_deliver_refusal(gaddr mgr) {
     }
 }
 
+/* ---- A server's rules ---- */
+
+void rac3_mp_ui_hold_wait(int held) {
+    static uint32_t last; /* the game's time at the last call, 0 while nothing is held */
+    const gaddr context = openrac_game_loaded_overlay() == 39 ? GREF(gaddr, LOBBY_CONTEXT) : 0;
+
+    if (!held || context == 0) {
+        last = 0;
+        return;
+    }
+
+    /* The time spent reading does not count for the Medius call the game waits for. */
+    const uint32_t now = (uint32_t)mp_func_L39_0067CEA0();
+
+    if (last != 0 && GREF(uint8_t, context + CONTEXT_WAITS)) {
+        GREF(uint32_t, context + CONTEXT_WAIT_START) += now - last;
+    }
+
+    last = now;
+}
+
 /* ---- A locked server ---- */
 
 /* Asks with the text and the masked keyboard of a room's password (func_L39_006A3AB0). The keyboard

@@ -358,7 +358,8 @@ int srv_up;
 /* Closes the game server's link on purpose (another city, another account, logged out). */
 void mp_net_srv_close(void) {
     mp_resume_clear();
-    if (net_login.direct || net_login.catalog) {
+
+    if (net_login.direct || net_login.hubless) {
         mp_net_stats_forget();
     }
     mp_net_party_leave();
@@ -508,7 +509,7 @@ int mp_net_srv_room(size_t n) {
 /* OPENRAC_SERVER's address: host:port, [v6]:port or [v6], a bare name or IPv4, or a bare IPv6
  * address (more than one colon and no brackets: no port). HOST and PORT keep their defaults for
  * what it leaves out. */
-static int net_split_address(
+int mp_net_split_address(
     const char* text, char* host, size_t host_size, char* port, size_t port_size
 ) {
     const char* colon = strchr(text, ':');
@@ -588,14 +589,13 @@ int mp_net_link_open(net_link* l, const char* host, const char* port, const char
         l->state = -1;
         return 0;
     }
-    if (l == &srv && mp_resume_active()) {
-        plain = NULL;
-    } else if (l == &srv && net_login.catalog) {
-        if (net_login.picked < 0 || net_login.picked >= lobby.regions_count) {
-            return 0;
-        }
+
+    if (l == &srv && (mp_resume_active() || net_login.hubless)) {
         plain = NULL;
     }
+
+    snprintf(l->host, sizeof l->host, "%s", host);
+    l->port = atoi(port);
     l->stream = openrac_transport_connect(host, port, CONNECT_WAIT_MS, plain, &l->ticket);
     if (!l->stream) {
         rac3_mp_log("[warning] rac3: online: cannot connect to the %s\n", what);
@@ -604,9 +604,6 @@ int mp_net_link_open(net_link* l, const char* host, const char* port, const char
     }
     if (l == &srv) {
         mp_resume_endpoint(host, port);
-    }
-    if (l == &srv && net_login.catalog && !mp_resume_active()) {
-        openrac_transport_expect_key(l->stream, lobby.regions[net_login.picked].key);
     }
     l->alive_ms = 0;
     l->head = 0;
@@ -687,33 +684,44 @@ int mp_net_hub_open(const char* name) {
         return 1;
     }
 
-    if (!mp_net_catalog_load(openrac_env_string("OPENRAC_SERVER_CATALOG"))) {
-        rac3_mp_log("[warning] rac3: catalog drop=invalid\n");
-        rac3_mp_ui_game_notice_detail(
-            TEXT_CONNECTION_FAILED, "Please check the server list in the launcher and try again."
-        );
-        return 0;
-    }
-    if (net_login.catalog) {
-        /* Use a GAME challenge from the very first connection, including guest login. */
-        mp_net_srv_ensure();
-        return srv.stream != NULL;
-    }
+    mp_servers_close();
+    net_login.hubless = net_login.hubless_session = net_login.direct = 0;
     snprintf(net_login.host, sizeof net_login.host, "%s", HUB_DEFAULT_HOST);
     snprintf(net_login.port, sizeof net_login.port, "%s", HUB_DEFAULT_PORT);
     const char* env = openrac_env_string("OPENRAC_SERVER");
 
     /* OPENRAC_SERVER overrides the default hub address. */
     if (env != NULL && *env != 0) {
-        if (!net_split_address(
+        if (!mp_net_split_address(
                 env, net_login.host, sizeof net_login.host, net_login.port, sizeof net_login.port
             )) {
             return 0;
         }
     }
-    net_login.direct = 0;
 
-    return mp_net_link_open(&hub, net_login.host, net_login.port, name);
+    if (mp_net_link_open(&hub, net_login.host, net_login.port, name)) {
+        return 1;
+    }
+
+    /* A login stopped for its mods would be stopped at any other server too. */
+    return openrac_game_online_mod(0).id == NULL && mp_net_hubless_open();
+}
+
+int mp_net_hubless_open(void) {
+    lobby.regions_count = 0;
+    mp_net_own_cities(1);
+
+    if (lobby.regions_count == 0) {
+        return 0;
+    }
+
+    rac3_mp_log("[warning] rac3: online: no hub, playing on the servers known here\n");
+    net_login.hubless = 1;
+    net_login.picked = lobby.regions_count - 1; /* the newest */
+    net_login.tried_ms = 0;
+    mp_net_srv_ensure();
+
+    return srv.stream != NULL;
 }
 
 /* A game server named directly in OPENRAC_SERVER (no hub): connected and greeted under NAME. */

@@ -132,26 +132,15 @@ fn check_pin(endpoint: &str, leaf: &[u8], self_signed: bool) -> io::Result<()> {
 /// Returns the first connected address. A TLS error ends the attempt without any clear-text retry.
 pub(crate) fn connect(host: &str, port: u16, timeout: Duration) -> io::Result<Box<dyn Connection>> {
     let plain = std::env::var("OPENRAC_PLAIN_SERVER").ok();
-    dial(host, port, timeout, plain.as_deref(), None).map(|pair| pair.0)
+    dial(host, port, timeout, plain.as_deref())
 }
 
 /// Player account operations always use TLS, even for a legacy play endpoint.
 pub(crate) fn connect_tls(host: &str, port: u16, timeout: Duration) -> io::Result<Box<dyn Connection>> {
-    dial(host, port, timeout, None, None).map(|pair| pair.0)
+    dial(host, port, timeout, None)
 }
 
-/// Compare signed discovery pins before a first visit can create an endpoint pin.
-pub(crate) fn discovery(host: &str, port: u16, expected: Option<&str>) -> io::Result<(Box<dyn Connection>, String)> {
-    dial(host, port, Duration::from_secs(2), None, expected)
-}
-
-fn dial(
-    host: &str,
-    port: u16,
-    timeout: Duration,
-    plain: Option<&str>,
-    expected: Option<&str>,
-) -> io::Result<(Box<dyn Connection>, String)> {
+fn dial(host: &str, port: u16, timeout: Duration, plain: Option<&str>) -> io::Result<Box<dyn Connection>> {
     let mut last = io::Error::new(io::ErrorKind::NotFound, format!("cannot find {host}"));
     for addr in (host, port).to_socket_addrs()? {
         match TcpStream::connect_timeout(&addr, timeout) {
@@ -159,7 +148,7 @@ fn dial(
                 socket.set_nodelay(true)?;
                 socket.set_read_timeout(Some(timeout))?;
                 socket.set_write_timeout(Some(timeout))?;
-                return authenticate(socket, host, port, plain, expected);
+                return authenticate(socket, host, port, plain);
             }
             Err(e) => last = e,
         }
@@ -168,18 +157,12 @@ fn dial(
 }
 
 /// Completes TLS even for a reachability check that has no application bytes to send.
-fn authenticate(
-    mut socket: TcpStream,
-    host: &str,
-    port: u16,
-    plain: Option<&str>,
-    expected: Option<&str>,
-) -> io::Result<(Box<dyn Connection>, String)> {
+fn authenticate(mut socket: TcpStream, host: &str, port: u16, plain: Option<&str>) -> io::Result<Box<dyn Connection>> {
     let host = host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase();
     let endpoint = address(&host, port);
     let private = host != "openrac.dev" && !host.ends_with(".openrac.dev");
     if private && plain == Some(&endpoint) {
-        return Ok((Box::new(socket), String::new()));
+        return Ok(Box::new(socket));
     }
 
     let name = ServerName::try_from(host).map_err(invalid)?;
@@ -204,18 +187,8 @@ fn authenticate(
     }
     let leaf =
         client.peer_certificates().and_then(|chain| chain.first()).ok_or_else(|| invalid("No TLS certificate"))?;
-    let key = public_key(leaf, expected)?;
     check_pin(&endpoint, leaf.as_ref(), verifier.self_signed.load(Ordering::Relaxed))?;
-    Ok((Box::new(rustls::StreamOwned::new(client, socket)), key))
-}
-
-fn public_key(leaf: &CertificateDer<'_>, expected: Option<&str>) -> io::Result<String> {
-    let parsed = ParsedCertificate::try_from(leaf).map_err(invalid)?;
-    let key = sha256_hex(parsed.subject_public_key_info().as_ref());
-    if expected.is_some_and(|pin| pin != key) {
-        return Err(invalid("TLS public key differs from the listed key. Check with the operator."));
-    }
-    Ok(key)
+    Ok(Box::new(rustls::StreamOwned::new(client, socket)))
 }
 
 #[cfg(test)]
@@ -225,16 +198,6 @@ pub(crate) mod tests {
     use rustls::{ServerConfig, ServerConnection, StreamOwned};
     use std::net::TcpListener;
     use std::thread::{self, JoinHandle};
-
-    #[test]
-    fn discovery_uses_the_public_key_across_certificate_renewals() {
-        let key = rcgen::KeyPair::generate().unwrap();
-        let issue = || rcgen::CertificateParams::new(vec!["private.test".into()]).unwrap().self_signed(&key).unwrap();
-        let pin = sha256_hex(&rcgen::PublicKeyData::subject_public_key_info(&key));
-        assert_eq!(public_key(issue().der(), None).unwrap(), pin);
-        assert!(public_key(issue().der(), Some(&pin)).is_ok());
-        assert!(public_key(issue().der(), Some(&"0".repeat(64))).is_err());
-    }
 
     /// Each invocation creates a different self-signed leaf, as on a fresh private server.
     fn server_config(host: &str) -> Arc<ServerConfig> {
@@ -287,7 +250,7 @@ pub(crate) mod tests {
         crate::saves::with_data_home(home.path(), || {
             let socket = TcpStream::connect(addr).unwrap();
             let plain = address("hub.openrac.dev", addr.port());
-            let result = authenticate(socket, "Hub.OpenRAC.dev.", addr.port(), Some(&plain), None);
+            let result = authenticate(socket, "Hub.OpenRAC.dev.", addr.port(), Some(&plain));
             assert_eq!(result.err().unwrap().kind(), io::ErrorKind::InvalidData);
             assert!(!home.path().join("tls-pins").exists());
         });
@@ -366,7 +329,7 @@ pub(crate) mod tests {
         let addr = listener.local_addr().unwrap();
         let tcp = TcpStream::connect(addr).unwrap();
         let (mut peer, _) = listener.accept().unwrap();
-        let mut client = authenticate(tcp, "127.0.0.1", addr.port(), Some(&addr.to_string()), None).unwrap().0;
+        let mut client = authenticate(tcp, "127.0.0.1", addr.port(), Some(&addr.to_string())).unwrap();
         client.write_all(b"hello").unwrap();
         let mut data = [0; 5];
         peer.read_exact(&mut data).unwrap();

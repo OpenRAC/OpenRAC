@@ -1,28 +1,33 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *
- * Public server browser. Only favourites from the approved catalog may be probed.
+ * The list of servers: the hub's, and the player's own, which are asked for their status here.
  */
 #include "mp_servers.h"
 
-#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
+#include "mp_known.h"
 #include "mp_match.h"
 #include "mp_net_internal.h"
 #include "mp_rooms.h"
+#include "mp_status.h"
 #include "openrac/game_host.h"
-#ifndef _WIN32
-#include <pthread.h>
-#endif
 
-/* One worker owns its TLS stream. The game thread publishes only a complete reply. */
+/* The port of a game server whose address names none. */
+#define SERVER_PORT 7770
+#define HOST_CHARACTERS "0123456789abcdefghijklmnopqrstuvwxyz.:-_"
+/* The list is not asked for more often than this. */
+#define REFRESH_MS 5000
+
+/* The player's own servers by their ids: the one being asked and those still to ask. */
 static struct {
-    net_city target;
-    atomic_int done;
-    int index, pending, cancel;
+    mp_status_job* job;
+    int32_t asked, queue[NET_CITIES];
+    int queued;
     int64_t refreshed;
-    net_city cache[NET_CITIES];
-    unsigned queued;
 } browser;
 
 static struct {
@@ -65,8 +70,9 @@ int mp_server_details(net_city* city, reader r) {
            && city->flags <= 7 && city->admins >= 0 && city->admins <= 65535;
 }
 
+/* Reads a server's answer into its row of the list. */
 static int status_reply(net_city* city, reader r) {
-    if (r.n < 2 || mp_net_rd_u8(&r) != PACKET_STATUS || mp_net_rd_u8(&r) != 2
+    if (r.n < 2 || mp_net_rd_u8(&r) != PACKET_STATUS || mp_net_rd_u8(&r) != STATUS_BROWSER
         || !mp_net_field(&r, city->server, sizeof city->server) || !valid_label(city->server)
         || !mp_net_field(&r, city->name, sizeof city->name) || !city->name[0]
         || !valid_label(city->name) || r.n < 20) {
@@ -76,160 +82,174 @@ static int status_reply(net_city* city, reader r) {
     return city->players >= 0 && mp_server_details(city, r) && city->capacity > 0;
 }
 
-/* Measure STATUS after the handshake. A short read keeps its prefix until the next poll. */
-static int read_status(openrac_transport* stream, net_city* city) {
-    const uint8_t request[] = {0, 0, 0, 2, PACKET_STATUS, 2};
-    uint8_t buffer[512];
-    size_t written = 0, read_bytes = 0, need = 4;
-    const int64_t deadline = mp_net_host_ms() + 4000;
-    int64_t sent = 0;
-    while (mp_net_host_ms() < deadline) {
-        int n;
-        if (written < sizeof request) {
-            n = openrac_transport_write(stream, request + written, sizeof request - written);
-            if (n > 0) {
-                written += (size_t)n;
-                sent = mp_net_host_ms();
-                continue;
-            }
-        } else {
-            n = openrac_transport_read(stream, buffer + read_bytes, need - read_bytes);
-            if (n > 0) {
-                read_bytes += (size_t)n;
-                if (read_bytes < need) {
-                    continue;
-                }
-                if (need == 4) {
-                    reader size = {buffer, 4};
-                    const int32_t bytes = mp_net_rd_i32(&size);
-                    if (bytes < 2 || bytes > (int32_t)sizeof buffer - 4) {
-                        return 0;
-                    }
-                    need += (size_t)bytes;
-                    continue;
-                }
-                city->ping = (int)(mp_net_host_ms() - sent);
-                return openrac_transport_secure(stream)
-                       && status_reply(city, (reader){buffer + 4, need - 4});
-            }
-        }
-        if (!n) {
-            return 0;
-        }
-#ifdef _WIN32
-        Sleep(2);
-#else
-        nanosleep(&(struct timespec){.tv_nsec = 2000000}, NULL);
-#endif
-    }
-    return 0;
-}
-
-#ifdef _WIN32
-static DWORD WINAPI status_worker(void* unused) {
-#else
-static void* status_worker(void* unused) {
-#endif
-    (void)unused;
-    net_city* target = &browser.target;
-    openrac_ticket* ticket = NULL;
-    char port[16];
-    snprintf(port, sizeof port, "%d", target->port);
-    openrac_transport* stream = openrac_transport_connect(target->host, port, 1200, NULL, &ticket);
-    if (stream) {
-        openrac_transport_expect_key(stream, target->key);
-        target->live = read_status(stream, target);
-        openrac_transport_close(stream);
-        openrac_transport_forget(&ticket);
-    }
-    atomic_store(&browser.done, 1);
-    return 0;
-}
-
-static const char* city_host(const net_city* city) {
-    return city->host[0] ? city->host : net_login.host;
-}
-
-static int same_city(const net_city* city, const net_city* other) {
-    return city->port == other->port && !strcmp(city_host(city), city_host(other));
-}
-
-static int listed_city(const net_city* city) {
-    for (int i = 0; !net_login.catalog && i < lobby.regions_count; ++i) {
-        if (same_city(city, lobby.regions + i)) {
+static int city_of(int32_t id) {
+    for (int i = 0; i < lobby.regions_count; ++i) {
+        if (lobby.regions[i].id == id) {
             return i;
         }
     }
     return -1;
 }
 
+/* The hub's rows change by themselves; the player's own servers are asked one after another. */
 void mp_servers_tick(void) {
-    int count;
-    const net_city* favourites = mp_net_favourites(&count);
-    if (browser.pending) {
-        if (!atomic_load(&browser.done)) {
+    if (browser.job != NULL) {
+        if (!mp_status_done(browser.job)) {
             return;
         }
-        if (!browser.cancel && browser.index < count) {
-            browser.cache[browser.index] =
-                browser.target.live ? browser.target : favourites[browser.index];
+
+        /* The list may have changed since the question. */
+        const int at = city_of(browser.asked);
+
+        if (at >= 0 && mp_net_city_own(&lobby.regions[at])) {
+            net_city answer = lobby.regions[at];
+
+            if (status_reply(&answer, (reader){browser.job->reply, (size_t)browser.job->size})) {
+                answer.live = 1;
+                answer.ping = browser.job->ping;
+                lobby.regions[at] = answer;
+            } else {
+                lobby.regions[at].live = 0;
+            }
         }
-        browser.pending = browser.cancel = 0;
+
+        mp_status_drop(browser.job);
+        browser.job = NULL;
+        browser.asked = 0;
     }
-    for (int i = 0; i < count; ++i) {
-        if (!(browser.queued & (1u << i))) {
-            continue;
+
+    while (browser.queued) {
+        int32_t id = 0;
+
+        for (int i = 0; i < NET_CITIES && !id; ++i) {
+            id = browser.queue[i];
+            browser.queue[i] = 0;
         }
-        browser.queued &= ~(1u << i);
-        if (listed_city(favourites + i) >= 0) {
-            continue;
+
+        if (!id) {
+            browser.queued = 0;
+            return;
         }
-        browser.index = i;
-        browser.target = favourites[i];
-        atomic_store(&browser.done, 0);
-#ifdef _WIN32
-        HANDLE thread = CreateThread(NULL, 0, status_worker, NULL, 0, NULL);
-        if (thread) {
-            CloseHandle(thread);
-#else
-        pthread_t thread;
-        if (!pthread_create(&thread, NULL, status_worker, NULL)) {
-            pthread_detach(thread);
-#endif
-            browser.pending = 1;
+
+        const int at = city_of(id);
+
+        if (at >= 0) {
+            const net_city* city = &lobby.regions[at];
+
+            browser.job = mp_status_ask(mp_net_city_host(city), city->port, "", STATUS_BROWSER);
+            browser.asked = browser.job != NULL ? id : 0;
+            return;
         }
-        break;
     }
 }
 
 void mp_servers_refresh(void) {
     const int64_t now = mp_net_host_ms();
-    if (browser.refreshed && now - browser.refreshed < 5000) {
+
+    /* The server that took the login has no list: the player's own is all there is. */
+    if (net_login.direct && !lobby.regions_count) {
+        mp_net_own_cities(1);
+        net_login.region = net_login.picked = mp_net_city_at(net_login.host, atoi(net_login.port));
+    }
+
+    if (browser.refreshed && now - browser.refreshed < REFRESH_MS) {
         return;
     }
     browser.refreshed = now;
     mp_room_refresh();
     mp_peers_ask(0);
-    int count;
-    const net_city* favourites = mp_net_favourites(&count);
-    for (int i = 0; i < count; ++i) {
-        if (listed_city(favourites + i) < 0
-            && (!browser.pending || browser.cancel || browser.index != i)) {
-            browser.queued |= 1u << i;
+    memset(browser.queue, 0, sizeof browser.queue);
+
+    for (int i = 0; i < lobby.regions_count; ++i) {
+        const net_city* city = &lobby.regions[i];
+
+        if (mp_net_city_own(city) && city->id != browser.asked) {
+            browser.queue[i] = city->id;
+            browser.queued = 1;
         }
     }
     mp_servers_tick();
 }
 
-void mp_servers_cancel(void) {
-    browser.cancel = browser.pending;
-    browser.queued = 0;
+/* Reads an address as people write it, spaces around it and all. Returns the port, 0 for one that
+ * names no server. */
+static int read_address(const char* text, char host[254]) {
+    char line[256], port[16];
+    const char* from = text + strspn(text, " ");
+    size_t length = strlen(from);
+
+    while (length > 0 && from[length - 1] == ' ') {
+        --length;
+    }
+
+    if (length == 0 || length >= sizeof line) {
+        return 0;
+    }
+
+    /* One spelling of a name is one server. */
+    for (size_t i = 0; i < length; ++i) {
+        const char c = from[i];
+
+        line[i] = (char)(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    }
+
+    line[length] = 0;
+    snprintf(port, sizeof port, "%d", SERVER_PORT);
+
+    if (!mp_net_split_address(line, host, 254, port, sizeof port)
+        || strspn(host, HOST_CHARACTERS) != strlen(host)) {
+        return 0;
+    }
+
+    return atoi(port);
+}
+
+int mp_servers_find(const char* text) {
+    char host[254];
+    const int port = read_address(text, host);
+
+    return port ? mp_net_city_at(host, port) : -1;
+}
+
+int mp_servers_add(const char* text) {
+    char host[254];
+    const int number = read_address(text, host);
+
+    if (!number) {
+        return SERVER_BAD_ADDRESS;
+    }
+
+    const int before = mp_net_city_at(host, number);
+
+    if ((before < 0 && lobby.regions_count == NET_CITIES) || !mp_known_add(host, number)) {
+        return SERVER_LIST_FULL;
+    }
+
+    mp_net_own_cities(0);
     browser.refreshed = 0;
+    mp_servers_refresh();
+
+    return mp_net_city_at(host, number);
+}
+
+void mp_servers_remove(int index) {
+    if (index < 0 || index >= lobby.regions_count) {
+        return;
+    }
+
+    const net_city* city = &lobby.regions[index];
+
+    mp_known_remove(mp_net_city_host(city), city->port);
+
+    /* One the hub lists too stays, without the player's mark. */
+    if (mp_net_city_own(city)) {
+        mp_net_remove_city(index);
+    }
 }
 
 void mp_servers_close(void) {
-    mp_servers_cancel();
-    memset(browser.cache, 0, sizeof browser.cache);
+    mp_status_drop(browser.job);
+    memset(&browser, 0, sizeof browser);
     memset(presence, 0, sizeof presence);
 }
 
@@ -262,17 +282,31 @@ void mp_server_seen(uint64_t account) {
     const int region = net_login.region;
     if (region >= 0 && region < lobby.regions_count && mp_room_friend(account)) {
         const net_city* city = lobby.regions + region;
-        mp_server_presence(account, city_host(city), city->port);
+
+        mp_server_presence(account, mp_net_city_host(city), city->port);
     }
 }
 
-static mp_server_row browser_row(const net_city* city, int index, int favourite, int listed) {
+static int waits(int32_t id) {
+    for (int i = 0; i < NET_CITIES; ++i) {
+        if (browser.queue[i] == id) {
+            return 1;
+        }
+    }
+
+    return browser.asked == id;
+}
+
+static mp_server_row browser_row(const net_city* city, int index) {
+    const char* host = mp_net_city_host(city);
+    const int own = mp_net_city_own(city);
+
     mp_server_row row =
         {.index = index,
-         .favourite = favourite,
-         .listed = listed,
-         .live = city->live,
-         .details = city->capacity > 0,
+         .hub = !own,
+         .added = own && mp_known_added(host, city->port),
+         .live = !own || city->live,
+         .pending = own && waits(city->id),
          .port = city->port,
          .capacity = city->capacity,
          .players = city->players,
@@ -283,9 +317,9 @@ static mp_server_row browser_row(const net_city* city, int index, int favourite,
          .ranked = !!(city->flags & 2),
          .locked = !!(city->flags & 4),
          .ping_ms = city->live ? city->ping : -1};
-    snprintf(row.host, sizeof row.host, "%s", city_host(city));
-    snprintf(row.region, sizeof row.region, "%s", city->name);
-    snprintf(row.name, sizeof row.name, "%s", city->server[0] ? city->server : city->name);
+    snprintf(row.host, sizeof row.host, "%s", host);
+    snprintf(row.region, sizeof row.region, "%s", mp_net_city_region(city));
+    mp_net_server_name(host, city->port, city->server, row.name);
     snprintf(row.description, sizeof row.description, "%s", city->description);
     const int64_t now = mp_net_host_ms();
     for (int i = 0; i < 32; ++i) {
@@ -294,37 +328,28 @@ static mp_server_row browser_row(const net_city* city, int index, int favourite,
                             && mp_room_friend(presence[i].account)
                             && !mp_contacts_blocked(0, presence[i].account);
     }
-    if (!row.friends_here && (index < 0 || net_login.region != index || srv.login != LOGIN_READY)) {
+
+    if (!row.friends_here && (net_login.region != index || srv.login != LOGIN_READY)) {
         row.friends_here = -1;
     }
     return row;
 }
 
 const mp_server_row* mp_servers(int* count) {
-    static mp_server_row rows[2 * NET_CITIES];
+    static mp_server_row rows[NET_CITIES];
+
     mp_servers_tick();
     if (srv.login == LOGIN_READY) {
         for (int i = 0; i < openrac_online.count; ++i) {
             mp_server_seen(openrac_online.members[i].account);
         }
     }
-    int total = 0;
-    int length;
-    const net_city* favourites = mp_net_favourites(&length);
-    for (int i = 0; !net_login.catalog && i < lobby.regions_count; ++i) {
-        rows[total++] = browser_row(lobby.regions + i, i, 0, 1);
+
+    for (int i = 0; i < lobby.regions_count; ++i) {
+        rows[i] = browser_row(lobby.regions + i, i);
     }
-    for (int i = 0; i < length; ++i) {
-        const int listed = listed_city(favourites + i);
-        if (listed >= 0) {
-            rows[listed].favourite = 1;
-            continue;
-        }
-        const net_city* city = browser.cache[i].live ? browser.cache + i : favourites + i;
-        rows[total] = browser_row(city, net_login.catalog ? i : -1, 1, 0);
-        rows[total++].pending = !!(browser.queued & (1u << i))
-                                || (browser.pending && !browser.cancel && browser.index == i);
-    }
-    *count = total;
+
+    *count = lobby.regions_count;
+
     return rows;
 }

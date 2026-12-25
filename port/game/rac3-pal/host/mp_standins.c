@@ -47,9 +47,6 @@
 
 /* The network setup page names the same first destination the login uses. */
 static void netcnf_server_host(char* out, size_t size) {
-    if (mp_net_catalog_host(openrac_env_string("OPENRAC_SERVER_CATALOG"), out, size)) {
-        return;
-    }
     const char* env = openrac_env_string("OPENRAC_SERVER");
 
     /* With no OPENRAC_SERVER the page names the default server. */
@@ -151,8 +148,8 @@ void mp_func_L39_0067CED8(void) {
     openrac_say_with(
         message,
         sizeof message,
-        "Online play starts at {0}. Choose a server in the launcher under Settings > General "
-        "> Browse servers.",
+        "Online play starts at {0}. You can choose another server under SERVERS once you are "
+        "online.",
         (const char* const[]){host, NULL}
     );
     mp_text_hud(text, sizeof text, message, openrac_online.hud.glyphs);

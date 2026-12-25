@@ -11,6 +11,7 @@
 
 #include "mp_net_internal.h"
 #include "mp_rooms.h"
+#include "mp_rules.h"
 #include "mp_social.h"
 #include "mp_text.h"
 #include "mpui/words.h"
@@ -105,8 +106,8 @@ int mp_net_hub_logged_in(void) {
 /* A zero stats id still needs a nonzero Medius identity for staging. Use the id the
  * hub gave this guest, outside the range used to represent remote party members. */
 int32_t mp_net_login_id(void) {
-    if (net_login.catalog) {
-        return net_login.catalog_session;
+    if (net_login.hubless) {
+        return net_login.hubless_session;
     }
     if (net_login.direct) {
         return srv.session;
@@ -116,7 +117,7 @@ int32_t mp_net_login_id(void) {
 
 /* A city gets its own challenge on its own link, after its feature offer. */
 void mp_net_srv_ensure(void) {
-    if (mp_resume_active()) {
+    if (mp_resume_active() || mp_rules_waiting()) {
         return;
     }
     /* A game server named directly (no hub), whose link went (srv_lost): greeted again under the
@@ -126,6 +127,7 @@ void mp_net_srv_ensure(void) {
 
         /* Not linked, a name to greet with, and the last try SERVER_RETRY_MS ago or more. */
         if (srv.stream == NULL && net_login.name[0] != 0
+            && !mp_rules_declined(net_login.host, atoi(net_login.port))
             && (net_login.tried_ms == 0 || now - net_login.tried_ms >= SERVER_RETRY_MS)) {
             net_login.tried_ms = now;
             mp_net_srv_open(net_login.name);
@@ -135,8 +137,18 @@ void mp_net_srv_ensure(void) {
     }
 
     /* A removed selection must not silently become the first city. */
-    if ((!net_login.catalog && !mp_net_hub_logged_in()) || srv.stream != NULL
+    if ((!net_login.hubless && !mp_net_hub_logged_in()) || srv.stream != NULL
         || lobby.regions_count == 0 || net_login.picked == -2) {
+        return;
+    }
+
+    const int k = net_login.picked >= 0 && net_login.picked < lobby.regions_count
+                      ? net_login.picked
+                      : mp_net_first_city();
+    const char* host = mp_net_city_host(&lobby.regions[k]);
+
+    /* The player said no to its rules: they are asked again only when the player goes there. */
+    if (mp_rules_declined(host, lobby.regions[k].port)) {
         return;
     }
 
@@ -148,12 +160,9 @@ void mp_net_srv_ensure(void) {
     }
 
     net_login.tried_ms = now;
-    const int k =
-        net_login.picked >= 0 && net_login.picked < lobby.regions_count ? net_login.picked : 0;
     char port[16];
 
     snprintf(port, sizeof port, "%d", (int)lobby.regions[k].port);
-    const char* host = lobby.regions[k].host[0] != 0 ? lobby.regions[k].host : net_login.host;
     char city[NET_CITY_LONG_TEXT + 1];
 
     mp_net_city_text(k, NET_CITY_LONG_TEXT, city, sizeof city);
@@ -174,8 +183,9 @@ void mp_net_srv_ensure(void) {
  * ONLINE PLAY when it is not there; a created game (L39_0069AEF0) takes its city from it. Before any
  * filter, the city picked at login. The channel picker (L39_006DB948) reads the number. */
 static void lobby_channel_name(char* out, size_t size) {
-    const int k =
-        net_login.picked >= 0 && net_login.picked < lobby.regions_count ? net_login.picked : 0;
+    const int k = net_login.picked >= 0 && net_login.picked < lobby.regions_count
+                      ? net_login.picked
+                      : mp_net_first_city();
     int slot = k < lobby.regions_count ? mp_net_city_slot(k) : 0;
 
     /* The city of the channels asked for is the channel's own. */
@@ -223,6 +233,9 @@ static int lobby_filter_city(const uint8_t* req, size_t size) {
  * this console is in a game there. */
 static void hub_logout(void) {
     mp_servers_close();
+    mp_rules_close();
+    mp_rules_forget_answer();
+
     /* Closing the authenticated link releases its stats grant. Signed logins have no token. */
     if (hub.stream != NULL) {
         mp_net_link_close(&hub);
@@ -240,7 +253,7 @@ static void hub_logout(void) {
     if (!room.in) {
         net_login.account = 0;
         net_login.picked = -1;
-        net_login.catalog = net_login.catalog_session = net_login.direct = 0;
+        net_login.hubless = net_login.hubless_session = net_login.direct = 0;
         net_login.name[0] = 0;
         mp_net_srv_close();
         mp_chat_logout();
@@ -793,19 +806,21 @@ void mp_net_lobby_forget_server(void) {
  * func_L39_006CC930 instead sends option 13 in field 7. Any/Quick Play use
  * the profile city, falling back to the first server only for an unset city. */
 static int select_city(int city) {
-    if ((!net_login.catalog && !mp_net_hub_logged_in()) || room.in || lobby.join_waiting
+    if ((!net_login.hubless && !mp_net_hub_logged_in()) || room.in || lobby.join_waiting
         || lobby.create_waiting) {
         return 1;
     }
     if (!city) {
         city = GREF(int32_t, NET_BLOCK + 0x70);
         /* Honor City Select. An unset or absent profile city falls back to the first login. */
-        if (net_login.catalog && net_login.picked >= 0
+        if (net_login.hubless && net_login.picked >= 0
             && (city < 40 || city >= 40 + NET_CITIES || !lobby.city_ids[city - 40])) {
             city = 40 + mp_net_city_slot(net_login.picked);
         }
     }
-    int k = city >= 40 && city < 100 ? city - 40 : 0;
+
+    int k = city >= 40 && city < 100 ? city - 40 : mp_net_first_city();
+
     if (k >= NET_CITIES) {
         k = -2;
     } else if (lobby.city_count && city >= 40 && lobby.city_ids[k] >= 0) {
@@ -819,7 +834,9 @@ static int select_city(int city) {
     if (net_login.picked != k || (srv.stream != NULL && net_login.region != k)) {
         mp_net_srv_close();
         mp_net_lobby_forget_server();
+        mp_rules_close();
         net_login.picked = k;
+        net_login.tried_ms = 0;
     }
     if (k < 0) {
         return 0;
@@ -833,6 +850,17 @@ int mp_net_city_enter(int k) {
 
     if (slot < 0 || room.in) {
         return 0;
+    }
+
+    /* The player asks for it: at once, and whatever the answer was last time. */
+    mp_rules_forget_answer();
+    net_login.tried_ms = 0;
+
+    /* From the one server that took the login to another of the player's. */
+    if (net_login.direct) {
+        net_login.direct = 0;
+        net_login.hubless = 1;
+        net_login.hubless_session = srv.session;
     }
 
     lobby.city = lobby.channel_city = 40 + slot;
@@ -1142,6 +1170,13 @@ void mp_net_lobby_reply_news(void) {
 void mp_net_lobby_give_up(int server_gone) {
     const int64_t now = mp_net_host_ms();
 
+    /* The server waits for the player, who reads its rules: every wait begins after that. */
+    if (mp_rules_waiting()) {
+        lobby.login_ms = lobby.list_ms = lobby.create_ms = lobby.join_ms = now;
+        lobby.channel_ms = lobby.locations_ms = lobby.news_ms = now;
+        return;
+    }
+
     /* The network timeout starts at submission. Entering the password can
      * take longer than the normal join timeout on the on-screen keyboard. */
     if (!server_gone && srv.unlocking == 2) {
@@ -1177,7 +1212,7 @@ void mp_net_lobby_give_up(int server_gone) {
     /* A login waiting past LOGIN_GIVE_UP_MS, or a direct login whose server went: a failed login.
      * */
     if (lobby.login_waiting
-        && ((server_gone && (net_login.direct || net_login.catalog))
+        && ((server_gone && (net_login.direct || net_login.hubless))
             || now - lobby.login_ms >= LOGIN_GIVE_UP_MS)) {
         mp_net_lobby_reply_login(M_LOGIN_FAILED);
     }
@@ -1188,8 +1223,8 @@ void mp_net_lobby_give_up(int server_gone) {
     /* A city list waiting past its wait, or a direct login's whose server went: the cities known.
      * */
     if (lobby.locations_waiting
-        && ((server_gone && (net_login.direct || net_login.catalog))
-            || (lobby.watching && lobby.regions_count && now - lobby.watched_ms >= CITIES_QUIET_MS)
+        && ((server_gone && (net_login.direct || net_login.hubless))
+            || (lobby.watching && mp_net_hub_cities() && now - lobby.watched_ms >= CITIES_QUIET_MS)
             || now - lobby.locations_ms >= cities_wait)) {
         mp_net_lobby_reply_locations();
     }
@@ -1294,7 +1329,8 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             /* Medius supplies a name and password. Keep only the MessageID and guest name.
              * The launcher's signing device is the same across local disc profiles. */
             memcpy(lobby.login, req, sizeof lobby.login);
-            if ((net_login.direct || net_login.catalog) ? srv.login == LOGIN_READY
+
+            if ((net_login.direct || net_login.hubless) ? srv.login == LOGIN_READY
                                                         : mp_net_hub_logged_in()) {
                 mp_net_lobby_reply_login(M_SUCCESS);
                 return;
@@ -1315,6 +1351,7 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
                 snprintf(net_login.requested, sizeof net_login.requested, "Player");
             }
 
+            mp_rules_forget_answer();
             snprintf(lobby.name, sizeof lobby.name, "%s", net_login.requested);
             snprintf(net_login.name, sizeof net_login.name, "%s", lobby.name);
             if (net_login.direct ? mp_net_srv_open(lobby.name) : mp_net_hub_open(lobby.name)) {
@@ -1377,37 +1414,8 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             }
             break;
         }
-        case LOBBY_LICENCE_TEXT_REQUEST: /* waits for a text (+0x1C), then its end (+0x11C) */
-
+        case LOBBY_LICENCE_TEXT_REQUEST: /* no text: the page is passed by (mp_ui.c) */
             select_city(0);
-            /* What the player is connecting to: the city picked, else the first listed. */
-            if ((net_login.catalog || mp_net_hub_logged_in()) && lobby.regions_count > 0) {
-                const int k = net_login.picked >= 0 && net_login.picked < lobby.regions_count
-                                  ? net_login.picked
-                                  : 0;
-                char city[NET_CITY_LONG_TEXT + 1], text[256], shown[256];
-                mp_net_city_text(k, NET_CITY_LONG_TEXT, city, sizeof city);
-                openrac_say_with(
-                    text,
-                    sizeof text,
-                    "By playing online on {0} you agree to its rules and privacy policy.",
-                    (const char* const[]){city, NULL}
-                );
-                mp_text_hud(shown, sizeof shown, text, openrac_online.hud.glyphs);
-                put_text(reply + M_BODY, shown, 256);
-            } else {
-                char shown[256];
-                mp_text_hud(
-                    shown,
-                    sizeof shown,
-                    openrac_say(
-                        "By playing online you agree to this server's rules and privacy policy."
-                    ),
-                    openrac_online.hud.glyphs
-                );
-                put_text(reply + M_BODY, shown, 256);
-            }
-
             break;
         case LOBBY_NEWS_REQUEST: /* the server's message of the day and announcements */
         case LOBBY_ALL_NEWS_REQUEST:
@@ -1428,7 +1436,8 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             return;
         case LOBBY_CITY_LIST_REQUEST: { /* the hub's regions, the game's city list */
             memcpy(lobby.locations_req, req, sizeof lobby.locations_req);
-            if (net_login.catalog) {
+
+            if (net_login.hubless) {
                 mp_net_lobby_reply_locations();
                 return;
             }
@@ -1440,7 +1449,8 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             /* The hub's list is kept current (SERVERS_WATCH): answered at once, unless the watch
              * has barely begun and its servers are still on the way. */
             if (from == &hub && lobby.watching) {
-                const int wait = lobby.regions_count ? CITIES_QUIET_MS : CITIES_WATCH_MS;
+                const int wait = mp_net_hub_cities() ? CITIES_QUIET_MS : CITIES_WATCH_MS;
+
                 if (mp_net_host_ms() - lobby.watched_ms < wait) {
                     lobby.locations_waiting = 1;
                     lobby.locations_ms = mp_net_host_ms();
@@ -1495,7 +1505,7 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             }
 
             if (size >= 0x2C && get32(req + 0x28) == 1
-                && (net_login.catalog || mp_net_hub_logged_in())) {
+                && (net_login.hubless || mp_net_hub_logged_in())) {
                 const uint32_t bits = (uint32_t)get32(req + M_BODY);
                 for (int k = 0; bits != UINT32_MAX && k < NET_CITIES; k++) {
                     if (bits & (1u << k)) {

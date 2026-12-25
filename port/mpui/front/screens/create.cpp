@@ -35,7 +35,7 @@ void draw_map(Front& front, Area area, const openrac_front_option* selected) {
         area.cut_left(theme::kGap);
     }
 
-    Area box = draw_box(ui, area);
+    Area box = draw_text_box(ui, area);
 
     // The selected option explains itself; the mode's own words stand above.
     if (state.map_about[0] != 0) {
@@ -43,8 +43,11 @@ void draw_map(Front& front, Area area, const openrac_front_option* selected) {
         box.cut_top(used + 8.0f);
     }
     if (selected != nullptr && selected->help[0] != 0 && box.h > 30.0f) {
-        paint.fill({box.x, box.y - theme::kRule * 0.5f, box.w, theme::kRule}, theme::kLine);
-        box.cut_top(6.0f);
+        if (state.map_about[0] != 0) {
+            paint.fill({box.x, box.y - theme::kRule * 0.5f, box.w, theme::kRule}, theme::kLine);
+            box.cut_top(6.0f);
+        }
+
         paint.wrapped(box, selected->help, kSmallText, theme::kMuted, 15.0f);
     }
 }

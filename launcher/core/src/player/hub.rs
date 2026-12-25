@@ -80,7 +80,7 @@ fn string(data: &mut Vec<u8>, text: &str) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn send(stream: &mut impl Write, frame: &[u8]) -> Result<()> {
+fn send(stream: &mut impl Write, frame: &[u8]) -> Result<()> {
     stream
         .write_all(&(frame.len() as u32).to_be_bytes())
         .and_then(|_| stream.write_all(frame))
@@ -88,7 +88,7 @@ pub(crate) fn send(stream: &mut impl Write, frame: &[u8]) -> Result<()> {
         .map_err(|_| OFFLINE.into())
 }
 
-pub(crate) fn receive(stream: &mut impl Read) -> Result<Vec<u8>> {
+fn receive(stream: &mut impl Read) -> Result<Vec<u8>> {
     receive_bounded(stream, 8192)
 }
 
@@ -102,18 +102,6 @@ fn receive_bounded(stream: &mut impl Read, max: usize) -> Result<Vec<u8>> {
     let mut frame = vec![0; size];
     stream.read_exact(&mut frame).map_err(|_| OFFLINE)?;
     Ok(frame)
-}
-
-/// REGIONS is also available on older hubs, before account authentication.
-pub(crate) fn regions(stream: &mut (impl Read + Write)) -> Result<Vec<u8>> {
-    let offer = introduce(stream)?;
-    if offer & FEATURE_SERVERS == 0 {
-        return Err("This address is a game server. Add it by address.".into());
-    }
-    let mut request = vec![8];
-    string(&mut request, "rac3-60-1")?;
-    send(stream, &request)?;
-    receive_bounded(stream, 16384)
 }
 
 fn introduce(stream: &mut (impl Read + Write)) -> Result<u8> {

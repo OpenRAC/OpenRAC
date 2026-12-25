@@ -551,7 +551,7 @@ void test_back() {
     CHECK(session.find(OPENRAC_FRONT_DO_LEAVE_ONLINE).kind == OPENRAC_FRONT_DO_LEAVE_ONLINE);
 }
 
-// A room is left only after a yes, and the question starts on "No".
+// A room is left only after a yes, and the question starts on "NO".
 void test_leaving_a_room_is_asked() {
     Session session;
     session.world.state.stage = OPENRAC_FRONT_STAGE_ROOM;
@@ -1473,6 +1473,473 @@ void test_every_screen_draws() {
     openrac_say_in(1);
 }
 
+// ---- A server's rules ----
+
+constexpr const char* kPrivacy = "The operator sees your IP address.";
+
+// A list of `points` rules on one line, as a server sends them.
+std::string long_rules(int points) {
+    std::string out;
+
+    for (int n = 1; n <= points; ++n) {
+        out += (n > 1 ? " " : "") + std::to_string(n) + ". Rule number " + std::to_string(n)
+               + " of 2. and more, which is long enough to need a second row on most pictures.";
+    }
+
+    return out;
+}
+
+// Shows rules `id` with `text`, as the game does while a player is on the way in.
+void show_rules(openrac_front_state& state, std::uint32_t id, const char* text) {
+    openrac_front_rules& rules = state.rules;
+
+    rules = {};
+    rules.id = id;
+    rules.state = OPENRAC_FRONT_RULES_READY;
+    rules.rules = text;
+    rules.privacy = kPrivacy;
+    put(rules.server, "Metropolis Nights");
+    put(rules.address, "play.example.org:7770");
+}
+
+// Lets the box stand long enough for its buttons to answer.
+void settle(Session& session) {
+    Input idle;
+
+    idle.seconds = 0.4f;
+
+    for (int n = 0; n < 3; ++n) {
+        session.frame(idle);
+    }
+}
+
+// Returns the answer given to the rules on show, -1 for none.
+int rules_answer(Session& session, std::uint32_t id) {
+    const openrac_front_command command = session.find(OPENRAC_FRONT_DO_ANSWER_RULES);
+
+    return command.kind == OPENRAC_FRONT_DO_ANSWER_RULES && command.id == static_cast<int>(id)
+               ? command.value
+               : -1;
+}
+
+// Clicks on the text `label` of the last frame.
+void click_on(Session& session, std::string_view label) {
+    Input mouse;
+
+    mouse.device = Device::KEYBOARD;
+    mouse.has_pointer = true;
+
+    for (const Recorder::Line& line : session.canvas.lines) {
+        if (line.text == label) {
+            mouse.pointer = {line.at.x + line.wide * 0.5f, line.at.y + 6.0f};
+            // The hint at the bottom may have the same word.
+            break;
+        }
+    }
+
+    CHECK(mouse.pointer.x > 0.0f);
+    session.frame(mouse);
+    mouse.pointer_pressed = mouse.pointer_down = true;
+    session.frame(mouse);
+    mouse.pointer_pressed = mouse.pointer_down = false;
+    mouse.pointer_released = true;
+    session.frame(mouse);
+}
+
+// One press accepts, but not one made for the screen before; the answer is given once.
+void test_rules_are_accepted_once() {
+    Session session;
+
+    session.frame();
+    show_rules(session.world.state, 5, "Be kind.");
+    session.drop();
+    session.press(PRESS_ACCEPT);
+    session.press(PRESS_ACCEPT);
+    CHECK(rules_answer(session, 5) == -1);
+    settle(session);
+    CHECK(session.canvas.shows("Metropolis Nights") && session.canvas.shows("Be kind."));
+    CHECK(session.canvas.shows(kPrivacy) && session.canvas.shows("play.example.org:7770"));
+    CHECK(session.canvas.shows("OpenRAC does not run this server."));
+    session.press(PRESS_ACCEPT);
+    CHECK(rules_answer(session, 5) == 1);
+    session.press(PRESS_ACCEPT);
+    CHECK(rules_answer(session, 5) == -1 && !session.canvas.shows("Be kind."));
+
+    // The next question is a new one. Back says no.
+    show_rules(session.world.state, 6, "Be kind.");
+    session.world.state.rules.changed = session.world.state.rules.official = 1;
+    settle(session);
+    CHECK(session.canvas.shows("The rules changed since you accepted them."));
+    CHECK(!session.canvas.shows("OpenRAC does not run this server."));
+    CHECK(!session.canvas.shows("play.example.org:7770"));
+    session.press(PRESS_BACK);
+    CHECK(rules_answer(session, 6) == 0);
+    CHECK(session.front.screen() == OPENRAC_FRONT_ONLINE);
+
+    // The pad goes to the other button, the mouse clicks either.
+    show_rules(session.world.state, 7, "Be kind.");
+    settle(session);
+    session.press(PRESS_RIGHT);
+    session.press(PRESS_ACCEPT);
+    CHECK(rules_answer(session, 7) == 0);
+    show_rules(session.world.state, 8, "Be kind.");
+    settle(session);
+    click_on(session, "ACCEPT");
+    CHECK(rules_answer(session, 8) == 1);
+    show_rules(session.world.state, 9, "Be kind.");
+    settle(session);
+    click_on(session, "CANCEL");
+    CHECK(rules_answer(session, 9) == 0);
+}
+
+// Nothing can be accepted that is not there to read.
+void test_rules_that_are_not_there() {
+    Session session;
+
+    session.frame();
+    show_rules(session.world.state, 5, "");
+    session.world.state.rules.state = OPENRAC_FRONT_RULES_LOADING;
+    settle(session);
+    CHECK(session.canvas.shows("Reading the server's rules..."));
+    CHECK(!session.canvas.shows("ACCEPT"));
+    session.world.state.rules.state = OPENRAC_FRONT_RULES_FAILED;
+    settle(session);
+    CHECK(!session.canvas.shows("ACCEPT") && session.canvas.shows("RETRY"));
+    session.press(PRESS_ACCEPT);
+    CHECK(rules_answer(session, 5) == 1);
+
+    // The way out is open while they load.
+    show_rules(session.world.state, 6, "");
+    session.world.state.rules.state = OPENRAC_FRONT_RULES_LOADING;
+    settle(session);
+    session.press(PRESS_ACCEPT);
+    CHECK(rules_answer(session, 6) == 0);
+
+    // Rules read again have nothing to accept.
+    show_rules(session.world.state, 7, "Be kind.");
+    session.world.state.rules.review = 1;
+    settle(session);
+    CHECK(!session.canvas.shows("ACCEPT") && session.canvas.shows("CLOSE"));
+    session.press(PRESS_BACK);
+    CHECK(rules_answer(session, 7) == 0);
+}
+
+// Long rules are read to their end with the pad, the keyboard's keys, the wheel and a finger.
+void test_long_rules_scroll() {
+    const std::string text = long_rules(12);
+
+    for (const float width : {kNarrowWidth, kWideWidth}) {
+        const auto open = [&](Session& session, std::uint32_t id) {
+            show_rules(session.world.state, id, text.c_str());
+            settle(session);
+            CHECK(session.canvas.shows("1. Rule number 1 of 2. and more"));
+            CHECK(!session.canvas.shows(kPrivacy) && session.canvas.shows("READ ON"));
+        };
+        const auto read_to_end = [&](Session& session, const Input& input, int most) {
+            int tries = 0;
+
+            for (; tries < most && !session.canvas.shows(kPrivacy); ++tries) {
+                session.frame(input);
+                session.frame();
+            }
+
+            CHECK(tries > 0 && tries < most);
+        };
+
+        Session session(width);
+
+        session.frame();
+        std::uint32_t id = 1;
+
+        for (const std::uint32_t press : {PRESS_DOWN, PRESS_R1, PRESS_PAGE_DOWN, PRESS_END}) {
+            Input input;
+
+            input.presses = press;
+            input.seconds = 0.4f;
+            open(session, id);
+            read_to_end(session, input, 60);
+            // The buttons are there all the time.
+            CHECK(session.canvas.shows("ACCEPT"));
+            session.press(PRESS_ACCEPT);
+            CHECK(rules_answer(session, id) == 1);
+            ++id;
+        }
+
+        const Point middle{width * 0.5f, kPictureHeight * 0.5f};
+        Input wheel;
+
+        wheel.device = Device::KEYBOARD;
+        wheel.has_pointer = true;
+        wheel.pointer = middle;
+        wheel.wheel = -1.0f;
+        wheel.seconds = 0.4f;
+        open(session, id);
+        read_to_end(session, wheel, 60);
+        ++id;
+
+        open(session, id);
+        Input finger;
+
+        finger.device = Device::TOUCH;
+        finger.has_pointer = finger.touch = finger.pointer_down = finger.pointer_pressed = true;
+        finger.pointer = {middle.x, middle.y + 60.0f};
+        finger.seconds = 0.4f;
+        session.frame(finger);
+        finger.pointer_pressed = false;
+        finger.pointer_moved = true;
+
+        for (int n = 0; n < 60 && !session.canvas.shows(kPrivacy); ++n) {
+            finger.pointer.y -= 20.0f;
+            session.frame(finger);
+        }
+
+        CHECK(session.canvas.shows(kPrivacy));
+        CHECK(rules_answer(session, id) == -1);
+    }
+}
+
+// Before the first login there are no menus: the rules stand alone, and nothing is left of them.
+void test_rules_before_the_menus() {
+    Session session;
+
+    session.world.state = {};
+    show_rules(session.world.state, 5, "Be kind.");
+    settle(session);
+    CHECK(session.canvas.shows("Be kind.") && session.canvas.shows("ONLINE PLAY"));
+    CHECK(session.front.screen() == OPENRAC_FRONT_CLOSED);
+    session.press(PRESS_ACCEPT);
+    CHECK(rules_answer(session, 5) == 1);
+    session.world.state.rules = {};
+    session.frame();
+    CHECK(session.canvas.lines.empty());
+}
+
+// Any text fits its box in every language and on both widths, whatever the server wrote.
+void test_every_rules_box_draws() {
+    const std::string list = long_rules(14);
+    const std::string word(1000, 'W');
+    const std::array<const char*, 5> texts{"x", list.c_str(), word.c_str(), "1. 2. 3.", "2. 1. "};
+
+    for (int language = 1; language <= kLanguages; ++language) {
+        openrac_say_in(language);
+
+        for (const float width : {kNarrowWidth, kWideWidth}) {
+            for (const char* text : texts) {
+                for (int look = 0; look < 16; ++look) {
+                    Session session(width);
+
+                    session.frame();
+                    show_rules(session.world.state, 5, text);
+                    openrac_front_rules& rules = session.world.state.rules;
+
+                    rules.state = look % 4 == 3 ? OPENRAC_FRONT_RULES_READY : look % 4;
+                    rules.changed = rules.locked = look / 4 % 2;
+                    rules.review = look / 8;
+                    put(rules.server, look % 2 == 0 ? "" : "A server with quite a long name, 32");
+                    put(rules.address, std::string(253, 'a') + ":65535");
+                    settle(session);
+                    CHECK(lines_outside(session, -1) == 0);
+                    CHECK(!session.canvas.clipped() && session.canvas.broken == 0);
+                }
+            }
+        }
+    }
+
+    openrac_say_in(1);
+}
+
+// The list of servers ends with the row that adds one, and only a server of the player's goes.
+void test_a_players_own_servers() {
+    Session session;
+
+    session.world.state.server_count = 2;
+    session.world.servers[0].flags = OPENRAC_FRONT_SERVER_OFFICIAL;
+    session.world.servers[1].flags = OPENRAC_FRONT_SERVER_OWN;
+    session.frame();
+    session.open(OPENRAC_FRONT_SERVERS);
+    settle(session);
+    CHECK(session.canvas.shows("RULES") && session.canvas.shows("Add a server..."));
+    // The hub's servers and the player's own each stand under their heading, which takes no
+    // selection.
+    CHECK(session.canvas.shows("OFFICIAL") && session.canvas.shows("YOUR SERVERS"));
+    session.press(PRESS_START);
+    CHECK(session.find(OPENRAC_FRONT_DO_SHOW_RULES).key == session.world.servers[0].key);
+    session.press(PRESS_DOWN);
+    session.press(PRESS_START);
+    session.frame();
+    CHECK(session.find(OPENRAC_FRONT_DO_REMOVE_SERVER).kind == 0);
+    CHECK(session.canvas.shows("off your list?"));
+    session.press(PRESS_LEFT);
+    session.press(PRESS_ACCEPT);
+    CHECK(session.find(OPENRAC_FRONT_DO_REMOVE_SERVER).key == session.world.servers[1].key);
+    session.frame();
+    session.press(PRESS_DOWN);
+    session.press(PRESS_ACCEPT);
+    session.frame();
+    Input typed;
+
+    typed.typed = "play.example.org";
+    typed.has_keyboard = true;
+    session.frame(typed);
+    typed.typed.clear();
+    typed.edits = EDIT_ENTER;
+    session.frame(typed);
+    const openrac_front_command add = session.find(OPENRAC_FRONT_DO_ADD_SERVER);
+
+    CHECK(add.kind == OPENRAC_FRONT_DO_ADD_SERVER);
+    CHECK(std::string_view(add.text) == "play.example.org");
+
+    // With no server at all the row is still there.
+    session.world.state.server_count = 0;
+    session.frame();
+    session.press(PRESS_ACCEPT);
+    session.frame();
+    CHECK(session.canvas.shows("ADD A SERVER"));
+}
+
+// Fills every text of `world` a player or a server chooses to its last byte.
+void lengthen(World& world) {
+    const auto fill = []<std::size_t N>(char (&field)[N]) {
+        put(field, std::string(N - 1, 'W'));
+    };
+    const auto person = [&fill](openrac_front_person& each) {
+        fill(each.name);
+        fill(each.tag);
+        fill(each.clan);
+        fill(each.where);
+        fill(each.skin_name);
+        each.ping = 999;
+    };
+    std::ranges::for_each(world.friends, person);
+    std::ranges::for_each(world.people, person);
+    person(world.state.me);
+
+    for (openrac_front_server& server : world.servers) {
+        fill(server.name);
+        fill(server.region);
+        fill(server.offers);
+        fill(server.about);
+        server.players = server.capacity = 99999;
+    }
+    for (openrac_front_game& game : world.games) {
+        fill(game.name);
+        fill(game.host);
+        fill(game.map_name);
+        fill(game.mode_name);
+        fill(game.rules);
+        fill(game.reason);
+    }
+    for (openrac_front_room& room : world.rooms) {
+        fill(room.name);
+        room.players = 99999;
+    }
+    for (openrac_front_option& option : world.options) {
+        fill(option.label);
+        fill(option.value);
+        fill(option.help);
+    }
+    for (openrac_front_fact& fact : world.facts) {
+        fill(fact.label);
+        fill(fact.value);
+    }
+    for (openrac_front_result& result : world.results) {
+        person(result.person);
+    }
+
+    openrac_front_state& state = world.state;
+    fill(state.clan_name);
+    fill(state.clan_tag);
+    fill(state.voice_trouble);
+    fill(state.match.name);
+    fill(state.match.map_name);
+    fill(state.match.mode_name);
+    fill(state.match.rules);
+    fill(state.match.host_name);
+
+    for (auto& name : state.match.team_names) {
+        fill(name);
+    }
+}
+
+// Returns whether two texts of the last frame print over each other, or one leaves the picture.
+bool collides(const Recorder& canvas) {
+    std::vector<Area> texts;
+
+    // Every text follows its own shadow.
+    for (std::size_t n = 1; n < canvas.lines.size(); n += 2) {
+        const Recorder::Line& line = canvas.lines[n];
+        Area box{line.at.x, line.at.y, line.wide, 10.0f};
+
+        if (line.clip) {
+            box = intersect(box, *line.clip);
+        }
+        if (box.w > 0.0f && box.h > 0.0f) {
+            texts.push_back(box);
+        }
+    }
+
+    for (std::size_t n = 0; n < texts.size(); ++n) {
+        if (texts[n].x < 0.0f || texts[n].right() > canvas.width()) {
+            return true;
+        }
+        for (std::size_t m = n + 1; m < texts.size(); ++m) {
+            const Area both = intersect(texts[n], texts[m]);
+
+            if (both.w > 1.0f && both.h > 1.0f) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+// Long names keep out of each other's way on every screen.
+void test_long_texts_stay_apart() {
+    for (const float width : {kNarrowWidth, kWideWidth}) {
+        for (int screen = OPENRAC_FRONT_ONLINE; screen < OPENRAC_FRONT_SCREENS; ++screen) {
+            if (screen == OPENRAC_FRONT_PAGE) {
+                continue;
+            }
+
+            Session session(width);
+            lengthen(session.world);
+            session.world.state.stage =
+                screen == OPENRAC_FRONT_STAGING   ? OPENRAC_FRONT_STAGE_ROOM
+                : screen == OPENRAC_FRONT_LOADING ? OPENRAC_FRONT_STAGE_LOADING
+                : screen == OPENRAC_FRONT_RESULTS ? OPENRAC_FRONT_STAGE_RESULTS
+                                                  : OPENRAC_FRONT_STAGE_MENU;
+            session.frame();
+
+            if (session.world.state.stage == OPENRAC_FRONT_STAGE_MENU) {
+                session.open(screen);
+            }
+
+            settle(session);
+            CHECK(!collides(session.canvas));
+        }
+    }
+}
+
+// Rows that scroll end at the foot of their list, none of them cut in half.
+void test_scrolled_rows_are_whole() {
+    Session session;
+
+    session.frame();
+    session.open(OPENRAC_FRONT_SERVERS);
+    settle(session);
+
+    for (std::size_t n = 1; n < session.canvas.lines.size(); n += 2) {
+        const Recorder::Line& line = session.canvas.lines[n];
+
+        // The row after the last one is drawn too, wholly outside.
+        if (line.clip && line.at.y < line.clip->bottom()) {
+            CHECK(line.at.y >= line.clip->y);
+            CHECK(line.at.y + theme::kSmall <= line.clip->bottom() + 1.0f);
+        }
+    }
+}
+
 // Keep all lists long enough to expose the thumb, even on the widest screen.
 struct LongLists {
     std::array<openrac_front_person, 24> people{};
@@ -1680,6 +2147,7 @@ void test_a_long_page_scrolls() {
 // No order of presses, clicks and typed text breaks it, while lists change under the player.
 void test_any_order_of_presses() {
     std::mt19937 random(20'261'222);
+    const std::string rules = long_rules(9);
 
     for (const float width : {kNarrowWidth, kWideWidth}) {
         Session session(width);
@@ -1733,6 +2201,12 @@ void test_any_order_of_presses() {
                 session.front.describe(described(random() % 2 == 0 ? long_page() : quiet_page()));
             } else if (roll == 86) {
                 session.front.forget_description();
+            } else if (roll == 87) {
+                show_rules(
+                    state, random() % 3 == 0 ? 0 : static_cast<std::uint32_t>(n), rules.c_str()
+                );
+                state.rules.state = static_cast<int>(random() % 3);
+                state.rules.review = static_cast<int>(random() % 2);
             }
 
             input.device = static_cast<Device>(random() % 4);
@@ -1790,6 +2264,14 @@ int main() {
     test_a_long_page_scrolls();
     test_loading();
     test_every_screen_draws();
+    test_rules_are_accepted_once();
+    test_rules_that_are_not_there();
+    test_long_rules_scroll();
+    test_rules_before_the_menus();
+    test_every_rules_box_draws();
+    test_a_players_own_servers();
+    test_long_texts_stay_apart();
+    test_scrolled_rows_are_whole();
     test_pointer_on_each_screen();
     test_any_order_of_presses();
 

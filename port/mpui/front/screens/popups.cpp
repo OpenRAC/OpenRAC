@@ -89,11 +89,11 @@ void draw_quick_popup(Front& front) {
 void draw_prompt_popup(Front& front) {
     Ui& ui = front.ui();
     Memory& memory = front.memory();
-    const auto lines = front.paint().wrap(memory.prompt_help, kSmallText, 352.0f);
+    const auto lines = front.paint().wrap(memory.prompt_help, kSmallText, message_width(380.0f));
     const float high = static_cast<float>(lines.size()) * 16.0f;
-    Area area = begin_popup(front, "prompt", 380.0f, 122.0f + high, capitals(memory.prompt_title));
+    Area area = begin_message(front, "prompt", 380.0f, 72.0f + high, capitals(memory.prompt_title));
     front.paint()
-        .wrapped(area.cut_top(high + 6.0f), memory.prompt_help, kSmallText, theme::kMuted, 16.0f);
+        .wrapped(area.cut_top(high + 7.0f), memory.prompt_help, kSmallText, theme::kMuted, 16.0f);
     bool done = ui.text_field(
         area.cut_top(25.0f),
         "prompt text",
@@ -102,13 +102,10 @@ void draw_prompt_popup(Front& front) {
         memory.prompt_most,
         memory.prompt_secret
     );
-    area.cut_top(9.0f);
-    Area row = area.cut_top(26.0f);
-    const float half = (row.w - 10.0f) * 0.5f;
+    const Area row = area.cut_bottom(theme::kAnswer);
     const bool filled = memory.prompt.find_first_not_of(' ') != std::string::npos;
-    done = ui.button(row.cut_left(half), Icon::CHECK, say("OK"), filled) || done;
-    row.cut_left(10.0f);
-    bool closed = ui.button(row, Icon::CLOSE, say("Cancel"));
+    done = ui.button(answer_area(row, 2, 0), say("OK"), filled) || done;
+    bool closed = ui.button(answer_area(row, 2, 1), say("CANCEL"));
     ui.hints({{PRESS_ACCEPT, say("SELECT")}, {PRESS_BACK, say("CANCEL")}});
 
     if (ui.take(PRESS_BACK)) {
@@ -134,38 +131,35 @@ void draw_confirm_popup(Front& front) {
     Ui& ui = front.ui();
     Memory& memory = front.memory();
     const bool asks = memory.prompt_then.kind != OPENRAC_FRONT_DO_NOTHING;
-    const auto lines = front.paint().wrap(memory.prompt_help, kBodyText, 372.0f);
+    const auto lines = front.paint().wrap(memory.prompt_help, kBodyText, message_width(400.0f));
     const float high = std::min(static_cast<float>(lines.size()) * 18.0f, 216.0f);
     const float note = memory.prompt_note.empty() ? 0.0f : 20.0f;
     Area area =
-        begin_popup(front, "confirm", 400.0f, 92.0f + high + note, capitals(memory.prompt_title));
-    front.paint()
-        .wrapped(area.cut_top(high + 10.0f), memory.prompt_help, kBodyText, theme::kGold, 18.0f);
+        begin_message(front, "confirm", 400.0f, 40.0f + high + note, capitals(memory.prompt_title));
+    front.paint().wrapped(
+        area.cut_top(high + 1.0f), memory.prompt_help, kBodyText, theme::kGold, 18.0f, Align::CENTRE
+    );
 
     if (note > 0.0f) {
-        front.paint().text(area.cut_top(note), memory.prompt_note, kSmallText, theme::kMuted);
+        front.paint()
+            .text(area.cut_top(note), memory.prompt_note, kSmallText, theme::kMuted, Align::CENTRE);
     }
 
-    Area row = area.cut_top(26.0f);
-    const float half = (row.w - 10.0f) * 0.5f;
+    const Area row = area.cut_bottom(theme::kAnswer);
     bool closed = false;
 
-    // A question starts on "No", so a press too many does no harm.
+    // A question starts on "NO", so a press too many does no harm.
     if (asks) {
-        const Area yes = row.cut_left(half);
-        row.cut_left(10.0f);
-        ui.focus_first(make_id(say("No")));
+        ui.focus_first(make_id(say("NO")));
 
-        if (ui.button(yes, Icon::CHECK, say("Yes"))) {
+        if (ui.button(answer_area(row, 2, 0), say("YES"))) {
             front.send(memory.prompt_then);
             closed = true;
         }
 
-        closed = ui.button(row, Icon::CLOSE, say("No")) || closed;
+        closed = ui.button(answer_area(row, 2, 1), say("NO")) || closed;
     } else {
-        closed = ui.button(
-            Area{row.middle_x() - half * 0.5f, row.y, half, row.h}, Icon::CHECK, say("OK")
-        );
+        closed = ui.button(answer_area(row, 1, 0), say("OK"));
     }
 
     ui.hints({{PRESS_ACCEPT, say("SELECT")}, {PRESS_BACK, asks ? say("CANCEL") : say("CLOSE")}});
@@ -191,25 +185,25 @@ void draw_invitation_popup(Front& front) {
         return;
     }
 
-    Area area = begin_popup(front, "invitation", 400.0f, 122.0f, say("INVITATION"));
+    Area area = begin_message(front, "invitation", 400.0f, 80.0f, say("INVITATION"));
     Painter& paint = front.paint();
-    Area who = area.cut_top(20.0f);
-    paint.icon(Icon::FRIEND_ADD, who.cut_left(20.0f), 15.0f, theme::kFriend);
-    who.cut_left(4.0f);
-    paint.text(who, say("{0} invites you", invitation.from), kBodyText, theme::kBright);
-    paint.text(area.cut_top(20.0f), invitation.text, kBodyText, theme::kGold);
-    area.cut_top(8.0f);
-    Area row = area.cut_top(26.0f);
-    const float half = (row.w - 10.0f) * 0.5f;
+    draw_message_head(
+        front,
+        area.cut_top(20.0f),
+        Icon::FRIEND_ADD,
+        say("{0} invites you", invitation.from),
+        kBodyText,
+        theme::kFriend
+    );
+    paint.text(area.cut_top(20.0f), invitation.text, kBodyText, theme::kGold, Align::CENTRE);
+    const Area row = area.cut_bottom(theme::kAnswer);
     int answer = -1;
 
-    if (ui.button(row.cut_left(half), Icon::CHECK, say("Join"))) {
+    if (ui.button(answer_area(row, 2, 0), say("JOIN"))) {
         answer = 1;
     }
 
-    row.cut_left(10.0f);
-
-    if (ui.button(row, Icon::CLOSE, say("Decline"))) {
+    if (ui.button(answer_area(row, 2, 1), say("DECLINE"))) {
         answer = 0;
     }
 

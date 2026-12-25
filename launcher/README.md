@@ -156,17 +156,12 @@ the game you used last.
 
 ### Multiplayer server
 
-For Up Your Arsenal, **Settings > General > Browse servers** combines the hub with
-signed lists, typed addresses, DNS, LAN discovery and one-hop recommendations. Review a
-server's rules and privacy to add it to City Select and log in directly, even with the hub
-offline. **Use hub** restores the saved hub route. See [server discovery](docs/SERVER_DISCOVERY.md)
-for publishing lists and setting up local play.
-
 Settings, General, has a **Multiplayer server**: the address of the hub
 online play starts at, a host name or an IP address and a port,
 `hub.openrac.dev` and `7177` (the official OpenRAC hub) unless changed. The
 hub logs players in to their accounts and lists the game servers they pick
-from. Anyone can host one (the
+from. In Up Your Arsenal you choose a game server and accept its rules in the
+game itself. Anyone can host a hub (the
 [OpenRAC/Server](https://github.com/OpenRAC/Server) repository, "The hub" and
 "Self-hosting"); everyone playing together names the same one. **Reset to
 official** puts the official hub back. **Test connection** verifies the TLS

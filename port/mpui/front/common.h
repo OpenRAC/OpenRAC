@@ -71,7 +71,7 @@ std::string of_text(int count, int most);
 std::string minutes_text(int minutes);
 
 // Draws the chat's lines, the newest at the bottom, with the wheel and a finger scrolling back.
-void draw_chat_lines(Front& front, const Area& area, std::string_view name);
+void draw_chat_lines(Front& front, const Area& box, std::string_view name);
 // Draws the line to write in, its counter and its send button. Sends what is written.
 void draw_chat_entry(Front& front, const Area& area, std::string_view name);
 
@@ -101,9 +101,32 @@ Area begin_popup(
     Front& front, std::string_view name, float width, float height, std::string_view title = {}
 );
 
+// Starts a message box `width` wide with room for `height` between its margins. Its text and answers
+// stay off the edges, as in the game's own boxes. Ends with Ui::end_layer().
+Area begin_message(
+    Front& front, std::string_view name, float width, float height, std::string_view title = {}
+);
+
+// Returns how wide a text is in a message box `width` wide.
+float message_width(float width);
+
+// Returns where answer `n` of `count` is on `row`: all of one width, in the middle.
+Area answer_area(const Area& row, int count, int n);
+
+// Prints `text` with `icon` before it, both in the middle of `area`.
+void draw_message_head(
+    Front& front, const Area& area, Icon icon, std::string_view text, TextStyle style, Colour colour
+);
+
+// Draws the light that runs along the top of `area` while something goes on.
+void draw_wait(Front& front, const Area& area);
+
 // Draws the box for a screen's tabs along the top of `body` and takes it, with the gap under it, off
 // `body`. Returns the area inside.
 Area cut_tabs(Ui& ui, Area& body);
+
+// Prints how many a list holds at the right end of the tabs' box and takes it off `tabs`.
+void draw_count(Front& front, Area& tabs, std::string_view text);
 
 // Draws "`first`, `second`" as the next text of `box`, on up to four lines `pitch` apart when one
 // has no room, and takes the lines off `box`.

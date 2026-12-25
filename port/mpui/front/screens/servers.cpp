@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// SERVERS: every server the hub knows, the favourites, the ones played on lately and the ones with
-// friends on them, with what the selected one offers.
+// SERVERS: every server the hub knows and those the player added, the favourites, the ones played on
+// lately and the ones with friends on them, with what the selected one offers. The last row of ALL
+// adds a server by its address.
 
 #include <algorithm>
 #include <array>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "mpui/front/common.h"
@@ -16,6 +18,11 @@ namespace openrac::mpui::front {
 namespace {
 
 constexpr std::array<const char*, 4> kTabs{"servers|ALL", "FAVOURITES", "RECENT", "FRIENDS"};
+
+// The key of the row that adds a server. A server's own key is a digest of its address.
+constexpr std::uint64_t kAddKey = 1;
+// The longest address is a name of 253 characters; a command carries a little less with its port.
+constexpr int kLongestAddress = 250;
 
 // Whether `server` belongs on tab `tab`.
 bool on_tab(const openrac_front_server& server, int tab) {
@@ -29,6 +36,43 @@ bool on_tab(const openrac_front_server& server, int tab) {
         default:
             return true;
     }
+}
+
+// A row of the list: a server, the heading of a group, or the row that adds one.
+struct Row {
+    const openrac_front_server* server = nullptr;
+    const char* heading = nullptr;
+};
+
+// The list of tab `tab`: the servers of the hub, then the player's own, each under its heading.
+std::vector<Row> rows_of(const openrac_front_state& state, int tab) {
+    std::vector<Row> out;
+
+    for (const bool official : {true, false}) {
+        const std::size_t before = out.size();
+        out.push_back({nullptr, official ? say("OFFICIAL") : say("YOUR SERVERS")});
+
+        for (int n = 0; n < state.server_count; ++n) {
+            const openrac_front_server& server = state.servers[n];
+
+            if (on_tab(server, tab)
+                && ((server.flags & OPENRAC_FRONT_SERVER_OFFICIAL) != 0) == official) {
+                out.push_back({&server, nullptr});
+            }
+        }
+
+        // ALL ends with the row that adds one.
+        if (!official && tab == 0) {
+            out.push_back({});
+        }
+
+        // A group with nothing in it has no heading.
+        if (out.size() == before + 1) {
+            out.pop_back();
+        }
+    }
+
+    return out;
 }
 
 // The widths of the list's right columns, the same for the headings and the rows.
@@ -97,6 +141,46 @@ void draw_row(
     }
 }
 
+void draw_add_row(Front& front, const ListRow& row) {
+    Area line = row.area.inset(theme::kPad * 0.5f, 0.0f);
+
+    line.cut_right(8.0f);
+    line.cut_left(24.0f);
+    front.paint().text(
+        line, say("Add a server..."), kBodyText, row.item.focused ? theme::kBright : theme::kMuted
+    );
+}
+
+// Asks for the address of a server to add.
+void ask_address(Front& front) {
+    openrac_front_command add{};
+
+    add.kind = OPENRAC_FRONT_DO_ADD_SERVER;
+    front.ask(
+        say("ADD A SERVER"),
+        say("Write the server's address, like play.example.org or play.example.org:7770."),
+        add,
+        false,
+        kLongestAddress
+    );
+}
+
+// Runs the command on Start: a server the player added is removed, of another the rules are shown.
+void run_start(Front& front, const openrac_front_server& server) {
+    if ((server.flags & OPENRAC_FRONT_SERVER_OWN) == 0) {
+        front.send(OPENRAC_FRONT_DO_SHOW_RULES, 0, 0, server.key);
+        return;
+    }
+
+    openrac_front_command remove{};
+
+    remove.kind = OPENRAC_FRONT_DO_REMOVE_SERVER;
+    remove.key = server.key;
+    front.confirm(
+        say("REMOVE SERVER"), say("Do you want to take {0} off your list?", server.name), remove
+    );
+}
+
 // What the selected server is: its own words, then what it has.
 void draw_about(Front& front, Area area, const openrac_front_server& server) {
     Painter& paint = front.paint();
@@ -158,26 +242,20 @@ void draw_servers(Front& front, Area body) {
     Ui& ui = front.ui();
 
     Area top = cut_tabs(ui, body);
-    std::vector<int> shown;
-
-    for (int n = 0; n < state.server_count; ++n) {
-        if (on_tab(state.servers[n], memory.server_tab)) {
-            shown.push_back(n);
-        }
-    }
+    const std::vector<Row> list = rows_of(state, memory.server_tab);
+    const auto servers = static_cast<int>(std::ranges::count_if(list, [](const Row& row) {
+        return row.server != nullptr;
+    }));
 
     if (front.wide()) {
-        const std::string text =
-            say_count(static_cast<int>(shown.size()), "{0} server", "{0} servers");
-        const float room = front.paint().width(text, kSmallText) + theme::kPad;
-        front.paint().text(top.cut_right(room), text, kSmallText, theme::kMuted, Align::RIGHT);
+        draw_count(front, top, say_count(servers, "{0} server", "{0} servers"));
     }
 
     std::array<std::string_view, kTabs.size()> labels;
     std::ranges::transform(kTabs, labels.begin(), [](const char* tab) { return say(tab); });
     memory.server_tab = ui.tabs(top, labels, memory.server_tab);
 
-    const Area about = draw_box(ui, body.cut_bottom(52.0f));
+    const Area about = draw_text_box(ui, body.cut_bottom(52.0f));
     body.cut_bottom(theme::kGap);
     const Area table = draw_box(ui, body);
     const Columns columns{
@@ -187,7 +265,7 @@ void draw_servers(Front& front, Area body) {
     // The headings stand over their columns.
     const Area rows = draw_heading(ui, table, "");
     Area head = Area{table.x, table.y, table.w, theme::kRow}.inset(theme::kPad * 0.5f, 0.0f);
-    head.w -= 8.0f;
+    head.cut_right(Ui::bar_width(rows, static_cast<int>(list.size())));
     front.paint()
         .text(head.cut_right(columns.ping), say("PING"), kHeadingText, theme::kGold, Align::RIGHT);
     front.paint().text(
@@ -202,30 +280,44 @@ void draw_servers(Front& front, Area body) {
 
     ListSpec spec;
     spec.name = "servers";
-    spec.count = static_cast<int>(shown.size());
-    spec.key = [&](int n) {
-        return state.servers[shown[static_cast<std::size_t>(n)]].key;
+    spec.count = static_cast<int>(list.size());
+    spec.key = [&list](int n) {
+        const Row& row = list[static_cast<std::size_t>(n)];
+        return row.server != nullptr ? row.server->key : kAddKey;
+    };
+    spec.heading = [&list](int n) {
+        return list[static_cast<std::size_t>(n)].heading != nullptr;
     };
     spec.empty = memory.server_tab == 1   ? say("Mark a server with a star to keep it here")
                  : memory.server_tab == 2 ? say("The servers you play on appear here")
-                 : memory.server_tab == 3 ? say("No friend is on another server now")
-                 : state.searching != 0   ? say("Looking for servers...")
-                                          : say("No server answers. Check your connection");
+                                          : say("No friend is on another server now");
     const ListResult result = ui.list(rows, spec, [&](const ListRow& row) {
-        draw_row(front, row, state.servers[shown[static_cast<std::size_t>(row.index)]], columns);
+        const Row& what = list[static_cast<std::size_t>(row.index)];
+
+        if (what.heading != nullptr) {
+            front.paint().text(
+                row.area.inset(theme::kPad * 0.5f, 0.0f), what.heading, kSmallText, theme::kMuted
+            );
+        } else if (what.server != nullptr) {
+            draw_row(front, row, *what.server, columns);
+        } else {
+            draw_add_row(front, row);
+        }
     });
 
-    const openrac_front_server* selected =
-        result.cursor >= 0 ? &state.servers[shown[static_cast<std::size_t>(result.cursor)]]
-                           : nullptr;
+    const Row cursor = result.cursor >= 0 && result.cursor < spec.count
+                           ? list[static_cast<std::size_t>(result.cursor)]
+                           : Row{nullptr, ""};
+    const openrac_front_server* selected = cursor.server;
+    const bool adds = selected == nullptr && cursor.heading == nullptr;
 
     if (selected == nullptr) {
-        front.paint().text(
-            about,
-            say("Every OpenRAC server listed here plays with every version of the game."),
-            kSmallText,
-            theme::kMuted
-        );
+        const char* note =
+            servers > 0 || memory.server_tab != 0
+                ? say("Every OpenRAC server listed here plays with every version of the game.")
+            : state.searching != 0 ? say("Looking for servers...")
+                                   : say("No server answers. Check your connection");
+        front.paint().text(about, note, kSmallText, theme::kMuted);
     } else {
         draw_about(front, about, *selected);
     }
@@ -234,7 +326,11 @@ void draw_servers(Front& front, Area body) {
     const bool favourite =
         selected != nullptr && (selected->flags & OPENRAC_FRONT_SERVER_FAVOURITE) != 0;
 
-    if (result.chosen >= 0) {
+    const bool own = selected != nullptr && (selected->flags & OPENRAC_FRONT_SERVER_OWN) != 0;
+
+    if (result.chosen >= 0 && adds) {
+        ask_address(front);
+    } else if (result.chosen >= 0 && selected != nullptr) {
         // Choosing the server one is on goes back to its menu.
         if (here) {
             front.back();
@@ -246,17 +342,30 @@ void draw_servers(Front& front, Area body) {
         ui.sound(SOUND_SELECT);
         front.send(OPENRAC_FRONT_DO_FAVOURITE, 0, favourite ? 0 : 1, selected->key);
     }
+
+    if (selected != nullptr && ui.take(PRESS_START)) {
+        ui.sound(SOUND_SELECT);
+        run_start(front, *selected);
+    }
+
     if (ui.take(PRESS_CIRCLE)) {
         ui.sound(SOUND_SELECT);
         front.send(OPENRAC_FRONT_DO_REFRESH, OPENRAC_FRONT_SERVERS);
     }
 
-    ui.hints(
-        {{PRESS_ACCEPT, here ? say("SELECT") : say("CONNECT"), selected != nullptr},
-         {PRESS_SQUARE, favourite ? say("REMOVE STAR") : say("FAVOURITE"), selected != nullptr},
-         {PRESS_CIRCLE, say("REFRESH")},
-         {PRESS_BACK, say("BACK")}}
-    );
+    std::vector<Hint> hints{
+        {PRESS_ACCEPT, here || adds ? say("SELECT") : say("CONNECT"), selected != nullptr || adds},
+        {PRESS_SQUARE, favourite ? say("REMOVE STAR") : say("FAVOURITE"), selected != nullptr},
+        {PRESS_START, own ? say("REMOVE") : say("RULES"), selected != nullptr},
+        {PRESS_BACK, say("BACK")}
+    };
+
+    // The list renews itself, so a narrow picture leaves this one out: three do not fit there.
+    if (front.wide()) {
+        hints.push_back({PRESS_CIRCLE, say("REFRESH")});
+    }
+
+    ui.hints(std::move(hints));
 }
 
 }  // namespace openrac::mpui::front

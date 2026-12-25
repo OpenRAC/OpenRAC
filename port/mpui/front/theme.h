@@ -47,6 +47,7 @@ inline constexpr Colour kTeams[8] = {
 
 // Measures, in units.
 inline constexpr float kRow = 22.5f;           // A row's pitch, the game's.
+inline constexpr float kAnswer = 28.0f;        // An answer of a message box.
 inline constexpr float kRowSmall = 18.0f;      // A row of chat or of a dense list.
 inline constexpr float kPad = 8.0f;            // Between a panel's edge and what it holds.
 inline constexpr float kGap = 6.0f;            // Between two panels.

@@ -31,7 +31,7 @@ void draw_game(Front& front, Area area) {
     Painter& paint = front.paint();
     CommandBox commands(ui, area.cut_right(front.wide() ? 196.0f : 168.0f), 4);
     area.cut_right(theme::kGap);
-    Area box = draw_box(ui, area);
+    Area box = draw_text_box(ui, area);
 
     Area title = box.cut_top(theme::kRow);
     const float wide = paint.text(
@@ -252,8 +252,8 @@ void draw_staging(Front& front, Area body) {
 
     // ---- The players ----
 
-    const Columns columns = wide ? Columns{22.0f, 98.0f, 72.0f, 44.0f, 36.0f}
-                                 : Columns{24.0f, 100.0f, 72.0f, 46.0f, 40.0f};
+    const Columns columns = wide ? Columns{22.0f, 98.0f, 80.0f, 44.0f, 36.0f}
+                                 : Columns{24.0f, 96.0f, 80.0f, 46.0f, 40.0f};
     Area table = draw_box(ui, body);
     draw_footer(front, table.cut_bottom(23.0f));
     table.cut_bottom(3.0f);
@@ -368,14 +368,18 @@ void draw_picker_popup(Front& front) {
         }
     }
 
-    // The teams stand side by side, each with its mark.
+    // The teams stand side by side, each with its mark, at most four in a row.
     if (teams) {
-        Area strip = area.cut_top(30.0f);
-        area.cut_top(6.0f);
+        constexpr int kAcross = 4;
         const int count = std::min(state.match.teams, 8);
-        const float wide = strip.w / static_cast<float>(count);
+        const float wide = area.w / static_cast<float>(std::min(count, kAcross));
+        Area strip;
 
         for (int team = 0; team < count; ++team) {
+            if (team % kAcross == 0) {
+                strip = area.cut_top(30.0f);
+            }
+
             const Area cell = strip.cut_left(wide).inset(2.0f, 1.0f);
             const Item it =
                 ui.item(make_id("team", static_cast<std::uint64_t>(team)), cell, true, false);
@@ -392,10 +396,10 @@ void draw_picker_popup(Front& front) {
             }
 
             draw_team(front, {cell.x + 13.0f, cell.middle_y()}, team, 10.0f);
-            Area words = cell.inset(5.0f, 0.0f);
-            words.cut_left(18.0f);
+            Area words = cell.inset(theme::kPad, 0.0f);
+            words.cut_left(15.0f);
             paint.text(
-                words.cut_right(16.0f),
+                words.cut_right(12.0f),
                 std::to_string(count_on),
                 kSmallText,
                 theme::kMuted,
@@ -409,6 +413,8 @@ void draw_picker_popup(Front& front) {
                 front.send(OPENRAC_FRONT_DO_TEAM, seat, team);
             }
         }
+
+        area.cut_top(6.0f);
     }
 
     ListSpec spec;

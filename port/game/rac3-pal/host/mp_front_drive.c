@@ -17,6 +17,7 @@
 #include "mp_menus.h"
 #include "mp_net_internal.h"
 #include "mp_rooms.h"
+#include "mp_rules.h"
 #include "mp_servers.h"
 #include "mp_text.h"
 #include "mpui/words.h"
@@ -436,15 +437,6 @@ static void play_again(void) {
 
 /* ---- Other servers ---- */
 
-/* Returns whether `address` ("host" or "host:port") names this server. */
-static int is_at(const mp_server_row* row, const char* address) {
-    char full[270];
-
-    snprintf(full, sizeof full, "%s:%d", row->host, row->port);
-
-    return strcmp(address, full) == 0 || strcmp(address, row->host) == 0;
-}
-
 /* Goes to the server in row `n` of the browser. Returns 0 when the player cannot. */
 static int enter_server(int n) {
     int count;
@@ -455,42 +447,60 @@ static int enter_server(int n) {
         return 0;
     }
 
-    const int index = rows[n].index;
     char text[192];
 
     openrac_say_with(
         text, sizeof text, "Connecting to {0}...", (const char* const[]){rows[n].name, NULL}
     );
 
-    if (index < 0 || !mp_net_city_enter(index)) {
-        say(OPENRAC_FRONT_NOTICE_ERROR,
-            "SERVERS",
-            "Add this server in the launcher to play on it.");
+    if (!mp_net_city_enter(rows[n].index)) {
+        say(OPENRAC_FRONT_NOTICE_ERROR, "SERVERS", "You cannot go to another server now.");
         return 0;
     }
 
     wait_for(WAIT_SERVER, SERVER_WAIT_MS, "SERVERS", text);
-    g_wait.server = index;
+    /* The row's number may change while the player waits; its place in the game's list does not. */
+    g_wait.server = mp_net_city_slot(rows[n].index);
 
     return 1;
 }
 
-/* Goes to the server at `address`, then into the game `code` or the one `hex` plays. */
-static void follow(const char* address, const char* code, const char* hex) {
-    int count;
-    const mp_server_row* rows = mp_servers(&count);
-    int found = -1;
+/* Adds the server at `address`, unless it is listed. Returns its row, or -1 when it cannot be. */
+static int add_server(const char* address, const char* title) {
+    const int added = mp_servers_add(address);
 
-    for (int n = 0; n < count; n++) {
-        found = is_at(&rows[n], address) ? n : found;
+    if (added == SERVER_BAD_ADDRESS) {
+        say(OPENRAC_FRONT_NOTICE_ERROR,
+            title,
+            "This is not a server's address. Write it like play.example.org or "
+            "play.example.org:7770.");
+    } else if (added == SERVER_LIST_FULL) {
+        say(OPENRAC_FRONT_NOTICE_ERROR,
+            title,
+            "Your list of servers is full. Remove one you added first.");
+    }
+
+    return added < 0 ? -1 : added;
+}
+
+/* Goes to the server at `address`, then into the game `code` or the one `hex` plays. A server that
+ * is new here joins the list, and the way in shows its rules. */
+static void follow(const char* address, const char* code, const char* hex) {
+    int found = mp_servers_find(address);
+
+    if (found < 0) {
+        found = add_server(address, "JOIN GAME");
     }
 
     if (found < 0) {
-        say(OPENRAC_FRONT_NOTICE_ERROR, "JOIN GAME", "Their server is not in your list.");
         return;
     }
-    if (rows[found].index >= 0 && rows[found].index == net_login.region
-        && srv.login == LOGIN_READY) {
+
+    if (found == net_login.region && srv.login == LOGIN_READY) {
+        if (code[0] == 0 && hex[0] == 0) {
+            return;
+        }
+
         wait_for(WAIT_FOLLOW, FOLLOW_WAIT_MS, "JOIN GAME", "Looking for the game...");
     } else if (!enter_server(found)) {
         return;
@@ -505,22 +515,18 @@ static int own_address(char* out, size_t size) {
     int count;
     const mp_server_row* rows = mp_servers(&count);
 
-    for (int n = 0; n < count; n++) {
-        if (rows[n].index >= 0 && rows[n].index == net_login.region) {
-            snprintf(
-                out,
-                size,
-                "%s:%d%s%s",
-                rows[n].host,
-                rows[n].port,
-                room.in ? " " : "",
-                room.in ? room.code : ""
-            );
-            return 1;
-        }
+    const int region = net_login.region;
+
+    if (region < 0 || region >= count) {
+        return 0;
     }
 
-    return 0;
+    char address[MP_ADDRESS_BYTES];
+
+    mp_net_address(address, rows[region].host, rows[region].port);
+    snprintf(out, size, "%s%s%s", address, room.in ? " " : "", room.in ? room.code : "");
+
+    return 1;
 }
 
 /* ---- Waiting ---- */
@@ -591,6 +597,13 @@ static void tick_wait(void) {
     if (g_wait.kind == WAIT_NONE) {
         return;
     }
+
+    /* The time the player reads a server's rules is not the server's. */
+    if (mp_rules_waiting()) {
+        g_wait.until = mp_net_host_ms() + SERVER_WAIT_MS;
+        return;
+    }
+
     if (g_wait.kind != WAIT_QUICK && mp_net_host_ms() > g_wait.until) {
         const enum wait_kind kind = g_wait.kind;
 
@@ -610,8 +623,8 @@ static void tick_wait(void) {
             /* The server's own refusal, or its password, is shown instead. */
             if (rac3_mp_ui_message_waits() || g_password.id != 0) {
                 stop_waiting();
-            } else if (srv.login == LOGIN_READY && net_login.region == g_wait.server
-                       && !srv.locked) {
+            } else if (srv.login == LOGIN_READY && net_login.region >= 0
+                       && mp_net_city_slot(net_login.region) == g_wait.server && !srv.locked) {
                 g_games_asked = g_people_asked = 0;
                 ask_games();
 
@@ -653,28 +666,33 @@ static void tick_wait(void) {
 
 /* ---- Invitations ---- */
 
-/* Joins the game of an invitation the player opened in the launcher while this one runs, once. The
- * launcher keeps naming it for ten minutes, so the game just left is not joined again. */
+/* An invitation the player accepted here, which the launcher then has as opened too. */
+static char g_accepted[MP_ADDRESS_BYTES + 34];
+
+/* Goes where the player asked in the launcher to go, once for each time they asked. */
 static void tick_opened(void) {
-    static char taken[33];
+    static unsigned taken;
+    char asked[sizeof g_accepted];
 
-    if (room.in) {
-        rac3_front_copy(taken, sizeof taken, room.code);
-        return;
-    }
-    if (g_wait.kind != WAIT_NONE) {
+    if (room.in || g_wait.kind != WAIT_NONE || mp_rules_waiting()) {
         return;
     }
 
-    const char* code = mp_filters_invitation();
+    const mp_opened* opened = mp_filters_invitation();
 
-    if (code[0] == 0 || strcmp(code, taken) == 0) {
+    if (opened->serial == 0 || opened->serial == taken) {
         return;
     }
 
-    rac3_front_copy(taken, sizeof taken, code);
-    wait_for(WAIT_FOLLOW, FOLLOW_WAIT_MS, "JOIN GAME", "Looking for the game...");
-    rac3_front_copy(g_wait.code, sizeof g_wait.code, code);
+    taken = opened->serial;
+    snprintf(asked, sizeof asked, "%s %s", opened->address, opened->code);
+
+    if (strcmp(asked, g_accepted) == 0) {
+        g_accepted[0] = 0;
+        return;
+    }
+
+    follow(opened->address, opened->code, "");
 }
 
 /* The invitation on show, whichever way it came. */
@@ -766,7 +784,17 @@ static void answer_invitation(uint32_t id, int accept) {
             break;
         case 2:
             if (accept) {
-                openrac_social_open(g_invitation.note);
+                /* The launcher then answers the server that the player was invited. */
+                if (openrac_social_open(g_invitation.note)) {
+                    snprintf(
+                        g_accepted,
+                        sizeof g_accepted,
+                        "%s %s",
+                        g_invitation.target,
+                        g_invitation.code
+                    );
+                }
+
                 follow(g_invitation.target, g_invitation.code, "");
             } else {
                 openrac_social_decline(g_invitation.note);
@@ -1137,10 +1165,10 @@ static void favourite(uint64_t key, int on) {
     int count;
     const mp_server_row* rows = mp_servers(&count);
     const int n = rac3_front_server(key);
-    char address[270];
+    char address[MP_ADDRESS_BYTES];
 
     if (n >= 0) {
-        snprintf(address, sizeof address, "%s:%d", rows[n].host, rows[n].port);
+        mp_net_address(address, rows[n].host, rows[n].port);
         check(
             on ? openrac_social_favourite(address) : openrac_social_unfavourite(address),
             "FAVOURITE"
@@ -1162,6 +1190,56 @@ static void say_line(int team, int quick, const char* text) {
     }
 }
 
+/* Adds the server the player wrote and goes there. */
+static void add_and_enter(const char* text) {
+    const int added = add_server(text, "ADD A SERVER");
+
+    if (added >= 0) {
+        enter_server(added);
+    }
+}
+
+static void show_rules(uint64_t key) {
+    int count;
+    const mp_server_row* rows = mp_servers(&count);
+    const int n = rac3_front_server(key);
+
+    if (n >= 0) {
+        mp_rules_review(rows[n].host, rows[n].port);
+    }
+}
+
+/* Whether what the player chose needs the server whose rules they declined. */
+static int needs_server(const openrac_front_command* command) {
+    switch (command->kind) {
+        case OPENRAC_FRONT_DO_QUICK_MATCH:
+        case OPENRAC_FRONT_DO_CREATE_GAME:
+            return 1;
+        case OPENRAC_FRONT_DO_OPENED:
+        case OPENRAC_FRONT_DO_REFRESH:
+            return command->id == OPENRAC_FRONT_FIND || command->id == OPENRAC_FRONT_CREATE
+                   || command->id == OPENRAC_FRONT_LOBBY;
+        default:
+            return 0;
+    }
+}
+
+/* Asks again for the rules the player declined, now that they want to play there. Returns 1 when
+ * the question comes first. */
+static int asks_rules(const openrac_front_command* command) {
+    if (srv.stream != NULL || !needs_server(command) || !mp_rules_refused()) {
+        return 0;
+    }
+
+    mp_rules_forget_answer();
+    net_login.tried_ms = 0;
+    mp_net_srv_ensure();
+    wait_for(WAIT_SERVER, SERVER_WAIT_MS, "SERVERS", "Connecting to the server...");
+    g_wait.server = net_login.region >= 0 ? mp_net_city_slot(net_login.region) : -1;
+
+    return command->kind != OPENRAC_FRONT_DO_OPENED;
+}
+
 static void quick_match(void) {
     /* The search wants a free seat for each player here. */
     GREF(uint8_t, NET_SECOND_SEAT) = rac3_front_seats() == 2;
@@ -1176,7 +1254,7 @@ static void quick_match(void) {
 static void carry_out(const openrac_front_command* command) {
     gaddr screen = 0;
 
-    if (rac3_front_settings_command(command) || person_command(command)) {
+    if (rac3_front_settings_command(command) || person_command(command) || asks_rules(command)) {
         return;
     }
 
@@ -1197,6 +1275,15 @@ static void carry_out(const openrac_front_command* command) {
             break;
         case OPENRAC_FRONT_DO_CONNECT:
             enter_server(rac3_front_server(command->key));
+            break;
+        case OPENRAC_FRONT_DO_ADD_SERVER:
+            add_and_enter(command->text);
+            break;
+        case OPENRAC_FRONT_DO_REMOVE_SERVER:
+            mp_servers_remove(rac3_front_server(command->key));
+            break;
+        case OPENRAC_FRONT_DO_SHOW_RULES:
+            show_rules(command->key);
             break;
         case OPENRAC_FRONT_DO_FAVOURITE:
             favourite(command->key, command->value);
@@ -1291,8 +1378,24 @@ static void answer_notice(uint32_t id, int accept, const char* text) {
     }
 }
 
+/* Takes the player's answer about a server's rules. Without them there is no way in: what waits
+ * for it ends, and the list offers the other servers. */
+static void answer_rules(uint32_t id, int accept) {
+    const int waited = mp_rules_waiting();
+
+    mp_rules_answer(id, accept);
+
+    if (waited && !accept && mp_rules()->id == id) {
+        cancel();
+        openrac_front_open(OPENRAC_FRONT_SERVERS);
+    }
+}
+
 void rac3_front_command(const openrac_front_command* command) {
     switch (command->kind) {
+        case OPENRAC_FRONT_DO_ANSWER_RULES:
+            answer_rules((uint32_t)command->id, command->value);
+            return;
         case OPENRAC_FRONT_DO_ANSWER_NOTICE:
             answer_notice((uint32_t)command->id, command->value, command->text);
             return;
@@ -1342,6 +1445,24 @@ void rac3_front_unlock(gaddr mgr) {
     }
 }
 
+/* Tells the launcher which server the player plays on, once for each: its list of recent ones. */
+static void remember_server(void) {
+    static char last[MP_ADDRESS_BYTES];
+    char address[MP_ADDRESS_BYTES];
+    const int region = net_login.region;
+
+    if (srv.login != LOGIN_READY || region < 0 || region >= lobby.regions_count) {
+        return;
+    }
+
+    mp_net_address(address, mp_net_city_host(&lobby.regions[region]), lobby.regions[region].port);
+
+    if (strcmp(address, last) != 0) {
+        rac3_front_copy(last, sizeof last, address);
+        openrac_social_recent(address);
+    }
+}
+
 /* Keeps what the open screen shows fresh. */
 static void refresh_lists(void) {
     const int64_t now = mp_net_host_ms();
@@ -1357,6 +1478,8 @@ static void refresh_lists(void) {
     if (now >= g_profile_next) {
         read_profile(!g_profile_renewed);
     }
+
+    remember_server();
 }
 
 /* Walks the lobby back to its hub and out of it, where the game asks whether to log out. */
@@ -1460,7 +1583,7 @@ void rac3_front_fill_messages(openrac_front_state* state) {
         state->notice = g_password;
     } else if (g_message.id != 0) {
         state->notice = g_message;
-    } else if (g_wait.kind != WAIT_NONE && g_wait.kind != WAIT_QUICK) {
+    } else if (g_wait.kind != WAIT_NONE && g_wait.kind != WAIT_QUICK && !mp_rules_waiting()) {
         state->notice = g_wait.notice;
     }
 

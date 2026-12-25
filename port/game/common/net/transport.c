@@ -58,12 +58,12 @@ struct openrac_ticket {
 
 /* Each connection owns the memory that mbedTLS may still reference on retry. */
 struct openrac_transport {
-    socket_handle fd;                             /* Nonblocking for the whole session. */
-    int plain;                                    /* Only by explicit endpoint configuration. */
-    int ready;                                    /* No login data before authentication. */
-    int self_signed;                              /* Pin after CertificateVerify and Finished. */
-    int64_t deadline;                             /* Monotonic milliseconds. */
-    char endpoint[ENDPOINT_SIZE];                 /* Normalized host and port, never resolved IP. */
+    socket_handle fd;             /* Nonblocking for the whole session. */
+    int plain;                    /* Only by explicit endpoint configuration. */
+    int ready;                    /* No login data before authentication. */
+    int self_signed;              /* Pin after CertificateVerify and Finished. */
+    int64_t deadline;             /* Monotonic milliseconds. */
+    char endpoint[ENDPOINT_SIZE]; /* Normalized host and port, never resolved IP. */
     char certificate[HASH_SIZE];
     char expected[HASH_SIZE], peer[HASH_SIZE];    /* SHA-256 of the leaf SubjectPublicKeyInfo. */
     const char* error;                            /* Static text for the player. */
@@ -230,6 +230,10 @@ static int hash_hex(const uint8_t* data, size_t size, char out[HASH_SIZE]) {
 
     out[HASH_SIZE - 1] = 0;
     return 1;
+}
+
+int openrac_transport_hash(const void* data, size_t size, char out[65]) {
+    return hash_hex(data, size, out);
 }
 
 /* Checks the self-signature as well as the issuer, before allowing a private host's first pin. */
@@ -492,7 +496,7 @@ static int handshake(openrac_transport* stream) {
     }
 
     if (stream->expected[0] && strcmp(stream->peer, stream->expected)) {
-        stream->error = "The server key changed. Check the fingerprint in the launcher.";
+        stream->error = "The server's key changed.";
         return 0;
     }
     stream->error = openrac_check_pin(endpoint, fingerprint, stream->self_signed);

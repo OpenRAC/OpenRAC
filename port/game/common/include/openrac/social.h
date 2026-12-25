@@ -126,7 +126,7 @@ int openrac_social_block(const char* name_or_key);
 int openrac_social_unblock(const char* key);
 /* Invite a friend to a server with an optional six-character room code after a space. */
 int openrac_social_invite(const char* key, const char* location);
-/* Select the reviewed server of a current invitation. Never connects automatically. */
+/* Tell the launcher that the player follows a current invitation: `invited` answers for it then. */
 int openrac_social_open(const char* note_id);
 /* Start a clan with a name and up to five tag characters. */
 int openrac_social_clan_create(const char* name, const char* tag);

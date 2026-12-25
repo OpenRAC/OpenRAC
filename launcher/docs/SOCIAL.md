@@ -33,10 +33,11 @@ Discord also requires the separate sharing permission in Settings.
 
 Send an invitation with a server address and an optional six-character room
 code, for example `game.example.org:7770 ABC234`. It expires after ten minutes.
-Only invitations carry room codes. **Join game** selects the exact server you
-already reviewed. Review an unfamiliar server in the browser first. Start the
-game and go online. A code selects the matching room in the game list. Without
-a code you reach the lobby. You still decide whether to join. Room passwords,
+Only invitations carry room codes. **Join game** hands the invitation to the
+game, and **Select server** hands it a server. Go online in Up Your Arsenal
+within ten minutes: it goes to that server and shows its rules, which you
+accept there. A code selects the matching room in the game list. Without a
+code you reach the lobby. You still decide whether to join. Room passwords,
 blocks and other entry conditions apply.
 
 ## Players and clans
@@ -61,14 +62,7 @@ Leaving as leader hands control to the next member. A clan holds 16 players.
 Keep the selected hub first in **Servers**. Choose up to two mirrors supported
 by its operator. Check the waiting count before retiring a mirror. Refresh
 after a conflict with another device. Favourites and recent servers each hold
-32 addresses. Removing a favourite leaves your server review intact.
-
-Only the reviewed cities carry the launcher's saved region, lock flag and last
-probe time into the game. A changed policy requires another review. An official
-signed listing must include a [publisher-approved](SERVER_DISCOVERY.md) ban list key (`banList`),
-a future Unix expiry in seconds (`followedUntil`) and a public HTTPS
-`deletionPolicy`. The publisher can remove an entry in a newer signed list.
-You may still review a server independently.
+32 addresses. You choose a game server and accept its rules in the game.
 
 Save a **Ranking hub** that knows your account and accepts signed results.
 Leave it blank to use the game's normal rankings. The choice applies at the
@@ -164,8 +158,12 @@ card numbers and an empty label to hide the card. `met2` supplies names
 for signed match participants. `index2` and `rank2` read rankings.
 The game cannot sign arbitrary data, export the list key or initiate recovery.
 
-The original city catalogue stays at version 1. The optional
-`OPENRAC_SERVER_STATUS` value begins with `1` followed by newline-separated
-rows of slot, pinned key, lock and milliseconds, separated by tabs. See
-[mp_city_status.h](../../port/game/rac3-pal/host/mp_city_status.h) for reads.
-Unknown lock is -1 and a missing timing is zero.
+`invitation` (no argument) answers where the player asked to go last, with
+**Join game** or **Select server**: `SERIAL ADDRESS` or `SERIAL ADDRESS CODE`,
+such as `1798000000 game.example.org:7770 ABC234` or `1798000001 [::1]:7770`.
+The answer is empty when there is none or it is older than ten minutes. It is
+at most 300 bytes. The serial grows by one at each opening, so the game
+follows each once, also when the same invitation is opened twice. The first
+one is the time in seconds, so a launcher started again does not repeat a
+serial. The address may be new to the player: show the server's rules before
+going there.

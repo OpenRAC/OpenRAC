@@ -92,7 +92,7 @@ The check fields in `src/mp_core/net/ladder.c:242-260` supply no extra counters.
 ## Verified records
 
 The [verified index](MP_PROTOCOL.md#medius-reads) has nine columns, sometimes
-padded to 100. A selected launcher index takes precedence. A direct or catalog server
+padded to 100. A selected launcher index takes precedence. A direct or hubless server
 needs an INDEX announcement to provide a local ranking. Verified ID 0 sorts by
 points, and IDs 100-108 sort by the corresponding column.
 

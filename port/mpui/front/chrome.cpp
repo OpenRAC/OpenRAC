@@ -162,8 +162,8 @@ Area draw_popup_frame(Ui& ui, const Area& box, std::string_view title) {
 
     const Area band{box.x + 24.0f, box.y + kBandEdge, box.w - 48.0f, kBandHigh};
     paint.text(band, title, {Font::WIDE, theme::kHeading}, theme::kGold, Align::CENTRE);
-    Area inside = box.inset(14.0f, 0.0f);
-    inside.cut_top(kBandEdge + kBandHigh + 8.0f);
+    Area inside = box.inset(kPopupInset, 0.0f);
+    inside.cut_top(kBandEdge + kBandHigh + 11.0f);
     inside.cut_bottom(kBandEdge + kBandHigh + 10.0f);
 
     return inside;
@@ -173,6 +173,10 @@ Area draw_box(Ui& ui, const Area& area) {
     ui.paint().outline(area, theme::kLine);
 
     return area.inset(theme::kPad * 0.75f, theme::kPad * 0.6f);
+}
+
+Area draw_text_box(Ui& ui, const Area& area) {
+    return draw_box(ui, area).inset(theme::kPad * 0.5f, 0.0f);
 }
 
 CommandBox::CommandBox(Ui& ui, const Area& area, int count)

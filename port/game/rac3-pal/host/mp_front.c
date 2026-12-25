@@ -51,9 +51,11 @@ static unsigned game_code(uint32_t code) {
     if (code > 32 && code < 127) {
         return code;
     }
+
     if (code == UNICODE_CAPITAL_OE || code == UNICODE_OE) {
         return code == UNICODE_OE ? GAME_OE : GAME_CAPITAL_OE;
     }
+
     if (code < 0xA1 || code > 0xFF) {
         return 0;
     }
@@ -65,6 +67,7 @@ static unsigned game_code(uint32_t code) {
 
         for (int c = 0xA1; c < 256; c++) {
             const int found = mp_func_L39_00595430(c);
+
             latin[c] = found > 32 && (found < 127 || (found & 0x8000)) ? (uint16_t)found : 0;
         }
     }
@@ -97,6 +100,7 @@ static int front_glyph(int font, uint32_t code, openrac_front_glyph* out) {
 
     const uint32_t place = GREF(uint32_t, record);
     const uint32_t shape = GREF(uint32_t, record + 4u);
+
     memset(out, 0, sizeof *out);
     out->page = (int)(place & 0xFu);
     out->u = (float)(place >> 16 & 0x1FFu);
@@ -133,6 +137,7 @@ static float front_kerning(int font, uint32_t code, uint32_t next) {
         if (GREF(int16_t, pair) == wanted) {
             return (float)GREF(int8_t, pair + 2u) / 4.0f;
         }
+
         if (GREF(uint8_t, pair + 3u) != 0) {
             break;
         }
@@ -241,21 +246,26 @@ enum {
 /* A pad record's held buttons (host/pad.c), and L2 among them. */
 #define PAD_HELD 0x1A0u
 #define PAD_L2 1u
+/* What the menus read of it: the buttons and the stick's directions held, and those that went down. */
+#define PAD_MENU_HELD 0x1C0u
+#define PAD_MENU_PRESSED 0x1C4u
 /* The port also turns keys and clicks into the pad's buttons, for the game's own menus. For this
  * many ticks after a key or a click the pad's presses are those, not a pad's. */
 #define KEYS_LAST 3
 
 static struct {
-    uint32_t pad;  /* presses since the last frame drawn */
-    uint32_t held; /* the pad's button to talk, while it is down */
-    int by_keys;   /* ticks left in which the pad's presses are the keyboard's or the mouse's */
-    int events;    /* the lobby read its events since then */
-    int repeat[4]; /* frames until each arrow key presses again */
-    uint32_t tick; /* the last input taken */
-    float x, y;    /* where the pointer was */
-    int touched;   /* a finger was down */
-    int pressed;   /* the mouse's button was down */
-    int device;    /* used last */
+    uint32_t pad;      /* presses since the last frame drawn */
+    uint32_t held;     /* the pad's button to talk, while it is down */
+    int by_keys;       /* ticks left in which the pad's presses are the keyboard's or the mouse's */
+    int events;        /* the lobby read its events since then */
+    int repeat[4];     /* frames until each arrow key presses again */
+    int pad_repeat[4]; /* the same for the pad's directions, while the lobby does not read it */
+    uint32_t tick;     /* the last input taken */
+    uint32_t pad_tick; /* the last one the pad was looked at */
+    float x, y;        /* where the pointer was */
+    int touched;       /* a finger was down */
+    int pressed;       /* the mouse's button was down */
+    int device;        /* used last */
     char typed[TYPED_BYTES];
 } g_input;
 
@@ -270,6 +280,66 @@ static int key_down(const openrac_input* in, int usage) {
 
 static int key_went_down(const openrac_input* in, int usage) {
     return (in->keys[usage] & OPENRAC_KEY_PRESSED) != 0;
+}
+
+/* Returns the presses in `pressed` and those of the four directions in `held` that repeat now. */
+static uint32_t repeat_directions(uint32_t pressed, uint32_t held, int left[4]) {
+    /* The four directions are the first four bits. */
+    for (int n = 0; n < 4; n++) {
+        const uint32_t press = 1u << n;
+
+        if (pressed & press) {
+            left[n] = REPEAT_FIRST;
+        } else if ((held & press) != 0 && --left[n] <= 0) {
+            pressed |= press;
+            left[n] = REPEAT_NEXT;
+        }
+    }
+
+    return pressed;
+}
+
+/* Reads the pad the menus follow. The lobby does it with its events, but not before its first
+ * screen: a server's rules may show then. */
+static void read_pad(void) {
+    static const struct {
+        uint32_t button;
+        uint32_t press;
+    } BUTTONS[] = {
+        {0x1000, PRESS_UP},
+        {0x4000, PRESS_DOWN},
+        {0x8000, PRESS_LEFT},
+        {0x2000, PRESS_RIGHT},
+        {0x40, PRESS_ACCEPT},
+        {0x10, PRESS_BACK},
+        {0x80, PRESS_SQUARE},
+        {0x20, PRESS_CIRCLE},
+        {0x4, PRESS_L1},
+        {0x8, PRESS_R1},
+        {0x1, PRESS_L2},
+        {0x2, PRESS_R2},
+        {0x800, PRESS_START},
+        {0x100, PRESS_SELECT},
+    };
+
+    const gaddr pad = GREF(gaddr, ACTIVE_PAD);
+
+    if (pad == 0 || pad > GUEST_RAM_SIZE - PAD_MENU_PRESSED - 4u) {
+        return;
+    }
+
+    uint32_t pressed = 0;
+    uint32_t held = 0;
+
+    for (unsigned n = 0; n < sizeof BUTTONS / sizeof BUTTONS[0]; n++) {
+        const uint32_t button = BUTTONS[n].button;
+
+        pressed |= GREF(uint32_t, pad + PAD_MENU_PRESSED) & button ? BUTTONS[n].press : 0;
+        held |= GREF(uint32_t, pad + PAD_MENU_HELD) & button ? BUTTONS[n].press : 0;
+    }
+
+    g_input.pad = repeat_directions(pressed, held, g_input.pad_repeat);
+    g_input.held = held & PRESS_L2;
 }
 
 /* Returns the menu presses the keyboard made this tick, the directions repeated while held, and in
@@ -290,17 +360,7 @@ static uint32_t key_presses(const openrac_input* in, int editing, uint32_t* held
         *held |= key_down(in, usage) ? press : 0;
     }
 
-    /* The four directions are the first four bits. */
-    for (int n = 0; n < 4; n++) {
-        const uint32_t press = 1u << n;
-
-        if (out & press) {
-            g_input.repeat[n] = REPEAT_FIRST;
-        } else if ((*held & press) != 0 && --g_input.repeat[n] <= 0) {
-            out |= press;
-            g_input.repeat[n] = REPEAT_NEXT;
-        }
-    }
+    out = repeat_directions(out, *held, g_input.repeat);
 
     if ((out & PRESS_NEXT) != 0 && (key_down(in, KEY_SHIFT) || key_down(in, KEY_RIGHT_SHIFT))) {
         out = (out & ~(uint32_t)PRESS_NEXT) | PRESS_PREVIOUS;
@@ -401,7 +461,8 @@ static void read_pointer(const openrac_input* in, openrac_front_input* out) {
     out->has_pointer = 1;
     out->pointer_moved = in->pointer_x != g_input.x || in->pointer_y != g_input.y;
     out->pointer_pressed = (in->mouse_pressed & OPENRAC_MOUSE_LEFT) != 0;
-    out->pointer_down = (in->mouse_held & OPENRAC_MOUSE_LEFT) != 0;
+    /* A click quicker than a frame was down for this one: it is let go in the next. */
+    out->pointer_down = out->pointer_pressed || (in->mouse_held & OPENRAC_MOUSE_LEFT) != 0;
     out->pointer_released = g_input.pressed && !out->pointer_down;
     out->wheel = in->wheel_y;
     out->presses |= in->mouse_pressed & (OPENRAC_MOUSE_RIGHT | OPENRAC_MOUSE_BACK) ? PRESS_BACK : 0;
@@ -440,13 +501,26 @@ static openrac_front_input read_input(void) {
         g_contacts = openrac_mp_ui_create();
     }
 
+    /* Once a tick, as the lobby would. */
+    if (in != NULL && in->tick != g_input.pad_tick) {
+        g_input.pad_tick = in->tick;
+
+        if (!g_input.events) {
+            read_pad();
+        }
+
+        g_input.events = 0;
+    }
+
     /* The port's own menu, or another window, has the input. */
     if (in == NULL || !in->focused || in->captured || in->overlay) {
         openrac_mp_ui_blur();
+
         if (in == NULL || !in->overlay) {
             out.presses = g_input.pad;
             out.held = g_input.held;
         }
+
         g_input.pad = 0;
         return out;
     }
@@ -460,6 +534,7 @@ static openrac_front_input read_input(void) {
         read_keys(in, editing, &out);
         read_pointer(in, &out);
     }
+
     if (editing) {
         read_text(&out);
     }
@@ -505,9 +580,12 @@ int rac3_front_event(gaddr pad, int event) {
     if (!g_shown) {
         return 0;
     }
+
     if (pad == GREF(gaddr, ACTIVE_PAD)) {
+        g_input.events = 1;
         g_input.held = (GREF(uint32_t, pad + PAD_HELD) & PAD_L2) != 0 ? PRESS_L2 : 0;
     }
+
     if (event > 0 && event < (int)(sizeof EVENT_PRESSES / sizeof EVENT_PRESSES[0])) {
         g_input.pad |= EVENT_PRESSES[event];
     }
@@ -551,6 +629,7 @@ int rac3_front_draw(void) {
             openrac_front_reset();
             openrac_game_text_input(0);
         }
+
         g_shown = 0;
         rac3_front_opened(0);
         return 0;
@@ -583,8 +662,11 @@ int rac3_front_draw(void) {
         }
     }
 
-    g_shown = openrac_front_screen() != OPENRAC_FRONT_CLOSED;
-    rac3_front_opened(g_shown && !demo);
+    /* A server's rules may come before the menus: nothing of theirs is open yet. */
+    const int open = openrac_front_screen() != OPENRAC_FRONT_CLOSED;
+
+    g_shown = open || g_state.rules.id != 0;
+    rac3_front_opened(open && !demo);
 
     return g_shown;
 }

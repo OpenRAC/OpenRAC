@@ -135,15 +135,18 @@ void draw_clan(Front& front, Area body) {
     const int count = state.clan_leader != 0 ? 3 : 1;
     CommandBox commands(ui, side.cut_bottom(CommandBox::height(count)), count);
     side.cut_bottom(theme::kGap);
-    Area box = draw_box(ui, side);
-    const Area title = box.cut_top(theme::kRow + 2.0f);
-    paint.text(title, state.clan_name, kNameText, theme::kBright);
+    Area box = draw_text_box(ui, side);
+    Area title = box.cut_top(theme::kRow + 2.0f);
 
     if (state.clan_tag[0] != 0) {
-        paint.text(
-            title, "[" + std::string(state.clan_tag) + "]", kSmallText, theme::kMuted, Align::RIGHT
-        );
+        const std::string tag = "[" + std::string(state.clan_tag) + "]";
+        const float name = paint.width(state.clan_name, kNameText) + theme::kPad;
+        const float wide = second_width(name, paint.width(tag, kSmallText) + 1.0f, title.w);
+        paint.text(title.cut_right(wide), tag, kSmallText, theme::kMuted, Align::RIGHT);
+        title.cut_right(theme::kPad);
     }
+
+    paint.text(title, state.clan_name, kNameText, theme::kBright);
 
     paint.fill({box.x, box.y, box.w, 1.0f}, theme::kLine);
     box.cut_top(5.0f);

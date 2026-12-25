@@ -8,8 +8,11 @@
  * Owns no state of its own: it reads the frames (mp_link.c) and applies them to `room`, `lobby`,
  * `stats`, `dme` and the net objects. */
 
+#include "mp_known.h"
 #include "mp_net_internal.h"
+#include "mp_rules.h"
 #include "mp_score_pings.h"
+#include "mp_text.h"
 #include "mpui/words.h"
 #include "openrac/game_host.h"
 #include "openrac/player_login.h"
@@ -26,14 +29,15 @@ static int region_address(reader* r, net_city* city) {
     mp_net_rd_text(r, city->host, sizeof city->host);
     city->port = mp_net_rd_i32(r);
     city->players = mp_net_rd_i32(r);
-    return city->port > 0 && city->port <= 65535 && city->players >= 0;
+    return (city->host[0] == 0 || mp_text_prints(city->host)) && city->port > 0
+           && city->port <= 65535 && city->players >= 0;
 }
 
 /* The hub's regions: name, host (empty: the hub's own address), port, players. */
 static void on_regions(reader* r) {
     const int count = mp_net_rd_u8(r);
 
-    if (net_login.catalog || count > NET_CITIES) {
+    if (net_login.hubless || count > NET_CITIES) {
         return;
     }
     net_city rows[NET_CITIES] = {0};
@@ -79,7 +83,8 @@ static int servers_find(int32_t id) {
 static void on_servers(reader* r) {
     const int opcode = mp_net_rd_u8(r);
     const int32_t id = mp_net_rd_i32(r);
-    if (id <= 0 || net_login.catalog) {
+
+    if (id <= 0 || id >= OWN_CITY_FIRST || net_login.hubless) {
         return;
     }
     int k = servers_find(id);
@@ -87,9 +92,16 @@ static void on_servers(reader* r) {
     /* An added server is filled in; a known one is changed or removed in place. */
     if (opcode == SERVERS_ADDED) {
         net_city row = {.id = id, .live = 1, .games = -1, .ping = -1};
-        if (!mp_net_field(r, row.name, sizeof row.name) || !row.name[0]
-            || !mp_net_field(r, row.server, sizeof row.server) || !region_address(r, &row)
-            || !mp_server_details(&row, *r) || (k < 0 && lobby.regions_count == NET_CITIES)) {
+
+        const int whole = mp_net_field(r, row.name, sizeof row.name) && row.name[0]
+                          && mp_net_field(r, row.server, sizeof row.server)
+                          && region_address(r, &row) && mp_server_details(&row, *r);
+
+        if (whole && k < 0) {
+            k = mp_net_adopt_city(id, row.host, row.port);
+        }
+
+        if (!whole || (k < 0 && lobby.regions_count == NET_CITIES)) {
             if (mp_net_log()) {
                 rac3_mp_log("[warning] rac3: city drop=invalid-or-full id=%d\n", id);
             }
@@ -121,29 +133,9 @@ static void on_servers(reader* r) {
         if (mp_net_log()) {
             rac3_mp_log("[info] rac3: city removed slot=%d id=%d\n", mp_net_city_slot(k), id);
         }
-        memmove(
-            &lobby.regions[k],
-            &lobby.regions[k + 1],
-            sizeof lobby.regions[0] * (size_t)(lobby.regions_count - k - 1)
-        );
-        lobby.regions_count--;
 
-        /* The picked city's index follows the rows that moved up. */
-        if (net_login.picked == k) {
-            net_login.picked = -2;
-        } else if (net_login.picked > k) {
-            net_login.picked--;
-        }
-
-        /* The connected city's index follows the rows that moved up. */
-        if (net_login.region == k) {
-            net_login.region = -1;
-            if (!room.in) {
-                mp_net_srv_close();
-                mp_net_lobby_forget_server();
-            }
-        } else if (net_login.region > k) {
-            net_login.region--;
+        if (!mp_net_keep_city(k)) {
+            mp_net_remove_city(k);
         }
     } else {
         return;
@@ -381,7 +373,8 @@ static void login_failed(net_link* link, int reason) {
     if (link == &hub) {
         rac3_mp_ui_game_notice_detail(text, message);
     }
-    if (lobby.login_waiting && (link == &hub || net_login.direct || net_login.catalog)) {
+
+    if (lobby.login_waiting && (link == &hub || net_login.direct || net_login.hubless)) {
         mp_net_lobby_reply_login(M_LOGIN_FAILED);
     }
     mp_net_link_close(link);
@@ -403,10 +396,12 @@ static void login_ready(net_link* link, int32_t account, const char* name) {
     }
     link->account = account;
     link->login = LOGIN_READY;
-    if (net_login.catalog && lobby.login_waiting) {
-        net_login.catalog_session = link->session;
+
+    if (net_login.hubless && lobby.login_waiting) {
+        net_login.hubless_session = link->session;
     }
-    if (link == &hub || net_login.direct || (net_login.catalog && lobby.login_waiting)) {
+
+    if (link == &hub || net_login.direct || (net_login.hubless && lobby.login_waiting)) {
         snprintf(net_login.name, sizeof net_login.name, "%s", name);
         snprintf(lobby.name, sizeof lobby.name, "%s", name);
         net_login.account = account;
@@ -420,6 +415,7 @@ static void login_ready(net_link* link, int32_t account, const char* name) {
         lobby.watching = 1;
         lobby.watched_ms = mp_net_host_ms();
         lobby.regions_count = 0;
+        mp_net_own_cities(0);
         mp_net_hub_begin(PACKET_SERVERS, SERVERS_WATCH);
         mp_net_srv_text(NET_FAMILY);
         mp_net_srv_u8(2);
@@ -428,7 +424,7 @@ static void login_ready(net_link* link, int32_t account, const char* name) {
             mp_net_profile_load(account, 1);
         }
     } else {
-        if (account > 0 && (net_login.direct || net_login.catalog)) {
+        if (account > 0 && (net_login.direct || net_login.hubless)) {
             mp_net_profile_load(account, 0);
         }
         mp_filters_profile(NULL, 0);
@@ -444,6 +440,36 @@ static void login_ready(net_link* link, int32_t account, const char* name) {
         }
         mp_net_lobby_ready();
     }
+}
+
+/* Checks the rules the offer names against what the player accepted. Returns 0 when the login stops
+ * here: the player is asked, and connects again after that. */
+static int rules_accepted(net_link* link, reader offer) {
+    const char* key = openrac_transport_peer_key(link->stream);
+    char policy[65];
+
+    if (!mp_net_offer_policy(offer, policy)) {
+        login_failed(link, ERROR_SESSION_INVALID);
+        return 0;
+    }
+
+    /* Without TLS there is no key to accept rules from; only a test's server is such a one. */
+    if (!policy[0] || key == NULL || mp_known_accepted(key, policy)) {
+        return 1;
+    }
+
+    if (mp_net_log()) {
+        rac3_mp_log("[info] rac3: login asks=rules session=%d\n", link->session);
+    }
+
+    /* Not over a match: the seat there is given up, and the lobby asks. */
+    if (!mp_resume_active()) {
+        mp_rules_ask(link->host, link->port, key);
+    }
+
+    mp_net_link_close(link);
+
+    return 0;
 }
 
 /* The offer follows HELLO, including when OPENRAC_SERVER is a standalone server.
@@ -480,24 +506,7 @@ static void login_offer(net_link* link, reader* r) {
         return;
     }
 
-    if (link == &srv && !mp_net_policy_ok(openrac_transport_peer_key(link->stream), *r)) {
-        if (mp_net_log()) {
-            rac3_mp_log(
-                "[warning] rac3: login drop=policy session=%d city=%d\n",
-                link->session,
-                net_login.region
-            );
-        }
-        /* The rules and privacy policy are accepted in the launcher: "Login failed" over that. */
-        keep_refusal(
-            link,
-            TEXT_LOGIN_FAILED,
-            "Please accept this server's rules in the launcher and try again."
-        );
-        if (lobby.login_waiting) {
-            mp_net_lobby_reply_login(M_LOGIN_FAILED);
-        }
-        mp_net_link_close(link);
+    if (link == &srv && !rules_accepted(link, *r)) {
         return;
     }
     if (link == &srv && mp_net_log()) {
@@ -728,7 +737,7 @@ static void on_frame(int id, reader* r) {
             on_account(&srv, r);
             break;
         case PACKET_STATS:
-            if (srv.verified_index && (net_login.direct || net_login.catalog) && r->n) {
+            if (srv.verified_index && (net_login.direct || net_login.hubless) && r->n) {
                 mp_net_stats_answer(mp_net_rd_u8(r), r);
             }
             break;
@@ -1088,7 +1097,8 @@ static int link_pump(net_link* l, void (*on)(int, reader*)) {
 static void srv_lost(int greeted) {
     static int told_unanswered;
     const int was_in = room.in;
-    if (net_login.direct || net_login.catalog) {
+
+    if (net_login.direct || net_login.hubless) {
         mp_net_stats_forget();
     }
 
@@ -1145,6 +1155,12 @@ static void srv_pump(void) {
 
     if (mp_resume_pump()) {
         return;
+    }
+
+    /* Closed so that the player can read the server's rules: what waits for it goes on waiting. */
+    if (srv.stream == NULL && mp_rules_waiting()) {
+        srv_up = 0;
+        srv.session = 0;
     }
 
     /* Open when last seen and closed now: lost. */
@@ -1259,6 +1275,12 @@ static void hub_pump(void) {
         mp_net_stats_forget();
         lobby.watching = 0; /* a new hub link watches again */
 
+        /* It took the connection and never answered: as good as none. */
+        if (lobby.login_waiting && hub.login == LOGIN_OFFER && !hub.refusal_text
+            && !net_login.direct && mp_net_hubless_open()) {
+            return;
+        }
+
         /* The game's waiting login fails with the hub. */
         if (lobby.login_waiting) {
             mp_net_lobby_reply_login(M_LOGIN_FAILED);
@@ -1284,6 +1306,31 @@ static void hub_pump(void) {
     }
 }
 
+/* Carries out the player's answer about a server's rules. */
+static void rules_pump(void) {
+    const int answer = mp_rules_tick();
+
+    rac3_mp_ui_hold_wait(mp_rules_waiting());
+
+    if (answer > 0) {
+        /* The server just accepted is asked at once, not after the wait between two tries. */
+        net_login.tried_ms = 0;
+        mp_net_srv_ensure();
+    }
+
+    /* The game's own LOGIN page says only that the login failed. */
+    if (answer < 0 && lobby.login_waiting) {
+        rac3_mp_ui_game_notice_detail(
+            TEXT_LOGIN_FAILED, "You did not accept this server's rules. Log in again to see them."
+        );
+    }
+
+    /* Declined, or not reached any more: nothing goes on waiting for it. */
+    if (answer < 0 || (answer > 0 && srv.stream == NULL)) {
+        mp_net_lobby_give_up(1);
+    }
+}
+
 /* Everything that waits for a frame of the game: the server's packets, the lobby's callbacks. */
 void mp_net_pump(void) {
     /* Blocking Medius waits pump the links without necessarily calling SyncV.
@@ -1294,10 +1341,12 @@ void mp_net_pump(void) {
     }
     hub_pump();
     srv_pump();
+    rules_pump();
     mp_match_tick();
     mp_connection_tick();
     mp_servers_tick();
-    if (net_login.direct || net_login.catalog) {
+
+    if (net_login.direct || net_login.hubless) {
         mp_net_stats_pump();
     }
     /* func_L39_006DA680 can block the screen manager while pumping Medius.

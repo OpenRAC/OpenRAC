@@ -19,7 +19,16 @@ namespace {
 constexpr float kChatPitch = 16.5f;
 constexpr int kChatMost = 62;
 // How much higher a popup is than what its caller asks for.
-constexpr float kPopupBands = 34.0f;
+constexpr float kPopupBands = 37.0f;
+// Where the panel ends and the commands begin.
+constexpr float kPopupBottom = 392.0f;
+// What begin_popup() counts beside the area inside, and the heading's part of it.
+constexpr float kPopupEdges = 56.0f;
+constexpr float kPopupHeading = 28.5f;
+// A message box's margins.
+constexpr float kMessageSide = 8.0f;
+constexpr float kMessageTop = 5.0f;
+constexpr float kMessageBottom = 6.0f;
 
 }  // namespace
 
@@ -295,7 +304,8 @@ std::string minutes_text(int minutes) {
 
 // ---- Chat ----
 
-void draw_chat_lines(Front& front, const Area& area, std::string_view name) {
+void draw_chat_lines(Front& front, const Area& box, std::string_view name) {
+    Area area = box.inset(theme::kPad * 0.5f, 0.0f);
     Ui& ui = front.ui();
     Painter& paint = front.paint();
     const openrac_front_state& state = front.state();
@@ -337,6 +347,12 @@ void draw_chat_lines(Front& front, const Area& area, std::string_view name) {
     }
 
     const float high = static_cast<float>(printed.size()) * kChatPitch;
+
+    // Only whole lines show at the top.
+    if (high > area.h) {
+        area.cut_top(std::fmod(area.h, kChatPitch));
+    }
+
     const float most = std::max(0.0f, high - area.h);
     const bool over = ui.active() && input.has_pointer && area.contains(input.pointer);
 
@@ -432,7 +448,12 @@ void draw_chat_entry(Front& front, const Area& area, std::string_view name) {
     line.cut_right(4.0f);
 
     if (front.state().can_chat == 0) {
-        front.paint().text(area, say("Chat is off on this server"), kSmallText, theme::kMuted);
+        front.paint().text(
+            area.inset(theme::kPad * 0.5f, 0.0f),
+            say("Chat is off on this server"),
+            kSmallText,
+            theme::kMuted
+        );
         return;
     }
 
@@ -567,13 +588,15 @@ OptionsResult draw_options(
             case OPENRAC_FRONT_OPTION_TEXT:
             case OPENRAC_FRONT_OPTION_SECRET: {
                 const bool secret = option.kind == OPENRAC_FRONT_OPTION_SECRET;
-                Area line = ui.option_row(row.area, option.label, item);
+                const char* const value = option.value[0] != 0 ? option.value : say("None");
+                const float wants = paint.width(value, kBodyText) + 1.0f;
+                const Area line = ui.option_row(row.area, option.label, item, wants);
                 const Colour tone = !item.enabled  ? theme::kDisabled
                                     : item.focused ? theme::kBright
                                                    : theme::kGold;
                 paint.text(
                     line,
-                    option.value[0] != 0 ? option.value : say("None"),
+                    value,
                     kBodyText,
                     option.value[0] != 0 ? tone : theme::kMuted,
                     Align::RIGHT
@@ -624,12 +647,65 @@ Area begin_popup(
     const float w = std::min(width, whole.w - 60.0f);
     // The callers' heights are those of a popup of one heading; its two bands take a little more.
     // One without a heading did not count for it.
-    const float bands = kPopupBands + (title.empty() ? 28.5f : 0.0f);
-    const float high = std::min(height + bands, 424.0f);
+    const float bands = kPopupBands + (title.empty() ? kPopupHeading : 0.0f);
+    const float high = std::min(height + bands, kPopupBottom - 8.0f);
+    // In the middle, unless a tall one would cover the commands below the panel.
+    const float top = std::min(224.0f - high * 0.5f, kPopupBottom - high);
 
-    return draw_popup_frame(
-        ui, {whole.middle_x() - w * 0.5f, 224.0f - high * 0.5f, w, high}, title
-    );
+    return draw_popup_frame(ui, {whole.middle_x() - w * 0.5f, top, w, high}, title);
+}
+
+Area begin_message(
+    Front& front, std::string_view name, float width, float height, std::string_view title
+) {
+    const float edges = title.empty() ? kPopupEdges - kPopupHeading : kPopupEdges;
+    Area area =
+        begin_popup(front, name, width, height + edges + kMessageTop + kMessageBottom, title);
+
+    area.cut_top(kMessageTop);
+    area.cut_bottom(kMessageBottom);
+
+    return area.inset(kMessageSide, 0.0f);
+}
+
+float message_width(float width) {
+    return width - 2.0f * (kPopupInset + kMessageSide);
+}
+
+Area answer_area(const Area& row, int count, int n) {
+    constexpr float kApart = 12.0f;
+    const auto answers = static_cast<float>(count);
+    const float wide = std::min(150.0f, (row.w - kApart * (answers - 1.0f)) / answers);
+    const float all = wide * answers + kApart * (answers - 1.0f);
+
+    return {
+        row.middle_x() - all * 0.5f + (wide + kApart) * static_cast<float>(n), row.y, wide, row.h
+    };
+}
+
+void draw_message_head(
+    Front& front, const Area& area, Icon icon, std::string_view text, TextStyle style, Colour colour
+) {
+    constexpr float kMark = 22.0f;
+    Painter& paint = front.paint();
+    const float wide = std::min(paint.width(text, style) + 1.0f, area.w - kMark);
+    Area line{area.middle_x() - (wide + kMark) * 0.5f, area.y, wide + kMark, area.h};
+
+    paint.icon(icon, line.cut_left(16.0f), 16.0f, colour);
+    line.cut_left(kMark - 16.0f);
+    paint.text(line, text, style, colour);
+}
+
+void draw_wait(Front& front, const Area& area) {
+    Painter& paint = front.paint();
+    const Area track{area.x, area.y + 2.0f, area.w, 3.0f};
+    const auto phase = static_cast<float>(std::fmod(front.ui().time() * 0.7, 1.0));
+    const float x = track.x + (track.w + 80.0f) * phase - 80.0f;
+
+    paint.fill(track, theme::kField);
+    paint.clip(track);
+    paint.fill_across({x, track.y, 80.0f, track.h}, theme::kGold.with_alpha(0.0f), theme::kGold);
+    paint.unclip();
 }
 
 Area cut_tabs(Ui& ui, Area& body) {
@@ -637,6 +713,13 @@ Area cut_tabs(Ui& ui, Area& body) {
     body.cut_top(theme::kGap);
 
     return inside;
+}
+
+void draw_count(Front& front, Area& tabs, std::string_view text) {
+    tabs.cut_right(theme::kPad * 0.5f);
+    const float wide = front.paint().width(text, kSmallText) + 1.0f;
+    front.paint().text(tabs.cut_right(wide), text, kSmallText, theme::kMuted, Align::RIGHT);
+    tabs.cut_right(theme::kPad);
 }
 
 void draw_pair(
@@ -658,7 +741,8 @@ void draw_pair(
     }
 
     paint.text(box.cut_top(pitch), first, style, colour);
-    box.cut_top(paint.wrapped({box.x, box.y, box.w, 3.0f * pitch}, second, style, colour, pitch));
+    const Area rest{box.x, box.y, box.w, std::min(3.0f * pitch, box.h)};
+    box.cut_top(paint.wrapped(rest, second, style, colour, pitch));
 }
 
 std::string place_text(Front& front, std::string_view where, float width) {

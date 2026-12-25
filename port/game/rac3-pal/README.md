@@ -298,9 +298,9 @@ port does not have, so it is cut at four places:
 
 `OPENRAC_SERVER=host[:port]` (or `[v6]:port` for IPv6) names the hub. The launcher sets it and
 the default is `hub.openrac.dev:7177`. A hub login gives the live list and account stats.
-Choosing a server in the [launcher](../../../launcher/docs/SERVER_DISCOVERY.md) supplies
-`OPENRAC_SERVER_CATALOG` for a direct login and up to 32 approved cities. Each game service
-issues its own login challenge. Both routes use the [shared TLS client](../common/net/README.md).
+The player chooses a game server and
+accepts its rules in the game ([rules](docs/MP_PROTOCOL.md#rules-the-player-accepts)). Each game
+server issues its own login challenge. Both routes use the [shared TLS client](../common/net/README.md).
 The port
 sends each tick's queued packets together at the vertical blank.
 `OPENRAC_RAC3_NET_LOG=1` logs every lobby message and room packet. The protocol analysis these

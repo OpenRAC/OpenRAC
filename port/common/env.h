@@ -206,8 +206,6 @@ enum class Var : std::uint16_t {
     ScriptBudgetMs,
     ScrollingShadows,
     Server,
-    ServerCatalog,
-    ServerStatus,
     Session,
     ShaderPackageStrict,
     ShadowAtlasOff,

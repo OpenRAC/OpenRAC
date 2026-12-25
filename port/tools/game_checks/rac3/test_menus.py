@@ -5,6 +5,8 @@
     python3 -m unittest discover -s port/tools/game_checks/rac3 -p test_menus.py
 """
 import argparse
+import base64
+import hashlib
 import re
 import tempfile
 import unittest
@@ -85,6 +87,26 @@ class MultiplayerTest(unittest.TestCase):
             for name, folder in menus.own_data_home(root / "home").items():
                 self.assertEqual(env[name], folder)
 
+    def test_the_rules_of_a_walkers_server_are_accepted_by_the_games_own_file(self):
+        def tlv(tag, *parts):
+            body = b"".join(parts)
+            return bytes([tag, len(body)]) + body
+
+        spki = tlv(0x30, b"key")
+        der = tlv(0x30, tlv(0x30, *[tlv(0x02, b"x")] * 5, spki), tlv(0x30))
+        with tempfile.TemporaryDirectory() as temp:
+            server = Path(temp) / "server"
+            (server / "data/tls/server/public").mkdir(parents=True)
+            (server / "data/tls/server/public/cert.pem").write_text(
+                f"-----BEGIN CERTIFICATE-----\n{base64.b64encode(der).decode()}\n-----END CERTIFICATE-----\n")
+            (server / ".env.defaults").write_text("# rules\nSERVER_RULES=Be kind.\nSERVER_PRIVACY=None.\n")
+            menus.accept_rules(server, 7001, Path(temp) / "home")
+            version, line = next((Path(temp) / "home").rglob("rac3-servers.txt")).read_text().splitlines()
+        self.assertEqual(version, "1")
+        self.assertEqual(line.split("\t"), [
+            "127.0.0.1", "7001", "0", hashlib.sha256(spki).hexdigest(),
+            hashlib.sha256(b"Be kind.\0None.").hexdigest(), "Menu walker"])
+
     def test_servers_of_one_walk_get_distinct_loopback_ports(self):
         ports = [menus.free_port_block() for _ in range(3)]
         self.assertEqual(len(set(ports)), 3)
@@ -122,7 +144,7 @@ class MultiplayerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             args = argparse.Namespace(server_jar=root / "server.jar", java="java", jobs=1, exe=root / "app",
-                                      data=root, timeout=1, catalog=True)
+                                      data=root, timeout=1, accept_rules=True)
             route = next(r for r in menus.routes() if r.name == "mp-hub")
             results = menus.run_online([route], args, (), root)
             self.assertEqual(results[0]["route"], "mp-hub")

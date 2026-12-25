@@ -261,6 +261,10 @@ std::vector<std::string> Painter::wrap(std::string_view text, TextStyle style, f
     return wrap_lines(m_canvas, text, style, width);
 }
 
+float second_width(float first, float second, float room) {
+    return std::min(second, std::max(room - first, room * 0.5f));
+}
+
 float Painter::text(
     const Area& area, std::string_view text, TextStyle style, Colour colour, Align align
 ) {

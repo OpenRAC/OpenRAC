@@ -190,7 +190,7 @@ impl Activity {
             || !label_ok
             || self.server.len() > 256
             || (self.joinable && self.server.is_empty())
-            || (!self.server.is_empty() && crate::server_list::normalize(&self.server)? != self.server)
+            || (!self.server.is_empty() && crate::multiplayer::normalize(&self.server)? != self.server)
         {
             return Err(INVALID.into());
         }

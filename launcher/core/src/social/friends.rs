@@ -93,6 +93,10 @@ pub(super) struct Roster {
 /// The game's room codes: six of these (no I, O, 0 or 1).
 const ROOM_CODE: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
+pub(super) fn is_room_code(code: &str) -> bool {
+    code.len() == 6 && code.bytes().all(|b| ROOM_CODE.contains(&b))
+}
+
 pub(super) fn payload(hub: &Hub<'_>, action: &str, value: &str, extra: &str, now: u64) -> Result<String> {
     match action {
         "block" | "revoke" if key_bytes(value).is_err() => Ok(lookup(hub, value)?.root),
@@ -109,9 +113,9 @@ pub(super) fn payload(hub: &Hub<'_>, action: &str, value: &str, extra: &str, now
             // The hub takes "host:port" ([v6]:port), optionally a space and a room code of six
             // from the game's alphabet, at most 256 bytes in all.
             let (server, code) = extra.trim().split_once(' ').unwrap_or((extra.trim(), ""));
-            let address = crate::server_list::normalize(server)?;
+            let address = crate::multiplayer::normalize(server)?;
             let code = code.trim().to_ascii_uppercase();
-            if !code.is_empty() && (code.len() != 6 || !code.bytes().all(|b| ROOM_CODE.contains(&b))) {
+            if !code.is_empty() && !is_room_code(&code) {
                 return Err("Check the room code: six letters and digits, as the game shows it.".into());
             }
             let location = format!("{address} {code}").trim().to_owned();

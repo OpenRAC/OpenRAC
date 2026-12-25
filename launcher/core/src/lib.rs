@@ -101,7 +101,6 @@ pub mod save_edit_rac2_extra;
 pub mod save_edit_rac3;
 pub mod save_transfer;
 pub mod saves;
-pub mod server_list;
 pub mod session;
 pub mod shortcut;
 pub mod social;

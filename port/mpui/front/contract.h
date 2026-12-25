@@ -135,12 +135,13 @@ enum {
     OPENRAC_FRONT_SERVER_FAVOURITE = 1 << 1,
     OPENRAC_FRONT_SERVER_RECENT = 1 << 2,
     OPENRAC_FRONT_SERVER_FRIENDS = 1 << 3,
-    OPENRAC_FRONT_SERVER_OFFICIAL = 1 << 4,
+    OPENRAC_FRONT_SERVER_OFFICIAL = 1 << 4, /* the hub lists it */
     OPENRAC_FRONT_SERVER_LOCKED = 1 << 5,
     OPENRAC_FRONT_SERVER_VOICE = 1 << 6,
     OPENRAC_FRONT_SERVER_RANKED = 1 << 7,
-    OPENRAC_FRONT_SERVER_AWAY = 1 << 8,   /* it does not answer */
-    OPENRAC_FRONT_SERVER_VERSION = 1 << 9 /* it takes another version of the game */
+    OPENRAC_FRONT_SERVER_AWAY = 1 << 8,    /* it does not answer */
+    OPENRAC_FRONT_SERVER_VERSION = 1 << 9, /* it takes another version of the game */
+    OPENRAC_FRONT_SERVER_OWN = 1 << 10     /* this player added it by its address */
 };
 
 /* A game server. */
@@ -284,6 +285,28 @@ enum {
     OPENRAC_FRONT_NOTICE_BUSY      /* waits, with no button unless `cancel` names one */
 };
 
+/* How far a server's rules are. */
+enum {
+    OPENRAC_FRONT_RULES_LOADING,
+    OPENRAC_FRONT_RULES_READY,
+    OPENRAC_FRONT_RULES_FAILED /* the server gave none that can be shown */
+};
+
+/* A server's rules and privacy policy, over the screen: to accept before the way in, or to read
+ * again. They are shown before the menus too (OPENRAC_FRONT_STAGE_NONE). */
+typedef struct openrac_front_rules {
+    uint32_t id; /* 0: none */
+    int state;
+    int review;   /* only to read */
+    int changed;  /* this player accepted other rules there before */
+    int official; /* one of OpenRAC's own servers */
+    int locked;   /* it asks for a password next */
+    char server[64];
+    char address[264];
+    const char* rules; /* as the server writes them, a line each */
+    const char* privacy;
+} openrac_front_rules;
+
 /* A message over the screen, one at a time. A new `id` is a new message. */
 typedef struct openrac_front_notice {
     uint32_t id; /* 0: none */
@@ -349,6 +372,7 @@ typedef struct openrac_front_state {
     openrac_front_link link;
     openrac_front_match match;
     openrac_front_notice notice;
+    openrac_front_rules rules;
     openrac_front_invitation invitation;
     char motd[512];
 
@@ -425,10 +449,14 @@ enum openrac_front_command_kind {
     OPENRAC_FRONT_DO_LEAVE_ONLINE, /* log out */
     OPENRAC_FRONT_DO_OPENED,       /* id: the screen now up, so the game fetches what it shows */
     OPENRAC_FRONT_DO_QUICK_MATCH,
-    OPENRAC_FRONT_DO_CANCEL,    /* stop a search or a join */
-    OPENRAC_FRONT_DO_CONNECT,   /* key: a server */
-    OPENRAC_FRONT_DO_FAVOURITE, /* key: a server; value 1 or 0 */
-    OPENRAC_FRONT_DO_REFRESH,   /* id: the screen's list */
+    OPENRAC_FRONT_DO_CANCEL,        /* stop a search or a join */
+    OPENRAC_FRONT_DO_CONNECT,       /* key: a server */
+    OPENRAC_FRONT_DO_FAVOURITE,     /* key: a server; value 1 or 0 */
+    OPENRAC_FRONT_DO_ADD_SERVER,    /* text: its address; the player goes there */
+    OPENRAC_FRONT_DO_REMOVE_SERVER, /* key: a server the player added */
+    OPENRAC_FRONT_DO_SHOW_RULES,    /* key: a server, whose rules to read */
+    OPENRAC_FRONT_DO_ANSWER_RULES,  /* id: the rules; value 1 accepts, or tries again */
+    OPENRAC_FRONT_DO_REFRESH,       /* id: the screen's list */
     OPENRAC_FRONT_DO_FILTER,    /* id: a filter, 0 to clear them all; value: a step or a toggle's */
     OPENRAC_FRONT_DO_JOIN_GAME, /* key: a game; text: its password when it has one */
     OPENRAC_FRONT_DO_CREATE_STEP, /* id: an option; value: -1 or 1, a toggle's 0 or 1 */
@@ -538,7 +566,7 @@ void openrac_front_open(int screen);
  * description that is refused, which changes nothing. */
 int openrac_front_describe(const char* json, size_t size);
 
-/* The screen up now, OPENRAC_FRONT_CLOSED before the first frame and after openrac_front_reset. */
+/* The screen up now, OPENRAC_FRONT_CLOSED before the menus and after openrac_front_reset. */
 int openrac_front_screen(void);
 
 /* 1 while the player types: letters are text then, not menu presses. */

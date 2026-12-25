@@ -5,6 +5,7 @@
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
+use std::net::{IpAddr, Ipv6Addr};
 
 /// The environment variable the game is started with: the player's name, valid
 /// ([`is_valid`]).
@@ -82,7 +83,7 @@ fn seed() -> u64 {
 /// dot-separated labels of letters, digits and hyphens (1 to 63 each, no hyphen at either end,
 /// 253 characters in all).
 pub fn is_valid_host(host: &str) -> bool {
-    if host.parse::<std::net::IpAddr>().is_ok() {
+    if host.parse::<IpAddr>().is_ok() {
         return true;
     }
     let name = host.strip_suffix('.').unwrap_or(host);
@@ -108,6 +109,45 @@ pub fn address(host: &str, port: u16) -> String {
     } else {
         format!("{host}:{port}")
     }
+}
+
+/// The port an address without one means: a game server's.
+const GAME_PORT: u16 = 7770;
+
+/// The host and the port that `input` names: `host`, `host:port`, an IPv6 address or
+/// `[v6]:port`. The host comes back in one spelling (small letters, no dot at the end, IPv6 in
+/// its short form), so equal servers compare equal.
+pub(crate) fn endpoint(input: &str) -> Result<(String, u16), String> {
+    const BAD: &str = "Enter a hostname or IP address, optionally with a port. Use [IPv6]:port for IPv6.";
+    let text = input.trim();
+    let (host, port) = if let Some(v6) = text.strip_prefix('[') {
+        let (ip, tail) = v6.split_once(']').ok_or(BAD)?;
+        ip.parse::<Ipv6Addr>().map_err(|_| BAD)?;
+        (ip, if tail.is_empty() { None } else { Some(tail.strip_prefix(':').ok_or(BAD)?) })
+    } else if text.parse::<Ipv6Addr>().is_ok() {
+        (text, None)
+    } else {
+        text.split_once(':').map_or((text, None), |(h, p)| (h, Some(p)))
+    };
+    let port = match port {
+        None => GAME_PORT,
+        Some(p) if p.len() <= 5 && p.bytes().all(|c| c.is_ascii_digit()) => p.parse::<u16>().map_err(|_| BAD)?,
+        Some(_) => return Err(BAD.into()),
+    };
+    if !is_valid_host(host) || !is_valid_port(port.into()) {
+        return Err(BAD.into());
+    }
+    let host = host
+        .parse::<IpAddr>()
+        .map(|v| v.to_string())
+        .unwrap_or_else(|_| host.trim_end_matches('.').to_ascii_lowercase());
+    Ok((host, port))
+}
+
+/// `text` as [`endpoint`] reads it, written as [`address`] writes it.
+pub(crate) fn normalize(text: &str) -> Result<String, String> {
+    let (host, port) = endpoint(text)?;
+    Ok(address(&host, port))
 }
 
 /// The server the settings name, as the game gets it ([`SERVER_ENV`]): the official one when the
@@ -178,6 +218,20 @@ mod tests {
         }
         assert!(is_valid_port(1) && is_valid_port(65535) && is_valid_port(7770));
         assert!(!is_valid_port(0) && !is_valid_port(65536));
+    }
+
+    #[test]
+    fn normalizes_ipv6_and_accepts_full_dns_names() {
+        assert_eq!(normalize("[::1]:9999").unwrap(), "[::1]:9999");
+        assert_eq!(normalize("::1").unwrap(), "[::1]:7770");
+        let host = format!("{}.{}.{}.{}", "a".repeat(63), "b".repeat(63), "c".repeat(63), "d".repeat(61));
+        assert_eq!(host.len(), 253);
+        assert_eq!(normalize(&host).unwrap(), format!("{host}:7770"));
+        for bad in
+            ["[host]:500", "::bad::", ":7770", "name:0", "example:65536", "example:", "[::1]foo", &format!("{host}x")]
+        {
+            assert!(normalize(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

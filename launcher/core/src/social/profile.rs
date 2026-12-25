@@ -1,8 +1,8 @@
 //! The hub checks the author against the live directory at commit. A profile
 //! remains readable after the device that published it has been revoked.
 
+use crate::multiplayer::normalize;
 use crate::player::{checked, key_bytes, Device, Result};
-use crate::server_list::normalize;
 
 pub(super) const INVALID: &str = "Invalid or out-of-date home record.";
 

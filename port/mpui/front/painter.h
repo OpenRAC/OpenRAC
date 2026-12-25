@@ -143,6 +143,10 @@ private:
     std::vector<Area> m_clips;
 };
 
+// Returns how much of a line `room` wide its second text gets: `second`, what it wants, unless the
+// first, which wants `first`, would keep less than half.
+float second_width(float first, float second, float room);
+
 // Splits `text` into the lines that print within `width` units, breaking at spaces and at '\n',
 // and inside a word only when the word alone is wider.
 std::vector<std::string> wrap_lines(

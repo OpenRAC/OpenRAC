@@ -17,6 +17,7 @@
 #include "mp_menus.h"
 #include "mp_net_internal.h"
 #include "mp_rooms.h"
+#include "mp_rules.h"
 #include "mp_servers.h"
 #include "mpui/words.h"
 #include "openrac/game_host.h"
@@ -362,18 +363,41 @@ static void describe_game(char* out, size_t size, const listed_game* game) {
 
 /* ---- A person ---- */
 
+/* Copies a name, without marks that do not print. One with nothing left to read is a "?". */
+static void copy_name(char* out, size_t size, const char* name) {
+    size_t length = 0;
+    int seen = 0;
+
+    rac3_front_copy(out, size, name);
+
+    for (const char* from = out; *from != 0; from++) {
+        if ((unsigned char)*from >= 0x20 && *from != 0x7F) {
+            seen |= *from != ' ';
+            out[length++] = *from;
+        }
+    }
+
+    out[length] = 0;
+
+    if (length > 0 && !seen) {
+        rac3_front_copy(out, size, "?");
+    }
+}
+
 /* Splits "Skrunch #7F3A" into the name and the tag. */
 static void name_person(openrac_front_person* person, const char* name, const char* tag) {
+    char bare[sizeof person->name];
     const size_t length = strlen(name);
 
-    rac3_front_copy(person->name, sizeof person->name, name);
-    rac3_front_copy(person->tag, sizeof person->tag, tag);
-
     if (length > 6 && name[length - 6] == ' ' && name[length - 5] == '#'
-        && length - 6 < sizeof person->name) {
-        person->name[length - 6] = 0;
-        rac3_front_copy(person->tag, sizeof person->tag, name + length - 4);
+        && length - 6 < sizeof bare) {
+        snprintf(bare, sizeof bare, "%.*s", (int)(length - 6), name);
+        tag = name + length - 4;
+        name = bare;
     }
+
+    copy_name(person->name, sizeof person->name, name);
+    rac3_front_copy(person->tag, sizeof person->tag, tag);
 }
 
 static void card_person(openrac_front_person* person, const struct openrac_player_card* card) {
@@ -663,11 +687,7 @@ static void fill_profile(openrac_front_state* state) {
 
 /* ---- The servers ---- */
 
-static openrac_front_server g_servers[2 * NET_CITIES];
-
-static void server_address(char out[270], const mp_server_row* row) {
-    snprintf(out, 270, "%s:%d", row->host, row->port);
-}
+static openrac_front_server g_servers[NET_CITIES];
 
 /* Returns whether `address` is one of a profile's servers, with or without its port. */
 static int listed_address(
@@ -690,34 +710,29 @@ static void fill_servers(openrac_front_state* state) {
     for (int n = 0; n < count && n < COUNT(g_servers); n++) {
         const mp_server_row* row = &rows[n];
         openrac_front_server* server = &g_servers[n];
-        char address[270];
-        const size_t length = strlen(row->host);
+        char address[MP_ADDRESS_BYTES];
 
-        server_address(address, row);
+        mp_net_address(address, row->host, row->port);
         memset(server, 0, sizeof *server);
         server->key = text_hash(address);
         server->players = row->players;
         server->capacity = row->capacity;
         server->games = row->games;
-        server->ping =
-            row->ping_ms >= 0 || row->index < 0 ? row->ping_ms : mp_city_ping(row->index);
+        server->ping = row->ping_ms >= 0 ? row->ping_ms : mp_city_ping(row->index);
         server->friends = row->friends_here;
         server->admins = row->admins;
-        server->flags |=
-            row->index >= 0 && row->index == net_login.region && srv.login == LOGIN_READY
-                ? OPENRAC_FRONT_SERVER_HERE
-                : 0u;
+        server->flags |= row->index == net_login.region && srv.login == LOGIN_READY
+                             ? OPENRAC_FRONT_SERVER_HERE
+                             : 0u;
         server->flags |= row->friends_here > 0 ? OPENRAC_FRONT_SERVER_FRIENDS : 0u;
         server->flags |= row->locked ? OPENRAC_FRONT_SERVER_LOCKED : 0u;
         server->flags |= row->voice ? OPENRAC_FRONT_SERVER_VOICE : 0u;
         server->flags |= row->ranked ? OPENRAC_FRONT_SERVER_RANKED : 0u;
+        server->flags |= !row->live && !row->pending ? OPENRAC_FRONT_SERVER_AWAY : 0u;
         server->flags |=
-            !row->live && !row->pending && row->index < 0 ? OPENRAC_FRONT_SERVER_AWAY : 0u;
-        server->flags |= length >= 12 && strcmp(row->host + length - 12, ".openrac.dev") == 0
-                             ? OPENRAC_FRONT_SERVER_OFFICIAL
-                             : 0u;
+            row->hub || mp_net_official(row->host) ? OPENRAC_FRONT_SERVER_OFFICIAL : 0u;
+        server->flags |= row->added ? OPENRAC_FRONT_SERVER_OWN : 0u;
 
-        /* The player's own stars. mp_servers() calls every approved server a favourite. */
         if (g_profile != NULL) {
             server->flags |=
                 listed_address(
@@ -759,9 +774,10 @@ int rac3_front_server(uint64_t key) {
     const mp_server_row* rows = mp_servers(&count);
 
     for (int n = 0; n < count; n++) {
-        char address[270];
+        char address[MP_ADDRESS_BYTES];
 
-        server_address(address, &rows[n]);
+        mp_net_address(address, rows[n].host, rows[n].port);
+
         if (text_hash(address) == key) {
             return n;
         }
@@ -1496,13 +1512,19 @@ static void fill_link(openrac_front_state* state) {
 
     if (region >= 0 && region < lobby.regions_count) {
         const net_city* city = &lobby.regions[region];
+        char name[64];
 
         link->players = city->players;
         link->games = city->live ? city->games : lobby.games_count;
-        rac3_front_copy(
-            link->server, sizeof link->server, city->server[0] != 0 ? city->server : city->name
-        );
-        rac3_front_copy(link->region, sizeof link->region, city->server[0] != 0 ? city->name : "");
+        mp_net_server_name(mp_net_city_host(city), city->port, city->server, name);
+        rac3_front_copy(link->server, sizeof link->server, name);
+        rac3_front_copy(link->region, sizeof link->region, mp_net_city_region(city));
+    } else if (net_login.direct) {
+        /* The one server named to the game, before it is in a list. */
+        char name[64];
+
+        mp_net_server_name(net_login.host, atoi(net_login.port), "", name);
+        rac3_front_copy(link->server, sizeof link->server, name);
     }
 
     /* The first four bytes, as people read them out: "A4:19:7C:02". */
@@ -1714,15 +1736,48 @@ static int current_stage(void) {
     return stage;
 }
 
+/* A server's rules, for the player to accept or to read again. */
+static void fill_rules(openrac_front_state* state) {
+    const mp_rules_view* view = mp_rules();
+    openrac_front_rules* shown = &state->rules;
+    char name[64];
+
+    if (view->id == 0) {
+        return;
+    }
+
+    shown->id = view->id;
+    shown->state = view->loading  ? OPENRAC_FRONT_RULES_LOADING
+                   : view->failed ? OPENRAC_FRONT_RULES_FAILED
+                                  : OPENRAC_FRONT_RULES_READY;
+    shown->review = view->review;
+    shown->changed = view->changed;
+    shown->official = mp_net_official(view->host);
+    shown->locked = view->locked;
+    mp_net_server_name(view->host, view->port, view->name, name);
+    rac3_front_copy(shown->server, sizeof shown->server, name);
+    mp_net_address(shown->address, view->host, view->port);
+    shown->rules = view->rules;
+    shown->privacy = view->privacy;
+}
+
 int rac3_front_live(openrac_front_state* state) {
     const int stage = current_stage();
 
+    /* The first login at a server without a hub comes before the menus, and so do its rules. */
     if (stage == OPENRAC_FRONT_STAGE_NONE) {
-        return 0;
+        memset(state, 0, sizeof *state);
+
+        if (mp_rules_waiting()) {
+            fill_rules(state);
+        }
+
+        return state->rules.id != 0;
     }
 
     memset(state, 0, sizeof *state);
     state->stage = stage;
+    fill_rules(state);
     g_profile = openrac_social_read();
 
     /* Who is here is learnt anew: a session is good for as long as its player is seen. */

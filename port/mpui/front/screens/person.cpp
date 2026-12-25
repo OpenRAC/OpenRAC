@@ -284,12 +284,13 @@ void draw_head(Front& front, Area area, const openrac_front_person& person) {
         paint.text(talking, say("talking"), kBodyText, theme::kFriend);
     }
 
-    const float wide = paint.text(title, person.name, {Font::PLAIN, 20.0f}, theme::kBright);
-    title.cut_left(wide + 8.0f);
-
-    if (person.tag[0] != 0) {
-        paint.text(title, "#" + std::string(person.tag), kSmallText, theme::kMuted);
-    }
+    // The tag tells two players of one name apart, so a long name leaves it its room.
+    const std::string tag = person.tag[0] != 0 ? "#" + std::string(person.tag) : std::string();
+    const float beside = tag.empty() ? 0.0f : paint.width(tag, kSmallText) + theme::kPad + 1.0f;
+    const Area name{title.x, title.y, title.w - beside, title.h};
+    title.cut_left(paint.text(name, person.name, {Font::PLAIN, 20.0f}, theme::kBright));
+    title.cut_left(theme::kPad);
+    paint.text(title, tag, kSmallText, theme::kMuted);
 
     Area line = area;
     front.ui().ping(line.cut_right(44.0f), person.ping);
@@ -441,9 +442,14 @@ void draw_person_popup(Front& front) {
 
     // They left while the card was open.
     if (person == nullptr) {
-        Area area = begin_popup(front, "person", kWidth, 120.0f, memory.person_name);
+        const Area area = begin_message(front, "person", kWidth, 42.0f, memory.person_name);
         paint.wrapped(
-            area, say("This player is not here any more."), kBodyText, theme::kGold, 18.0f
+            area,
+            say("This player is not here any more."),
+            kBodyText,
+            theme::kGold,
+            18.0f,
+            Align::CENTRE
         );
         ui.hints({{PRESS_BACK, say("CLOSE")}});
         close_on_back(front);
@@ -455,7 +461,7 @@ void draw_person_popup(Front& front) {
     const float rows = static_cast<float>(std::clamp<std::size_t>(actions.size(), 7, 10));
     Area area =
         begin_popup(front, "person", kWidth, 112.0f + rows * theme::kRow, say("PLAYER DETAILS"));
-    draw_head(front, area.cut_top(44.0f), *person);
+    draw_head(front, area.cut_top(44.0f).inset(theme::kPad, 0.0f), *person);
     paint.fill({area.x, area.y + 2.0f, area.w, 1.3f}, theme::kLine);
     area.cut_top(9.0f);
     Area left = area.cut_left(area.w * 0.54f);
@@ -496,7 +502,7 @@ void draw_report_popup(Front& front) {
     Area area =
         begin_popup(front, "report", 400.0f, 172.0f + rows, say("REPORT {0}", memory.person_name));
     paint.wrapped(
-        area.cut_top(36.0f),
+        area.cut_top(36.0f).inset(theme::kPad, 0.0f),
         say("The server's admins see your report with the last lines of chat. The player is not "
             "told "
             "who sent it."),

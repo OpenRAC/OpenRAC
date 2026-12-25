@@ -39,6 +39,10 @@ const char* openrac_transport_certificate(const openrac_transport* stream);
 /* The authenticated peer's TLS public key fingerprint, or NULL without TLS. */
 const char* openrac_transport_peer_key(const openrac_transport* stream);
 
+/* Writes the SHA-256 of `size` bytes at `data` as 64 lowercase hex digits and a zero. Returns 0 when
+ * it cannot be computed. */
+int openrac_transport_hash(const void* data, size_t size, char out[65]);
+
 /* Erases a link's saved ticket and clears its slot. */
 void openrac_transport_forget(openrac_ticket** ticket);
 

@@ -114,7 +114,7 @@ void draw_me(Front& front, const Area& area) {
     const openrac_front_person& me = state.me;
     Ui& ui = front.ui();
     const Item card = ui.item(make_id("my card"), area);
-    Area inside = draw_box(ui, area);
+    Area inside = draw_text_box(ui, area);
     Area top = inside.cut_top(inside.h * 0.5f);
     draw_card_icons(front, top.cut_right(36.0f), me, card.focused);
     front.paint().text(top, me.name, kNameText, theme::kBright);
@@ -172,7 +172,7 @@ void draw_strip(Front& front, const Area& area) {
     Ui& ui = front.ui();
     Painter& paint = front.paint();
     const Item strip = ui.item(make_id("online strip"), area);
-    Area line = draw_box(ui, area);
+    Area line = draw_text_box(ui, area);
 
     if (front.invited()) {
         const float pulse = 0.75f + 0.25f * static_cast<float>(std::sin(ui.time() * 4.0));
@@ -190,7 +190,8 @@ void draw_strip(Front& front, const Area& area) {
         line.cut_right(6.0f);
         paint.icon(Icon::FRIEND_ADD, line.cut_left(16.0f), 14.0f, theme::kFriend.faded(pulse));
         line.cut_left(5.0f);
-        paint.text(
+        draw_sliding(
+            front,
             line,
             say("{0} invites you: {1}", invitation.from, invitation.text),
             kBodyText,
@@ -361,7 +362,7 @@ void draw_online(Front& front, Area body) {
         }
     }
 
-    Area help = draw_box(ui, left);
+    Area help = draw_text_box(ui, left);
     Area server = help.cut_bottom(20.0f);
     paint.fill({server.x, server.y - theme::kRule * 0.5f, server.w, theme::kRule}, theme::kLine);
     paint.dot(

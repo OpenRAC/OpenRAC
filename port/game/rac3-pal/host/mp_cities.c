@@ -3,13 +3,15 @@
  *
  * The city list: the hub's game servers as the game's cities (its "locations"), and the city the
  * game picked. The game shows one line per city on its city select screen; here each is a game
- * server approved in the launcher or listed by the hub, with its region.
+ * server the hub lists or the player added (mp_known.c), with its region.
  *
  * Owns the table of region names. The list itself lives in `lobby` (mp_lobby.c); the hub's
  * PACKET_SERVERS and PACKET_REGIONS fill it (mp_packets.c). */
 
-#include "mp_city_status.h"
+#include "mp_known.h"
 #include "mp_net_internal.h"
+#include "mp_rules.h"
+#include "mpui/words.h"
 
 /* ---- What the city list shows: the game server's name and its region ---- */
 
@@ -339,218 +341,193 @@ void mp_net_city_text(int k, int max, char* out, size_t size) {
     snprintf(out, size, "%s", text);
 }
 
-/* The launcher's snapshot is immutable for a play. A hub login can also use its approvals,
- * but a hub watch must never overwrite the key to which a player gave consent. */
-static net_city approved[NET_CITIES];
-static int approved_count;
-static int have_status;
+/* ---- The player's own servers among the cities ---- */
 
-/* Report the current list length, independent of the selected slot. */
-int mp_city_status_count(void) {
-    return lobby.regions_count;
+/* The name and the region of a server whose owner set neither. */
+#define LOCAL_NAME "LOCAL"
+#define OFFICIAL_DOMAIN ".openrac.dev"
+
+const char* mp_net_city_host(const net_city* city) {
+    return city->host[0] ? city->host : net_login.host;
 }
 
-/* A hub row can reuse the reviewed sample for its exact endpoint. */
-int mp_city_status_read(int row, mp_city_status* result) {
-    if (!result || row < 0 || row >= lobby.regions_count || row >= NET_CITIES) {
-        return 0;
+const char* mp_net_city_region(const net_city* city) {
+    return net_same_text(city->name, LOCAL_NAME) ? "" : city->name;
+}
+
+int mp_net_city_own(const net_city* city) {
+    return city->id >= OWN_CITY_FIRST;
+}
+
+void mp_net_address(char out[MP_ADDRESS_BYTES], const char* host, int port) {
+    snprintf(out, MP_ADDRESS_BYTES, strchr(host, ':') ? "[%.253s]:%d" : "%.253s:%d", host, port);
+}
+
+int mp_net_official(const char* host) {
+    const size_t length = strlen(host), domain = sizeof OFFICIAL_DOMAIN - 1;
+
+    return length > domain && net_same_text(host + length - domain, OFFICIAL_DOMAIN);
+}
+
+void mp_net_server_name(const char* host, int port, const char* name, char out[64]) {
+    if (name[0] && !net_same_text(name, LOCAL_NAME)) {
+        snprintf(out, 64, "%s", name);
+    } else if (mp_net_official(host)) {
+        snprintf(out, 64, "%s", openrac_say("OpenRAC server"));
+    } else {
+        snprintf(out, 64, strchr(host, ':') ? "[%.50s]:%d" : "%.55s:%d", host, port);
     }
-    const net_city* city = &lobby.regions[row];
-    const char* host = city->host[0] ? city->host : net_login.host;
-    *result = (mp_city_status){city->name, city->server, host, city->port, city->players, -1, 0};
-    for (int i = 0; have_status && i < approved_count; i++) {
-        const net_city* sample = &approved[i];
-        if (sample->port == city->port && !strcmp(sample->host, host)
-            && (!city->key[0] || !strcmp(city->key, sample->key))) {
-            result->locked = sample->locked;
-            result->ping_ms = sample->ping_ms;
-            break;
+}
+
+int mp_net_city_at(const char* host, int port) {
+    for (int i = 0; i < lobby.regions_count; i++) {
+        if (lobby.regions[i].port == port
+            && net_same_text(mp_net_city_host(&lobby.regions[i]), host)) {
+            return i;
         }
     }
-    return 1;
+
+    return -1;
 }
 
-/* Read a complete field. Truncating a host or a fingerprint can redirect a login. */
-static int catalog_field(const char** cursor, char* out, size_t size, int last) {
-    const char* text = *cursor;
-    size_t n = 0;
-    while (text[n] && text[n] != '\n' && text[n] != '\t') {
-        if (n + 1 >= size || text[n] < ' ' || text[n] > '~') {
-            return 0;
+int mp_net_first_city(void) {
+    for (int i = 0; i < lobby.regions_count; i++) {
+        if (!mp_net_city_own(&lobby.regions[i])) {
+            return i;
         }
-        n++;
     }
-    if ((text[n] == '\t') == last) {
-        return 0;
-    }
-    memcpy(out, text, n);
-    out[n] = 0;
-    *cursor = text + n + !last;
-    return 1;
+
+    return 0;
 }
 
-/* Catalog v1 uses unsigned decimal fields, including a zero-based slot. */
-static int catalog_number(const char** cursor, int last) {
-    char number[6];
-    if (!catalog_field(cursor, number, sizeof number, last) || !number[0]
-        || strspn(number, "0123456789") != strlen(number)) {
+int mp_net_hub_cities(void) {
+    int count = 0;
+
+    for (int i = 0; i < lobby.regions_count; i++) {
+        count += !mp_net_city_own(&lobby.regions[i]);
+    }
+
+    return count;
+}
+
+/* Returns a new id for a city of the player's. */
+static int32_t own_city_id(void) {
+    static int32_t used;
+
+    used = used == INT32_MAX - OWN_CITY_FIRST ? 1 : used + 1;
+
+    return OWN_CITY_FIRST + used;
+}
+
+/* Lists `known` as a city. */
+static void add_own_city(const mp_known_server* known) {
+    if (lobby.regions_count == NET_CITIES) {
+        return;
+    }
+
+    net_city* city = &lobby.regions[lobby.regions_count++];
+
+    *city = (net_city){.id = own_city_id(), .port = known->port, .games = -1, .ping = -1};
+    snprintf(city->host, sizeof city->host, "%s", known->host);
+    snprintf(city->server, sizeof city->server, "%s", known->name);
+}
+
+void mp_net_own_cities(int all) {
+    int count;
+    const mp_known_server* known = mp_known(&count);
+
+    /* The oldest first: one added later leaves the others their places in the game's list. Of all
+     * the servers known, the newest that fit. */
+    for (int i = (all && count > NET_CITIES ? NET_CITIES : count) - 1; i >= 0; i--) {
+        if ((all || known[i].added) && mp_net_city_at(known[i].host, known[i].port) < 0) {
+            add_own_city(&known[i]);
+        }
+    }
+
+    mp_net_city_snapshot();
+}
+
+/* Gives the city `k` the id `id` in the game's list too, so its LocationID stays. */
+static void rename_city(int k, int32_t id) {
+    for (int i = 0; i < NET_CITIES; i++) {
+        if (lobby.city_ids[i] == lobby.regions[k].id) {
+            lobby.city_ids[i] = id;
+        }
+    }
+
+    lobby.regions[k].id = id;
+}
+
+int mp_net_adopt_city(int32_t id, const char* host, int port) {
+    const int k = mp_net_city_at(host[0] ? host : net_login.host, port);
+
+    if (k < 0 || !mp_net_city_own(&lobby.regions[k])) {
         return -1;
     }
-    return atoi(number);
+
+    rename_city(k, id);
+
+    return k;
 }
 
-static int catalog_hash(const char** cursor, char out[65]) {
-    return catalog_field(cursor, out, 65, 0) && strspn(out, "0123456789abcdef") == 64;
-}
+int mp_net_keep_city(int k) {
+    net_city* city = &lobby.regions[k];
 
-/* Require the whole table, unique keys, unique slots and an existing first city.
- * An invalid catalog must not fall through to another server or send it a proof. */
-static int read_catalog(const char* text, net_city* rows, int* length, int* first) {
-    *length = 0;
-    *first = -1;
-    if (!text) {
-        return 1;
-    }
-    if (catalog_number(&text, 0) != 1) {
+    if (!mp_known_added(mp_net_city_host(city), city->port)) {
         return 0;
     }
-    const int selected = catalog_number(&text, 1);
-    if (selected < 0 || selected > NET_CITIES) {
-        return 0;
-    }
-    int picked = -1;
-    int count = 0;
-    while (*text) {
-        if (*text++ != '\n' || count == NET_CITIES) {
-            return 0;
-        }
-        net_city* city = &rows[count];
-        memset(city, 0, sizeof *city);
-        city->id = catalog_number(&text, 0) + 1;
-        if (city->id <= 0 || city->id > NET_CITIES
-            || !catalog_field(&text, city->host, sizeof city->host, 0) || !city->host[0]
-            || strspn(
-                   city->host, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.:-"
-               ) != strlen(city->host)) {
-            return 0;
-        }
-        city->port = catalog_number(&text, 0);
-        if (city->port < 1 || city->port > 65535 || !catalog_hash(&text, city->key)
-            || !catalog_hash(&text, city->policy) || !catalog_field(&text, city->name, 6, 0)
-            || !city->name[0]
-            || strspn(city->name, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") != strlen(city->name)
-            || !catalog_field(&text, city->server, 33, 1)) {
-            return 0;
-        }
-        for (int j = 0; j < count; j++) {
-            if (city->id == rows[j].id || !strcmp(city->key, rows[j].key)
-                || (city->port == rows[j].port && !strcmp(city->host, rows[j].host))) {
-                return 0;
-            }
-        }
-        if (city->id == selected) {
-            picked = count;
-        }
-        count++;
-    }
-    if (selected && picked < 0) {
-        return 0;
-    }
-    *length = count;
-    *first = picked;
+
+    rename_city(k, own_city_id());
+    city->live = 0;
+
     return 1;
 }
 
-/* The network setup page precedes login. Preview its actual destination without
- * changing any live session or replacing the active policy table. */
-int mp_net_catalog_host(const char* text, char* host, size_t size) {
-    net_city rows[NET_CITIES];
-    int count, picked;
-    if (!read_catalog(text, rows, &count, &picked) || picked < 0) {
-        return 0;
-    }
-    snprintf(host, size, "%s", rows[picked].host);
-    return 1;
-}
+void mp_net_remove_city(int k) {
+    memmove(
+        &lobby.regions[k],
+        &lobby.regions[k + 1],
+        sizeof lobby.regions[0] * (size_t)(lobby.regions_count - k - 1)
+    );
+    lobby.regions_count--;
 
-/* Reviewed favourites can be probed without altering a login or its accepted policy. */
-const net_city* mp_net_favourites(int* count) {
-    *count = approved_count;
-    return approved;
-}
+    /* The city picked and the one connected to are indices: they follow the rows that moved up. */
+    if (net_login.picked == k) {
+        mp_rules_close();
+        net_login.picked = -2;
+    } else if (net_login.picked > k) {
+        net_login.picked--;
+    }
 
-/* Each sidecar row must match its catalogue slot and pinned key. */
-static int city_status(const char* text, net_city* cities, int length) {
-    if (!text) {
-        return 1;
-    }
-    if (catalog_number(&text, 1) != 1) {
-        return 0;
-    }
-    for (int i = 0; i < length; i++) {
-        char hash[65];
-        if (*text++ != '\n' || catalog_number(&text, 0) + 1 != cities[i].id
-            || !catalog_hash(&text, hash) || strcmp(hash, cities[i].key)) {
-            return 0;
+    if (net_login.region == k) {
+        net_login.region = -1;
+
+        if (!room.in) {
+            mp_net_srv_close();
+            mp_net_lobby_forget_server();
         }
-        cities[i].locked = catalog_number(&text, 0);
-        cities[i].ping_ms = catalog_number(&text, 1);
-        if ((unsigned)cities[i].locked > 1 || (unsigned)cities[i].ping_ms > 65535) {
-            return 0;
-        }
+    } else if (net_login.region > k) {
+        net_login.region--;
     }
-    return !*text;
 }
 
-/* Only matching status rows can describe a reviewed catalogue. */
-int mp_net_catalog_load(const char* text) {
-    mp_servers_close();
-    int picked;
-    net_login.catalog = net_login.catalog_session = 0;
-    const char* metadata = text ? openrac_env_string("OPENRAC_SERVER_STATUS") : NULL;
-    have_status = 0;
-    if (!read_catalog(text, approved, &approved_count, &picked)
-        || !city_status(metadata, approved, approved_count)) {
-        approved_count = 0;
-        return 0;
-    }
-    have_status = metadata != NULL;
-    const int count = approved_count;
-    const int selected = picked < 0 ? 0 : approved[picked].id;
-    if (selected) {
-        memcpy(lobby.regions, approved, (size_t)count * sizeof approved[0]);
-        lobby.regions_count = count;
-        net_login.catalog = 1;
-        net_login.picked = picked;
-        net_login.tried_ms = 0;
-        mp_net_city_snapshot();
-    }
-    if (mp_net_log()) {
-        rac3_mp_log("[info] rac3: catalog count=%d selected=%d\n", count, selected);
-    }
-    return 1;
-}
+/* A server's offer ends with the digest of its rules, after the eight-byte resume token. */
+int mp_net_offer_policy(reader offer, char policy[65]) {
+    policy[0] = 0;
 
-/* A game service appends its policy after the eight-byte resume token. A catalog
- * login always requires this extension. Older offers are valid on the legacy routes. */
-int mp_net_policy_ok(const char* key, reader offer) {
+    /* A server without rules has nothing to accept. */
     if (offer.n == 0 || offer.n == OFFER_RESUME_BYTES) {
-        return !net_login.catalog;
+        return 1;
     }
-    if (!key || offer.n != OFFER_RESUME_BYTES + OFFER_POLICY_BYTES) {
+
+    if (offer.n != OFFER_RESUME_BYTES + OFFER_POLICY_BYTES) {
         return 0;
     }
+
     offer.p += OFFER_RESUME_BYTES;
     offer.n -= OFFER_RESUME_BYTES;
-    if (mp_net_rd_u16(&offer) != 64) {
-        return 0;
-    }
-    for (int i = 0; i < approved_count; i++) {
-        if (!strcmp(key, approved[i].key)) {
-            return !memcmp(offer.p, approved[i].policy, offer.n);
-        }
-    }
-    return 0;
+
+    return mp_net_field(&offer, policy, 65) && strspn(policy, "0123456789abcdef") == 64;
 }
 
 /* func_L39_006C87E8 keeps the highlighted LocationID across a list refresh. Reserve
@@ -559,9 +536,8 @@ void mp_net_city_snapshot(void) {
     int32_t ids[NET_CITIES] = {0};
     for (int i = 0; i < lobby.regions_count; i++) {
         const int32_t id = lobby.regions[i].id;
-        if (net_login.catalog) {
-            ids[id - 1] = id;
-        } else if (id < 0) {
+
+        if (id < 0) {
             ids[i] = id;
         } else {
             for (int j = 0; j < NET_CITIES; j++) {
@@ -576,9 +552,15 @@ void mp_net_city_snapshot(void) {
     lobby.city_count = lobby.regions_count;
     for (int i = 0; i < lobby.regions_count; i++) {
         if (mp_net_city_slot(i) < 0) {
+            /* The player's own fill the list from its end: the hub's keep the places they have
+             * without them. */
+            const int own = mp_net_city_own(&lobby.regions[i]);
+
             for (int j = 0; j < NET_CITIES; j++) {
-                if (!lobby.city_ids[j]) {
-                    lobby.city_ids[j] = lobby.regions[i].id;
+                int32_t* place = &lobby.city_ids[own ? NET_CITIES - 1 - j : j];
+
+                if (!*place) {
+                    *place = lobby.regions[i].id;
                     break;
                 }
             }

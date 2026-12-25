@@ -89,7 +89,7 @@ impl Shared {
             return;
         }
         let Ok(mut copy) = self.session.lock().map(|session| session.fork()) else { return };
-        let Ok((host, port)) = crate::server_list::endpoint(&copy.address) else { return };
+        let Ok((host, port)) = crate::multiplayer::endpoint(&copy.address) else { return };
         *turn = Some(Instant::now());
         let (file, named) = (copy.file.clone(), !copy.names.is_empty());
         if copy.run(&Hub { host: &host, port }, d, &file, &Request::poll()).is_err() {
@@ -108,7 +108,7 @@ impl Shared {
 mod tests {
     use super::*;
     use crate::player::hub::with_peer;
-    use crate::social::{profile, Roster};
+    use crate::social::{profile, Roster, FOLLOW};
 
     /// A session whose copy was read from the hub `age` seconds ago.
     fn shared(age: u64) -> Arc<Shared> {
@@ -123,7 +123,7 @@ mod tests {
         Arc::new(Shared { session: Mutex::new(session), ..Default::default() })
     }
 
-    /// The hub's answers to a poll by the device, with a friend's clan invitation in the inbox.
+    /// The hub's answers to a new player, with a clan invitation and four game invitations in the inbox.
     fn hub(d: &Device) -> impl FnMut(&str) -> Result<String> {
         let root = d.root.clone();
         move |request: &str| {
@@ -135,11 +135,88 @@ mod tests {
             }
             let (op, version, _) = profile::verify(request.strip_prefix("home:").unwrap(), &root)?;
             let mut roster = serde_json::to_value(Roster::default()).unwrap();
-            roster["revision"] = if op == "poll" { 0.into() } else { version.into() };
+            roster["revision"] = if op == "poll" || op == "read" { 0.into() } else { version.into() };
             roster["inbox"] = serde_json::json!([{"from":{"root":"02".repeat(32),"name":"Sam","id":9,"since":0,
-                "online":true},"id":"ab".repeat(32),"kind":"clanInvite","text":"Rangers","expires":700}]);
+                "online":true},"id":"ab".repeat(32),"kind":"clanInvite","text":"Rangers","expires":700},
+                join("cd", "Game.example.org abc234", 700), join("ef", "[0::1]:7780", 700),
+                join("12", "game.example.org ABC234", 100), join("34", "game.example.org ABC10", 700)]);
             Ok(roster.to_string())
         }
+    }
+
+    /// A friend's game invitation in the inbox.
+    fn join(id: &str, place: &str, expires: u64) -> serde_json::Value {
+        serde_json::json!({"from":{"root":"02".repeat(32),"name":"Sam","id":9,"since":0,"online":true},
+            "id":id.repeat(32),"kind":"join","text":hex::encode(place),"expires":expires})
+    }
+
+    #[test]
+    fn the_game_gets_each_opening_once_and_where_it_leads() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = Arc::new(Device::new("01".repeat(32)).unwrap());
+        let shared = Arc::new(Shared::default());
+        // The hub above answers as to a new player, so each request starts from an empty folder.
+        let folders = std::cell::Cell::new(0);
+        let file = || {
+            folders.set(folders.get() + 1);
+            let folder = dir.path().join(folders.get().to_string());
+            std::fs::create_dir(&folder).unwrap();
+            folder.join("player.key")
+        };
+        with_peer(Box::new(hub(&d)), || {
+            let run = |host: &str, action: &str, value: &str| {
+                let mut request = Request::poll();
+                request.action = action.into();
+                request.value = value.into();
+                shared.run(&Hub { host, port: 7177 }, &d, &file(), &request).map(drop)
+            };
+            let asks = |command: &str| shared.game(&Arc::downgrade(&d), command).unwrap();
+            let target = || {
+                let answer = asks("invitation");
+                let (serial, place) = answer.strip_prefix("ok ").unwrap().split_once(' ').unwrap();
+                (serial.parse::<u64>().unwrap(), place.to_owned())
+            };
+            run("hub", "poll", "").unwrap();
+            assert_eq!(asks("invitation"), "ok ");
+
+            run("hub", "open", &"cd".repeat(32)).unwrap();
+            let (first, place) = target();
+            assert_eq!(place, "game.example.org:7770 ABC234");
+            run("hub", "open", &"cd".repeat(32)).unwrap();
+            assert_eq!(target(), (first + 1, place), "the same invitation again is another opening");
+            run("hub", "open", &"ef".repeat(32)).unwrap();
+            assert_eq!(target(), (first + 2, "[::1]:7780".into()));
+            run("hub", "choose", "My-Server.example.org").unwrap();
+            let chosen = (first + 3, "my-server.example.org:7770".to_owned());
+            assert_eq!(target(), chosen);
+
+            // An expired, unknown, misspelt or other kind of note leads nowhere.
+            for (action, value) in [
+                ("open", "12".repeat(32)),
+                ("open", "56".repeat(32)),
+                ("open", "34".repeat(32)),
+                ("open", "ab".repeat(32)),
+                ("choose", "two words".into()),
+            ] {
+                assert!(run("hub", action, &value).is_err(), "{action} {value}");
+            }
+            assert_eq!(target(), chosen);
+            shared.session.lock().unwrap().file = file();
+            let before = shared.session.lock().unwrap().last;
+            shared.renew(&d);
+            assert_ne!(shared.session.lock().unwrap().last, before);
+            assert_eq!(target(), chosen, "a renewal keeps it");
+            run("other-hub", "poll", "").unwrap();
+            assert_eq!(target(), chosen, "so does another hub");
+            for bad in ["invitation 1", "invitation ", "invitation 686f7374"] {
+                assert_eq!(asks(bad), "refused", "{bad}");
+            }
+            let old = Instant::now().checked_sub(FOLLOW + Duration::from_secs(1)).unwrap();
+            shared.session.lock().unwrap().pending.as_mut().unwrap().at = old;
+            assert_eq!(asks("invitation"), "ok ");
+            run("other-hub", "choose", "::1").unwrap();
+            assert_eq!(target(), (first + 4, "[::1]:7770".into()));
+        });
     }
 
     #[test]

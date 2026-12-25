@@ -58,6 +58,9 @@
 
 /* The offline staging screen, and its bytes that are 1 for each local player in it. */
 #define SCREEN_LOCAL_STAGING 0x17
+/* The game's own licence page and the event that accepts it, Square (func_L39_006AF5D8). */
+#define SCREEN_LICENCE 0x14
+#define LICENCE_ACCEPT 8
 #define LOCAL_STAGING_SEATS 0x2D8u
 
 /* The hub's commands that need the launcher's friends and clans. */
@@ -395,6 +398,10 @@ int mp_func_L39_00686138(gaddr mgr, gaddr pad) {
     gaddr screen = 0;
     const int id = mp_ui_top_screen((gaddr)mgr, &screen);
 
+    /* The player accepts a server's own rules on the way into it (mp_rules.c), once. */
+    if (id == SCREEN_LICENCE) {
+        return LICENCE_ACCEPT;
+    }
     if (mp_ui_context() != NULL && mp_ui_owns_input((gaddr)mgr, (gaddr)pad, id, screen)) {
         event = mp_ui_pointer_event((gaddr)mgr, screen, id, event);
 

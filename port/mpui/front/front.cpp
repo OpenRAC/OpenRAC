@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <utility>
 
 #include "mpui/front/common.h"
@@ -98,6 +97,7 @@ void Front::frame(Canvas& canvas, const openrac_front_state& state, const Input&
         m_opening.clear();
 
         draw_invitation();
+        draw_rules();
         draw_notice();
         m_ui.draw_keys();
         const Frame places = frame_places(paint().picture().w);
@@ -106,6 +106,14 @@ void Front::frame(Canvas& canvas, const openrac_front_state& state, const Input&
         if (!m_ui.draw_hints(places.hint_left, places.hint_middle, places.hint_right)) {
             draw_status(places.hint_middle);
         }
+    } else if (state.rules.id != 0) {
+        // The way into online play stops at a server's rules before there are menus.
+        m_ui.begin_layer("before the menus", false);
+        const Frame places = draw_frame(m_ui, say("ONLINE PLAY"));
+
+        m_ui.end_layer();
+        draw_rules();
+        m_ui.draw_hints(places.hint_left, places.hint_middle, places.hint_right);
     }
 
     m_ui.end();
@@ -353,11 +361,14 @@ void Front::draw_notice() {
     const bool asks = notice.kind == OPENRAC_FRONT_NOTICE_PASSWORD;
     constexpr float kWidth = 380.0f;
     constexpr float kLine = 18.0f;
-    const auto lines = paint().wrap(notice.text, kBodyText, kWidth - 40.0f);
+    const auto lines = paint().wrap(notice.text, kBodyText, message_width(kWidth));
     const bool has_buttons = notice.accept[0] != 0 || notice.cancel[0] != 0;
     const float text_high = static_cast<float>(std::min<std::size_t>(lines.size(), 10)) * kLine;
-    const float high = 62.0f + text_high + (asks ? 34.0f : 0.0f) + (has_buttons ? 38.0f : 6.0f);
-    Area inside = begin_popup(*this, "notice", kWidth, high);
+    const float high = theme::kRow + 9.0f + text_high + (asks ? 34.0f : 0.0f)
+                       + (has_buttons ? theme::kAnswer + 12.0f
+                          : busy      ? 8.0f
+                                      : 0.0f);
+    Area inside = begin_message(*this, "notice", kWidth, high);
 
     Icon icon = Icon::INFO;
     Colour tone = theme::kGold;
@@ -381,23 +392,15 @@ void Front::draw_notice() {
             break;
     }
 
-    Area head = inside.cut_top(theme::kRow);
-    paint().icon(icon, head.cut_left(20.0f), 16.0f, tone);
-    head.cut_left(6.0f);
-    paint().text(head, notice.title, kHeadingText, tone);
+    draw_message_head(*this, inside.cut_top(theme::kRow), icon, notice.title, kHeadingText, tone);
     inside.cut_top(8.0f);
-    paint().wrapped(inside.cut_top(text_high + 2.0f), notice.text, kBodyText, theme::kGold, kLine);
+    paint().wrapped(
+        inside.cut_top(text_high + 1.0f), notice.text, kBodyText, theme::kGold, kLine, Align::CENTRE
+    );
 
     // A wait shows that it goes on.
     if (busy) {
-        const Area track{inside.x, inside.y + 2.0f, inside.w, 3.0f};
-        const auto phase = static_cast<float>(std::fmod(m_ui.time() * 0.7, 1.0));
-        const float x = track.x + (track.w + 80.0f) * phase - 80.0f;
-        paint().fill(track, theme::kField);
-        paint().clip(track);
-        paint()
-            .fill_across({x, track.y, 80.0f, track.h}, theme::kGold.with_alpha(0.0f), theme::kGold);
-        paint().unclip();
+        draw_wait(*this, inside);
     }
 
     int answer = -1;
@@ -415,26 +418,19 @@ void Front::draw_notice() {
         inside.cut_top(4.0f);
     }
     if (has_buttons) {
-        Area row = inside.cut_bottom(26.0f);
+        const Area row = inside.cut_bottom(theme::kAnswer);
         const bool both = notice.accept[0] != 0 && notice.cancel[0] != 0;
-        const float wide = std::min(150.0f, (row.w - 12.0f) * 0.5f);
-        row = Area{
-            row.middle_x() - (both ? wide + 6.0f : wide * 0.5f),
-            row.y,
-            both ? wide * 2.0f + 12.0f : wide,
-            row.h
-        };
+        const int count = both ? 2 : 1;
 
         if (notice.accept[0] != 0) {
-            const Area at = both ? row.cut_left(wide) : row;
             const bool ready = !asks || !m_notice_text.empty();
 
-            if (m_ui.button(at, Icon::NONE, notice.accept, ready)) {
+            if (m_ui.button(answer_area(row, count, 0), notice.accept, ready)) {
                 answer = 1;
             }
         }
         if (notice.cancel[0] != 0
-            && m_ui.button(both ? row.cut_right(wide) : row, Icon::NONE, notice.cancel)) {
+            && m_ui.button(answer_area(row, count, count - 1), notice.cancel)) {
             answer = 0;
         }
 
@@ -464,6 +460,21 @@ void Front::draw_notice() {
             asks && answer == 1 ? std::string_view(m_notice_text) : std::string_view()
         );
         m_notice_text.clear();
+    }
+}
+
+void Front::draw_rules() {
+    const std::uint32_t id = m_state->rules.id;
+
+    if (id == 0 || id == m_answered_rules) {
+        return;
+    }
+
+    const int answer = draw_rules_popup(*this);
+
+    if (answer >= 0) {
+        m_answered_rules = id;
+        send(OPENRAC_FRONT_DO_ANSWER_RULES, static_cast<int>(id), answer);
     }
 }
 
@@ -554,7 +565,7 @@ void Front::reset() {
 void Front::follow_server() {
     // Not over a map that loads, nor over what the player is in the middle of.
     if (m_screens.empty() || m_stage == OPENRAC_FRONT_STAGE_LOADING || popup_open()
-        || m_ui.editing() || m_state->notice.id != 0) {
+        || m_ui.editing() || m_state->notice.id != 0 || m_state->rules.id != 0) {
         return;
     }
 

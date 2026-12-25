@@ -682,10 +682,6 @@ impl Action {
         // server unless the player named another (multiplayer.rs).
         if self.kind == Kind::Play {
             env.push((crate::multiplayer::SERVER_ENV.to_string(), crate::multiplayer::server(ctx.config)));
-            if ctx.version.is_some_and(|v| v.game == "rac3") {
-                env.push(("OPENRAC_SERVER_CATALOG".into(), crate::server_list::catalog()?));
-                env.push(("OPENRAC_SERVER_STATUS".into(), crate::server_list::city_status()?));
-            }
         }
         // Settings, "Detailed game logs": the port's verbose log (port/common/log.h).
         if self.kind == Kind::Play && ctx.config.detailed_game_log {
@@ -1120,7 +1116,6 @@ mod tests {
         let base = catalog.version("rac1/pal").unwrap();
         let status = crate::status::version_status(&root, base);
         let config = Config::default();
-        let home = tempfile::tempdir().unwrap();
         for (key, game) in [
             ("rac3/pal", "rac3"),
             ("rac3/ntsc", "rac3"),
@@ -1143,13 +1138,7 @@ mod tests {
             let view = action.view(&ctx);
             assert!(view.runnable, "{key}: {:?}", view.blockers);
             assert!(view.blockers.is_empty(), "{key}");
-            crate::saves::with_data_home(home.path(), || {
-                let plan = action.plan(&ctx).unwrap();
-                let catalog = plan.env.iter().find(|(name, _)| name == "OPENRAC_SERVER_CATALOG");
-                assert_eq!(catalog.map(|(_, value)| value.as_str()), (game == "rac3").then_some("1\t0"), "{key}");
-                let status = plan.env.iter().find(|(name, _)| name == "OPENRAC_SERVER_STATUS");
-                assert_eq!(status.map(|(_, value)| value.as_str()), (game == "rac3").then_some("1"), "{key}");
-            });
+            assert!(action.plan(&ctx).is_ok(), "{key}");
         }
     }
 

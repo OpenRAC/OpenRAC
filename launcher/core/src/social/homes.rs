@@ -39,7 +39,7 @@ pub(super) struct Lists {
 
 impl Lists {
     pub fn update(&mut self, action: &str, value: &str) -> Result<()> {
-        let address = crate::server_list::normalize(value)?;
+        let address = crate::multiplayer::normalize(value)?;
         let entries = match action {
             "recent" | "forgetRecent" => &mut self.recent,
             "favourite" | "forget" => &mut self.favourites,
@@ -126,7 +126,7 @@ pub(super) fn fetch(
         return main;
     }
     for address in homes.iter().skip(1) {
-        let (host, port) = crate::server_list::endpoint(address)?;
+        let (host, port) = crate::multiplayer::endpoint(address)?;
         let mirror = Hub { host: &host, port };
         if let Ok(blob) = mirror
             .ask(&format!("home:copy:{}/{}", info.hub, info.root), "")

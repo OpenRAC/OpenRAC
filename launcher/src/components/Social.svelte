@@ -6,6 +6,8 @@
 
   let { recovering, back }: { recovering: boolean; back: () => void } = $props();
   const tabs = ["Friends", "Players", "Servers", "Clan", "Recovery"];
+  /** The game takes the choice from here (core/src/social/mod.rs, `Target`). */
+  const GO = "Go online in Up Your Arsenal within 10 minutes to see the server's rules and join.";
   let tab = $state("Friends");
   let view = $state<SocialView>();
   let busy = $state(false);
@@ -105,14 +107,13 @@
           message = "Friend request sent.";
           player = "";
         } else if (action === "move" || action === "replay") message = result.output;
-        else if (action === "choose") message = "Server selected. Go online to play.";
+        else if (action === "choose") message = "Server selected. " + GO;
         else if (action === "discover")
           message = "Checked for signed addresses. See Friends for updates.";
         else if (action === "join") {
           message = "Game invitation sent. It expires in 10 minutes.";
           server = "";
-        } else if (action === "open")
-          message = "Server selected. Start the game and go online to find the invited game.";
+        } else if (action === "open") message = "Invitation opened. " + GO;
         else if (action !== "refresh") message = "Saved.";
       }
     } catch (e) {
@@ -577,7 +578,7 @@
               Favourite
             </button>
           </div>
-        {:else}<small>Select a server in the browser to add it here.</small>{/each}
+        {:else}<small>No recent servers.</small>{/each}
       {/if}
       <button
         onclick={async () => {

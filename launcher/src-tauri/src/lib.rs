@@ -2346,18 +2346,6 @@ async fn player_name_used(state: State<'_, AppState>, games: Vec<String>) -> Res
     .map_err(|e| e.to_string())
 }
 
-/// The browser uses the saved hub alongside independent server sources.
-#[tauri::command]
-async fn server_list(
-    state: State<'_, AppState>,
-    request: openrac_launcher_core::server_list::Request,
-) -> Result<openrac_launcher_core::server_list::View, String> {
-    let hub = openrac_launcher_core::multiplayer::server(&state.config.lock().unwrap());
-    tauri::async_runtime::spawn_blocking(move || openrac_launcher_core::server_list::run(&hub, request))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
 /// Check transport reachability without logging in.
 #[tauri::command]
 async fn multiplayer_server_test(host: String, port: u32) -> Result<(), String> {
@@ -3874,7 +3862,6 @@ pub fn run() {
             android::player_keyboard,
             player_social,
             multiplayer_server_test,
-            server_list,
             enhanced_view,
             enhanced_set_enabled,
             choose_renderer,

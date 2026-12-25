@@ -14,6 +14,8 @@ int mp_text_name_allowed(const char* name, const char* taken);
 
 /* A strict bounded decoder. Returns the cleaned scalar count or zero for an invalid/empty line. */
 int mp_text_clean(char out[129], const uint8_t* bytes, size_t length, int filter);
+/* Whether `text` is valid UTF-8 without control characters and says something. */
+int mp_text_prints(const char* text);
 /* Convert cleaned UTF-8 to at most 62 printable glyphs plus a terminator. */
 void mp_text_game(char* out, size_t size, const char* text);
 /* The match HUD can use the full message and the lobby font's two-byte letters. */

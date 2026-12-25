@@ -181,10 +181,13 @@ void draw_control(Front& front, const ScreenSpec& page, const ListRow& row, cons
             break;
         }
         case ItemKind::INPUT: {
-            const Area line = ui.option_row(row.area, item.label, row.item);
+            const std::string_view value =
+                now.text.empty() ? std::string_view(say("None")) : std::string_view(now.text);
+            const float wants = front.paint().width(value, kBodyText) + 1.0f;
+            const Area line = ui.option_row(row.area, item.label, row.item, wants);
             front.paint().text(
                 line,
-                now.text.empty() ? std::string_view(say("None")) : std::string_view(now.text),
+                value,
                 kBodyText,
                 now.text.empty()   ? theme::kMuted
                 : row.item.focused ? theme::kBright
@@ -300,7 +303,7 @@ void draw_server_page(Front& front, Area body, int index) {
         const std::string_view help =
             selected != nullptr && !selected->help.empty() ? selected->help : page.help;
         paint.wrapped(
-            draw_box(ui, side), help, kBodyText, theme::kGold, front.wide() ? 18.0f : 17.0f
+            draw_text_box(ui, side), help, kBodyText, theme::kGold, front.wide() ? 18.0f : 17.0f
         );
     }
 

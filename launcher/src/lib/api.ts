@@ -10,7 +10,6 @@ import { listen as tauriListen, type UnlistenFn } from "@tauri-apps/api/event";
 import { confirm as tauriConfirm, open as tauriOpen } from "@tauri-apps/plugin-dialog";
 
 import { iosConfirm, iosInvoke, iosListen, iosOpen, onIOS } from "./ios";
-import type { DiscoveryRequest, DiscoveryView } from "./serverList";
 
 const invoke: typeof tauriInvoke = onIOS ? iosInvoke : tauriInvoke;
 const listen: typeof tauriListen = onIOS ? (iosListen as typeof tauriListen) : tauriListen;
@@ -746,7 +745,6 @@ export const api = {
   playerNameUsed: (games: string[]) => call<boolean>("player_name_used", { games }),
   /** Settings, "Test connection": resolves when a multiplayer server answers at host:port (a TCP
    *  connection within 5 seconds); rejects with why not (core multiplayer.rs). */
-  serverList: (request: DiscoveryRequest) => call<DiscoveryView>("server_list", { request }),
   multiplayerServerTest: (host: string, port: number) =>
     call<null>("multiplayer_server_test", { host, port }),
   pluginsSetEnabled: (game: string, version: string, id: string, enabled: boolean) =>

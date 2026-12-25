@@ -27,12 +27,18 @@ Frame frame_places(float width);
 // Draws the frame with `title` on its plate and returns its places.
 Frame draw_frame(Ui& ui, std::string_view title);
 
+// From a popup's sides to the area inside.
+inline constexpr float kPopupInset = 18.0f;
+
 // Draws a popup's panel over `box`, the game's own, with `title` in its upper band. Returns the area
 // between its bands.
 Area draw_popup_frame(Ui& ui, const Area& box, std::string_view title);
 
 // Draws a box of a screen, a gold edge, and returns the area inside its margin.
 Area draw_box(Ui& ui, const Area& area);
+
+// The same box for text: it starts where the text of a list's rows does.
+Area draw_text_box(Ui& ui, const Area& area);
 
 // The box a screen's commands stand in, one under the other. They fill it from edge to edge: their
 // lines part it, and the last one's lies on its edge.

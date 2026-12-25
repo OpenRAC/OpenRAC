@@ -8,8 +8,8 @@ use super::{
     decode, details, homes, lookup, profile, read, write, Device, Hub, Info, Local, Request, Result, Roster, INVALID,
 };
 use crate::{
+    multiplayer::{endpoint, normalize},
     player::{checked, key_bytes},
-    server_list::{endpoint, normalize},
 };
 
 fn route<'a>(text: &'a str, key: &str) -> Result<(u64, &'a str, &'a str)> {

@@ -103,7 +103,7 @@ Counts per layer:
 | 1 OpenRAC server | 13 | `PACKET_ACCOUNT` | C | [4.1](#l1-account) |
 | 1 OpenRAC server | 14 | `PACKET_STATS` | C | [4.1](#l1) |
 | 1 OpenRAC server | 15 | `PACKET_INTEGRITY` | C | [4.1](#game-data-check) |
-| 1 OpenRAC server | 16 | `PACKET_STATUS` | C | [4.1](#launcher-discovery-version-1) |
+| 1 OpenRAC server | 16 | `PACKET_STATUS` | C | [4.1](#server-status-packet-16) |
 | 1 OpenRAC server | 17 | `PACKET_CHAT2` | C | [4.1](#text-chat-and-player-cards) |
 | 1 OpenRAC server | 18 | `PACKET_CARD` | C | [4.1](#text-chat-and-player-cards) |
 | 1 OpenRAC server | 19 | `PACKET_ROSTER` | C | [4.1](#text-chat-and-player-cards) |
@@ -484,7 +484,7 @@ unknown or oversized closes the connection.
 | 3 | `PACKET_DATA` | — | C→S / S→C | Host-star game data: a member's goes to the host (target ignored); the host's to target 0 (all others) or one session. Server `handleData` | C→S: target `s32`, bytes to the end; S→C: sender `s32`, bytes | no | C |
 | 4 | `PACKET_ERROR` | - | S→C | A refused request; `u8` reason ([table](#l1-error)). Port `on_frame`: answers a pending LOBBY_GAME_JOIN_REQUEST with -978 for an incorrect room password, -991 for throttling or -977 for unavailable, a pending LOBBY_GAME_CREATE_REQUEST with -987, a pending list with NoResult | reason `u8` (string follows for 6 and 15) | yes | C |
 | 5 | `PACKET_TIME` | - | both | Keep the connection active and sample the server clock. A zero echo belongs to the loading keep-alive. | client ms s64, reply appends server ms s64 and the optional [RTT nonce](#room-policy-and-moderation) | yes | C |
-| 6 | `PACKET_UDP` | - | S→C | The port reads the features and checks game policy. Voice and movement use a separate secure offer. | token s64, port s32, features u8, optional resume token s64, optional [policy string](#launcher-discovery-version-1), optional [chat flags u8](#text-chat-and-player-cards) | yes | C |
+| 6 | `PACKET_UDP` | - | S→C | The port reads the features and checks game policy. Voice and movement use a separate secure offer. | token s64, port s32, features u8, optional resume token s64, optional [policy string](#server-status-packet-16), optional [chat flags u8](#text-chat-and-player-cards) | yes | C |
 | 7 | `PACKET_RELAY` | - | both | One party member to one or all other members over TCP. The server supplies the identity of the sender. | target session s32 (0 for broadcast) or sender session s32 on receive, then [layer 6](#l6) | yes | C |
 | 8 | `PACKET_REGIONS` | - | C→hub / hub→C | The region list (the game's city list). Port: `mp_net_lobby_request` 1/0x8C LOBBY_CITY_LIST_REQUEST sends it when the server's feature bit 16 is set; `on_frame` turns the answer into LOBBY_CITY_LIST_ENTRY records. Server: `RegionController.list` | C→S: family string (`rac3-60-1`); S→C: count `u8`, per region: name string, host string (empty = the hub's address), port `s32`, players `s32`, followed after all regions by an optional string per server for its display name | yes | V |
 | 9 | `PACKET_REGISTER` | - | region→hub | A region registers as its first frame. Heartbeats follow on the same link. | key string, name string, host string, port `s32`, players `s32`, optional server name string | no (server to server) | V |
@@ -494,7 +494,7 @@ unknown or oversized closes the connection.
 | 13 | `PACKET_ACCOUNT` | - | both | Sign in at each service | opcode u8 and [account fields](#l1-account) | yes | C |
 | 14 | `PACKET_STATS` | - | both | Career totals and ladders | opcode u8, then opcode fields | yes | C |
 | 15 | `PACKET_INTEGRITY` | - | both | Map checks and observations | [challenges](#game-data-check) and [fair play](#fair-play-observations) | yes | C |
-| 16 | `PACKET_STATUS` | - | both | Launcher only, separate TLS connection | [status fields](#launcher-discovery-version-1) | yes | C |
+| 16 | `PACKET_STATUS` | - | both | Launcher only, separate TLS connection | [status fields](#server-status-packet-16) | yes | C |
 | 17 | `PACKET_CHAT2` | - | both | Lobby, party and team messages | [layout](#text-chat-and-player-cards) | yes | C |
 | 18 | `PACKET_CARD` | - | both | Device, build and privacy | [layout](#text-chat-and-player-cards) | yes | C |
 | 19 | `PACKET_ROSTER` | - | S→C | Chat audience and validated seats | [layout](#text-chat-and-player-cards) | yes | C |
@@ -620,7 +620,7 @@ voice and chat without discovery, and 190 with mask 5 requests discovery and
 movement without chat. Legacy clients may stop after the name. Their offers have
 neither suffix. TCP 25 is RESULTS. Game packet 26 has a separate service-link meaning.
 
-[STATUS](#launcher-discovery-version-1) runs on a separate TLS connection without HELLO.
+[STATUS](#server-status-packet-16) runs on a separate TLS connection without HELLO.
 Bit 32 requests the commitment to that policy during game login. The string contains
 `00 40` followed by 64 lowercase hex digits. The client consumes the optional final
 chat byte **before** validating the policy against the approved TLS key. A catalog
@@ -2137,15 +2137,15 @@ chosen one.
 
 | Game step (retail) | Retail server | OpenRAC |
 | --- | --- | --- |
-| MediusConnect #1, LOBBY_SESSION_OPEN_REQUEST, LOBBY_LOGIN_REQUEST | MAS (authentication) | `PACKET_HELLO` to the selected catalog city or the configured hub |
-| LOBBY_CITY_LIST_REQUEST (1/0x8C) | MAS/MLS location list | the launcher catalog or the hub's live SERVERS list, LocationID 40 plus stable slot. Legacy servers may answer REGIONS. |
+| MediusConnect #1, LOBBY_SESSION_OPEN_REQUEST, LOBBY_LOGIN_REQUEST | MAS (authentication) | `PACKET_HELLO` to the configured hub, or to a server known here when there is none |
+| LOBBY_CITY_LIST_REQUEST (1/0x8C) | MAS/MLS location list | the hub's live SERVERS list and the player's own servers, LocationID 40 plus stable slot. Legacy servers may answer REGIONS. |
 | LOBBY_CHANNEL_FILTER_SET_REQUEST, LOBBY_GAME_LIST_FILTER_ADD_REQUEST | MLS city selection | the selected game server, on its own TCP link |
 | LOBBY_GAME_LIST_REQUEST, LOBBY_GAME_INFO_REQUEST, LOBBY_GAME_CREATE_REQUEST, LOBBY_GAME_JOIN_REQUEST, LOBBY_GAME_REPORT | MLS | the region's parties and adverts |
 | DME connect / join, in-game traffic | DME server of the world | the region's party: `PACKET_RELAY`, `PARTY_SLOTS`, the port's object store |
 
 `L39_0068BAD8` records the selected city at net+0x70. The licence and news use this
 selection. Find uses field 7, equality 2, with the LocationID at +0x30. Any City and
-Quick Play use the profile city, falling back to the catalog selection or first hub server.
+Quick Play use the profile city, falling back to the server picked or the first of the hub.
 The port tracks the server behind each stable slot, clears cached listings and descriptions
 on endpoint changes, and keeps the hub link for account services when using the hub route.
 
@@ -2166,10 +2166,11 @@ The handoff between the translated game and the native network core uses these c
 | `0x0019C2C0` | Channel 19 is the talking flag, evaluated every 60 vblanks. Channel 16 is the join request. |
 | `0x0012E3E8` | Run the timer alarm handler so voice shutdown at START can finish. |
 
-## Launcher discovery (version 1)
+## Server status (packet 16)
 
-STATUS is packet 16 on a fresh game connection after TLS 1.3 authentication. The launcher sends
-a normal big-endian frame with body `10 01` (hex, id and version) instead of HELLO. The server
+STATUS goes over a fresh connection to a game server, after the TLS 1.3 handshake. The game
+(`host/mp_status.c`) sends a normal big-endian frame with body `10 01` (hex, id and version)
+instead of HELLO, to read a server's rules. Version 2 asks what the SERVERS list shows. The server
 answers once and closes. No session, player identity, login proof or UDP datagram is involved.
 Plaintext, other versions, extra bytes and requests after HELLO are refused. Older servers may
 close on this separate connection. Their existing login and city-list packets stay usable.
@@ -2180,9 +2181,9 @@ signed 16-bit UTF-8 byte lengths (-1 for empty). Bit 0 hides a server except by 
 Bit 1 locks admission. Other bits are reserved. The name is printable ASCII up to 32 bytes, the
 region an existing region code. Both policy fields are required, up to 1024 bytes each. At most
 eight endpoints use host:port or [IPv6]:port. Recommendations stop at one hop. Hidden servers
-provide none. A status frame is bounded to 8192 bytes by the browser.
+provide none. A status frame is bounded to 8192 bytes by the game.
 
-Discovery identifies the peer by lowercase SHA-256 of the leaf TLS SubjectPublicKeyInfo DER
+The game knows a server by lowercase SHA-256 of the leaf TLS SubjectPublicKeyInfo DER
 obtained from the handshake. The separate Ed25519 player-login key and the certificate file
 hash used for private endpoint pins retain their existing purposes. For clients advertising
 HELLO bit 5 (`CLIENT_POLICY = 32`), the game service appends one string to the TCP-carried UDP
@@ -2190,29 +2191,43 @@ offer after the 8-byte resume token. It contains lowercase hex SHA-256 of UTF-8 
 byte, then UTF-8 privacy. This lets the client reject a policy change before sending ACCOUNT.
 The hub offer is unchanged. Old clients receive the old offer.
 
-### Launcher catalog
+### Rules the player accepts
 
-For Up Your Arsenal, Play passes `OPENRAC_SERVER_CATALOG` in addition to `OPENRAC_SERVER`.
-This is a local, printable ASCII snapshot with tabs between fields and LF between lines.
-There is no trailing LF. Line one contains version `1` and the first slot plus one, or zero
-to retain the configured hub. Each subsequent line lists one accepted city, up to 32.
+A server's offer names the digest of its rules (above). The game goes on only when the player has
+accepted that digest for that TLS key. Otherwise:
 
-| Field | Encoding |
+1. `rules_accepted()` (`host/mp_packets.c`) closes the link before any proof is sent.
+2. `host/mp_rules.c` asks the server for its rules with STATUS and shows them (`screens/rules.cpp`).
+   The game's own waits stand still meanwhile.
+3. **Accept** saves the digest of the text that was on the screen, and logs in again. **Cancel** ends
+   what waited. The server is then asked again only when the player goes there.
+
+New rules or a new TLS key ask again. A match that is taken up again after a lost connection never
+asks: the seat is given up, and the lobby asks at the next login. A server that names no rules, or
+has no TLS, asks nothing.
+
+`rac3-servers.txt` in the player's data home keeps the answers (`host/mp_known.c`). The first line is
+the version, `1`. Each server is a line of fields with tabs between them, the newest first, 64 at
+most:
+
+| Field | Text |
 |---|---|
-| Slot | Decimal 0 through 31, stable per approved TLS key |
-| Host | Hostname up to 253 characters, IPv4 or bare IPv6 without brackets |
-| Port | Decimal 1 through 65535 |
-| TLS key | 64 lowercase hexadecimal digits for the SPKI hash |
-| Policy | 64 lowercase hexadecimal digits for the accepted policy hash |
-| Region | 1 through 5 uppercase ASCII letters |
-| Server name | 0 through 32 printable ASCII characters |
+| Host | a name, IPv4, or IPv6 without brackets |
+| Port | 1 to 65535 |
+| Added | 1 when the player added it by address, 0 otherwise |
+| TLS key | 64 lowercase hexadecimal digits, `-` for none |
+| Rules | 64 lowercase hexadecimal digits, `-` for none |
+| Name | up to 32 printable ASCII characters |
 
-A malformed catalog, duplicate slot, endpoint or key, or missing selected slot fails before
-connection. A nonzero selection opens the game service directly with a GAME challenge. No hub
-account or registration is needed. Each switch checks the destination key before HELLO and
-policy before ACCOUNT. An old offer without the digest remains usable on legacy routes.
-With a zero selection the hub stays live and the catalog supplies approvals for modern servers.
-An unknown or changed policy sends the player back to launcher review before joining.
+A line that does not read costs only that server.
+
+### The player's own servers
+
+SERVERS shows the hub's servers and up to 16 that the player added by address. They take the game's
+city places from the end (31 down), so the hub's keep theirs. One that the hub lists too is one row.
+Without a hub, online play starts at the newest server in the file that answers the login, and the
+list holds all of them (`net_login.hubless`). With `OPENRAC_SERVER` naming a game server there is no
+hub either; going to another server from there works the same way.
 
 City Select (screen 36) gets one `LOBBY_CITY_LIST_ENTRY` per city, with only the last marked
 EndOfList. `func_L39_006C87E8` scrolls a seven-row window over up to 50 entries.
@@ -2226,9 +2241,6 @@ own five (LocationID 75 Veldin to 79 Orxon). NTSC-U's level 39 has none: it offe
 name, LIMBO, whose channel the city lobby (`func_L39_006BD408`) finds in no list, and it goes back
 to ONLINE PLAY. On NTSC-U the port therefore answers with one city, LocationID 40, named OpenRAC:
 the server itself, on channel `CY00000000`.
-
-See [launcher discovery](../../../../launcher/docs/SERVER_DISCOVERY.md) for source trust,
-cache behavior, address formats and review.
 
 ## Room policy and moderation
 
@@ -2281,13 +2293,12 @@ viewers are listed a trusted-only game; the game list marks it `[T]`.
 **Invitations.** A friend's game invitation is a launcher inbox item whose
 signed location is `host:port`, optionally a space and a six-character room code
 (`ABCDEFGHJKLMNPQRSTUVWXYZ23456789`), for at most ten minutes. JOIN GAME on the
-item first selects the reviewed city at exactly that endpoint (the launcher's
-catalog, so the game keeps its TLS key pin and policy check; an endpoint the
-player has not reviewed is refused), then the game matches the code. The game
-asks the launcher's pipe `invitation <hex endpoint>` while a game list is shown
-and moves the list's cursor to the row with that code once; an invitation with
-an endpoint alone just opens that server's lobby. Joining stays the player's
-choice. `invited <code> <hex endpoint>` answers whether an unexpired invitation
+item starts the game or brings it up. The game asks the launcher's pipe `invitation` every few
+seconds in the menus, and gets `serial address [code]`, or nothing after ten minutes. Each new
+serial is followed once: the game goes to that server, adding it to the list when it is new there,
+shows its rules when they are not accepted yet, and joins the game with that code. An address alone
+just goes to the server.
+`invited <code> <hex endpoint>` answers whether an unexpired invitation
 names that code on this very server; then JOIN2 uses route 2 with just the code,
 the listing's revision (0 without a fresh row) and the separately entered room
 password. Direct entry is route 0, FIND route 1 with an empty code, revision 0

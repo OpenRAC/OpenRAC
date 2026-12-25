@@ -7,6 +7,8 @@
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
 
 use base64::Engine;
 use minisign_verify::{PublicKey, Signature};
@@ -284,10 +286,29 @@ pub fn release_for(manifest: &str, platform: &str, current: &str, switching: boo
     }))
 }
 
+/// A client for public HTTPS alone. It has the same roots on desktop and Android, and leaves the
+/// process's TLS provider as it is.
+fn https() -> Result<reqwest::blocking::Client, String> {
+    let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| e.to_string())?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+
+    reqwest::blocking::Client::builder()
+        .tls_backend_preconfigured(tls)
+        .https_only(true)
+        .timeout(Duration::from_secs(4))
+        .redirect(reqwest::redirect::Policy::limited(3))
+        .build()
+        .map_err(|e| e.to_string())
+}
+
 /// How many bytes the file at URL has, asked without downloading it. None when the server does not
 /// say: an update is offered without it too.
 pub fn download_size(url: &str) -> Option<u64> {
-    let reply = crate::server_list::https().ok()?.head(url).send().ok()?.error_for_status().ok()?;
+    let reply = https().ok()?.head(url).send().ok()?.error_for_status().ok()?;
     // Not reqwest's content_length(): that is the answer's own body, and a HEAD has none.
     let length = reply.headers().get(reqwest::header::CONTENT_LENGTH)?;
     length.to_str().ok()?.parse().ok().filter(|&n| n > 0)

@@ -80,11 +80,12 @@ def play(name: str, spec: str, a: argparse.Namespace, port: int) -> dict:
         (where / folder).mkdir(parents=True)
     (where / "settings.ini").write_text(f"window_size = {a.window_size}\naspect = {a.aspect}\n")
     way_in, menu = login(a.version)
+    if not a.ask_rules:
+        menus.accept_rules(a.out / "server", port, where / "home")
     env = {k: v for k, v in os.environ.items() if not k.startswith("OPENRAC_")}
     env |= {
         "OPENRAC_HIDDEN": "1", "SDL_AUDIO_DRIVER": "dummy", "SDL_AUDIODRIVER": "dummy",
         "OPENRAC_SERVER": f"127.0.0.1:{port}",
-        "OPENRAC_SERVER_CATALOG": menus.server_catalog(a.out / "server", port),
         "OPENRAC_PRESS": ",".join(filter(None, (way_in, presses(spec, menu)))),
         "OPENRAC_RAC3_PROFILE": name, "OPENRAC_RAC3_MP_SCREENS": "1", "OPENRAC_RAC3_NET_LOG": "1",
         "OPENRAC_SHOT": f"60:{where / 'shots' / 'shot'}",
@@ -164,6 +165,8 @@ def main(argv: list[str]) -> int:
             p.add_argument("--env", action="append", default=[], metavar="NAME=VALUE",
                            help="a debug variable for both clients (docs/port/DEBUGGING.md)")
             p.add_argument("--timeout", type=float, default=300)
+            p.add_argument("--ask-rules", action="store_true",
+                           help="do not accept the server's rules beforehand: the game shows them")
         if name == "play":
             p.add_argument("name")
             p.add_argument("presses")

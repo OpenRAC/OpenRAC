@@ -9,7 +9,9 @@
  */
 #undef NDEBUG
 #include <assert.h>
+#include <stdatomic.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 /* The core does not link a guest executable. Declare only the original entry
@@ -137,7 +139,6 @@ const char* openrac_transport_certificate(const openrac_transport* stream) {
 }
 
 static char peer_key[65];
-static const char* catalog_text;
 
 void openrac_transport_expect_key(openrac_transport* stream, const char* key) {
     assert(!stream->plain);
@@ -148,16 +149,77 @@ const char* openrac_transport_peer_key(const openrac_transport* stream) {
     return stream->plain ? NULL : peer_key;
 }
 
+/* Not a digest: only a different text for a different input. */
+int openrac_transport_hash(const void* data, size_t size, char out[65]) {
+    uint64_t sum = 14695981039346656037u;
+
+    for (size_t i = 0; i < size; i++) {
+        sum = (sum ^ ((const uint8_t*)data)[i]) * 1099511628211u;
+    }
+
+    for (int i = 0; i < 4; i++) {
+        snprintf(out + 16 * i, 17, "%016llx", (unsigned long long)(sum + (unsigned)i));
+    }
+
+    return 1;
+}
+
+/* The player's text files, one at a time. */
+static char data_file[32768];
+static int data_file_broken;
+
+int openrac_data_file_read(const char* name, char* out, size_t size) {
+    assert(!strcmp(name, "rac3-servers.txt") && strlen(data_file) < size);
+    snprintf(out, size, "%s", data_file);
+    return (int)strlen(data_file);
+}
+
+int openrac_data_file_write(const char* name, const char* text) {
+    assert(!strcmp(name, "rac3-servers.txt") && strlen(text) < sizeof data_file);
+
+    if (!data_file_broken) {
+        snprintf(data_file, sizeof data_file, "%s", text);
+    }
+
+    return !data_file_broken;
+}
+
+/* The game's own waits are not in this test. */
+static int wait_held;
+
+void rac3_mp_ui_hold_wait(int held) {
+    wait_held = held;
+}
+
 static openrac_transport* expected_link;
+static int no_hub;
+/* The server that answers status questions, on a thread of theirs: its end of a socket, or -1. */
+static atomic_int status_socket = -1;
+/* The one host it answers for: a question of an earlier test may still be on its way. */
+static const char* _Atomic status_host = "a";
+/* How long a status question waits for its connection (mp_status.c). */
+#define STATUS_CONNECT_MS 1500
 
 openrac_transport* openrac_transport_connect(
     const char* host, const char* port, int wait, const char* plain, openrac_ticket** ticket
 ) {
-    (void)host;
     (void)port;
-    if (wait == 1000) {
+
+    if (wait == 1000 || (no_hub && !strcmp(host, HUB_DEFAULT_HOST))) {
         return NULL;
     }
+
+    if (wait == STATUS_CONNECT_MS) {
+        static openrac_transport status;
+
+        if (strcmp(host, atomic_load(&status_host)) != 0) {
+            return NULL;
+        }
+
+        status = (openrac_transport){.socket = atomic_exchange(&status_socket, -1), .blocked = 2};
+        return status.socket < 0 ? NULL : &status;
+    }
+
     (void)plain;
     (void)ticket;
     assert(expected_link);
@@ -358,15 +420,8 @@ const char* openrac_build_commit(void) {
 }
 
 static int signer, conflicts, asked;
-static const char* status_text;
 
 const char* openrac_env_string(const char* name) {
-    if (!strcmp(name, "OPENRAC_SERVER_STATUS")) {
-        return status_text;
-    }
-    if (!strcmp(name, "OPENRAC_SERVER_CATALOG")) {
-        return catalog_text;
-    }
     return signer && !strcmp(name, "OPENRAC_SIGNER") ? "pipe" : NULL;
 }
 
@@ -903,85 +958,186 @@ static void city_offer(uint8_t session, const uint8_t* bytes, size_t length) {
     on_frame(PACKET_UDP, &r);
 }
 
-/* Exercise a complete launcher login without any hub, then select the top filter bit. */
-static void discovery(void) {
-    net_city status = {.id = 1};
-    memset(status.key, 'a', 64);
-    char metadata[128];
-    snprintf(metadata, sizeof metadata, "1\n0\t%s\t1\t45", status.key);
-    assert(city_status(metadata, &status, 1) && status.locked && status.ping_ms == 45);
-    char sample[224];
-    snprintf(sample, sizeof sample, "1\t1\n0\thost\t7770\t%s\t%064x\tCA\tTest", status.key, 9);
-    status_text = metadata;
-    mp_city_status city;
-    assert(mp_net_catalog_load(sample) && mp_city_status_count() == 1);
-    assert(!mp_city_status_read(-1, &city) && !mp_city_status_read(1, &city));
-    assert(
-        mp_city_status_read(0, &city) && !strcmp(city.region, "CA") && city.locked == 1
-        && city.ping_ms == 45
-    );
-    status_text = NULL;
-    assert(mp_net_catalog_load(sample) && mp_city_status_read(0, &city) && city.locked == -1);
-    memset(&lobby, 0, sizeof lobby);
-    metadata[4] = 'f';
-    assert(!city_status(metadata, &status, 1));
-    char host[255], text[16384] = "1\t17";
+#define RULES "Be kind. No cheats."
+#define PRIVACY "We keep nothing."
+
+/* Writes the end of an offer: the resume token and the digest of `text` and PRIVACY. Returns the
+ * offer's size. */
+static size_t rules_offer(uint8_t out[88], const char* text) {
+    char whole[256], policy[65];
+    const size_t rules = strlen(text) + 1;
+
+    memcpy(whole, text, rules);
+    memcpy(whole + rules, PRIVACY, sizeof PRIVACY);
+    openrac_transport_hash(whole, rules + sizeof PRIVACY - 1, policy);
+    memset(out, 0, 88);
+    out[12] = FEATURE_KEYS;
+    out[22] = 64;
+    memcpy(out + 23, policy, 64);
+    out[87] = 1;
+
+    return 88;
+}
+
+static size_t add_text(uint8_t* out, const char* text) {
+    const size_t n = strlen(text);
+
+    out[0] = (uint8_t)(n >> 8);
+    out[1] = (uint8_t)n;
+    memcpy(out + 2, text, n);
+
+    return n + 2;
+}
+
+/* Lets the next status question be answered by a server with the rules `text`, or with `size` bytes
+ * of the answer alone. Returns the test's end of the socket. */
+static int answer_rules(const char* text, size_t size) {
+    uint8_t frame[4096] = {0};
+    size_t n = 4;
+    int pair[2];
+
+    frame[n++] = PACKET_STATUS;
+    frame[n++] = 1;
+    frame[n++] = 2; /* a password */
+    n += 4;         /* the players */
+    n += add_text(frame + n, "LOCAL");
+    n += add_text(frame + n, "LOCAL");
+    n += add_text(frame + n, text);
+    n += add_text(frame + n, PRIVACY);
+    frame[n++] = 0;
+    n = size && size < n ? size : n;
+    frame[2] = (uint8_t)((n - 4) >> 8);
+    frame[3] = (uint8_t)(n - 4);
+    assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
+    assert(send(pair[1], frame, n, 0) == (ssize_t)n);
+    atomic_store(&status_socket, pair[0]);
+
+    return pair[1];
+}
+
+/* Runs the game until the question on show is answered. */
+static const mp_rules_view* read_rules(int end) {
+    for (int i = 0; i < 5000 && mp_rules()->loading; i++) {
+        rules_pump();
+        nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
+    }
+
+    assert(!mp_rules()->loading);
+
+    if (end >= 0) {
+        close(end);
+    }
+
+    return mp_rules();
+}
+
+static void forget_servers(void) {
+    int count;
+
+    for (const mp_known_server* row = mp_known(&count); count; row = mp_known(&count)) {
+        mp_known_remove(row->host, row->port);
+    }
+}
+
+/* What makes an address, and the player's own list. */
+static void addresses(void) {
+    char host[255], parsed[255], port[16], text[300];
+
     memset(host, 'a', 253);
     host[63] = host[127] = host[191] = '.';
     host[253] = 0;
-    const char* format = "\n%d\t%s\t%d\t%064x\t%064x\tEU\tGame %d";
-    for (int i = 0; i < 32; ++i) {
-        snprintf(
-            text + strlen(text),
-            sizeof text - strlen(text),
-            format,
-            i,
-            i == 16 ? host : "::1",
-            7770 + i,
-            i + 1,
-            i + 2,
-            i
-        );
-    }
-    char invalid[512], parsed[255], port[16];
-    snprintf(invalid, sizeof invalid, "%s.x", host);
-    assert(!net_split_address(invalid, parsed, sizeof parsed, port, sizeof port));
-    assert(net_split_address(host, parsed, sizeof parsed, port, sizeof port));
+    assert(mp_net_split_address(host, parsed, sizeof parsed, port, sizeof port));
     assert(!strcmp(host, parsed));
-    snprintf(invalid, sizeof invalid, "1\t1\n0\t%sx\t7770\t%064x\t%064x\tEU\tGame", host, 1, 2);
-    assert(!mp_net_catalog_load(invalid));
-    snprintf(
-        invalid,
-        sizeof invalid,
-        "1\t1\n0\ta\t1\t%064x\t%064x\tEU\tA\n0\tb\t2\t%064x\t%064x\tEU\tB",
-        1,
-        2,
-        3,
-        4
-    );
-    assert(!mp_net_catalog_load(invalid));
-    assert(!mp_net_catalog_load("1\t2"));
-    assert(!mp_net_catalog_load("2\t0"));
-    assert(!mp_net_catalog_load("1\t0\n1\tbroken"));
-    text[2] = '9';
-    assert(!mp_net_catalog_load(text));
-    text[2] = '1';
-    assert(!mp_net_catalog_host("1\t0", parsed, sizeof parsed));
-    assert(mp_net_catalog_host(text, parsed, sizeof parsed) && !strcmp(host, parsed));
-    assert(!net_login.catalog);
-    catalog_text = text;
+    snprintf(text, sizeof text, "%s.x", host);
+    assert(!mp_net_split_address(text, parsed, sizeof parsed, port, sizeof port));
+
+    static const char* const BAD[] = {
+        "",
+        "   ",
+        ":7770",
+        "a:0",
+        "a:65536",
+        "a:-1",
+        "a:x",
+        "a b",
+        "a/b",
+        "http://a",
+        "a\tb",
+        "a\n",
+        "[::1",
+        "[]:7770",
+        "\xC5\x82.pl",
+        "a@b",
+        "%s%n",
+    };
+
+    for (size_t i = 0; i < sizeof BAD / sizeof BAD[0]; i++) {
+        assert(mp_servers_add(BAD[i]) == SERVER_BAD_ADDRESS && mp_servers_find(BAD[i]) == -1);
+    }
+
+    assert(mp_servers_add(text) == SERVER_BAD_ADDRESS);
+
+    /* One server however it is written, with the usual port when none is given. */
+    const int first = mp_servers_add("  Play.Example.ORG ");
+
+    assert(first >= 0 && mp_servers_add("play.example.org:7770") == first);
+    assert(mp_servers_find("PLAY.example.org") == first && lobby.regions_count == 1);
+    assert(mp_servers_add("play.example.org:7771") != first);
+    const int six = mp_servers_add("[::1]:7772");
+
+    assert(six == 2 && mp_servers_find("[::1]:7772") == six);
+    int count;
+    const mp_server_row* rows = mp_servers(&count);
+
+    assert(count == 3 && rows[0].added && !strcmp(rows[0].name, "play.example.org:7770"));
+    assert(!strcmp(rows[2].name, "[::1]:7772") && !strcmp(rows[2].host, "::1"));
+    mp_servers_remove(1);
+    mp_servers_remove(9);
+    mp_servers_remove(-1);
+    assert(lobby.regions_count == 2 && mp_servers_find("[::1]:7772") == 1);
+
+    /* The list has its limit, and room again after one is gone. */
+    for (int i = 2; i < KNOWN_ADDED_MOST; i++) {
+        snprintf(text, sizeof text, "host%d.example", i);
+        assert(mp_servers_add(text) == i);
+    }
+
+    assert(mp_servers_add("one.more.example") == SERVER_LIST_FULL);
+    mp_servers_remove(3);
+    assert(mp_servers_add("one.more.example") == KNOWN_ADDED_MOST - 1);
+    forget_servers();
+    mp_servers_close();
+    memset(&lobby, 0, sizeof lobby);
+}
+
+/* Exercise a complete launcher login without any hub, then select the top filter bit. */
+static void discovery(void) {
+    char key[65], policy[65], host[64];
+    uint8_t bytes[88];
+    const size_t size = rules_offer(bytes, RULES);
+
+    memset(&lobby, 0, sizeof lobby);
+    memcpy(policy, bytes + 23, 64);
+    policy[64] = 0;
+
+    /* More servers than the game has cities: the newest are listed. */
+    for (int i = 0; i < NET_CITIES + 5; ++i) {
+        snprintf(key, sizeof key, "%064x", i + 1);
+        snprintf(host, sizeof host, "game%d.example", i);
+        mp_known_accept(host, 7770 + i, key, policy, "Game");
+    }
+
     openrac_transport stream = {.socket = -1};
     expected_link = &stream;
-    signer = 1;
+    no_hub = signer = 1;
     uint8_t request[0x66] = {7};
     memcpy(request + 0x26, "Nick", 5);
     mp_net_lobby_request(1, 7, request, sizeof request);
-    assert(lobby.login_waiting && !hub.stream && srv.stream == &stream);
-    assert(net_login.region == 16 && !strcmp(host, lobby.regions[16].host));
-    assert(!strcmp(peer_key, lobby.regions[16].key));
-    uint8_t bytes[88] = {[12] = FEATURE_KEYS, [22] = 64, [87] = 1};
-    memcpy(bytes + 23, lobby.regions[16].policy, 64);
-    city_offer(105, bytes, sizeof bytes);
+    assert(lobby.login_waiting && !hub.stream && srv.stream == &stream && net_login.hubless);
+    assert(lobby.regions_count == NET_CITIES && net_login.region == 31);
+    assert(!strcmp("game36.example", lobby.regions[31].host));
+    snprintf(peer_key, sizeof peer_key, "%064x", 37);
+    city_offer(105, bytes, size);
     assert(srv.chat && srv.login == LOGIN_CHALLENGE && !openrac_online.active);
     /* Mask 15 requests pings too. Only the low three bits come back on TCP 20.
      * The same offer cannot enable movement before login or on another city. */
@@ -999,16 +1155,14 @@ static void discovery(void) {
     mp_net_lobby_request(1, 0x8C, request, sizeof request);
     assert(lobby_queued == 32);
     for (int i = 0; i < 32; i++) {
-        assert(get32(lobby_queue[i].bytes + 2 + 0x18) == 40 + i);
         assert(get32(lobby_queue[i].bytes + 2 + 0x60) == (i == 31));
     }
-    GREF(int32_t, NET_BLOCK + 0x70) = 71;
-    assert(select_city(0) && net_login.picked == 31);
+
+    assert(select_city(40 + mp_net_city_slot(16)) && net_login.picked == 16);
     assert(!openrac_online.active && !srv.chat && !srv.state_relay);
-    GREF(int32_t, NET_BLOCK + 0x70) = 0;
-    assert(select_city(56) && net_login.picked == 16);
     /* The same policy without the chat byte must still admit a discovery-only city. */
-    city_offer(106, bytes, sizeof bytes - 1);
+    snprintf(peer_key, sizeof peer_key, "%064x", 22);
+    city_offer(106, bytes, size - 1);
     challenge(&srv);
     accepted(&srv, 0, "Key #1234");
     assert(srv.login == LOGIN_READY && !srv.chat && !srv.out_len);
@@ -1019,31 +1173,36 @@ static void discovery(void) {
     reader state = {movement_only, sizeof movement_only};
     on_frame(PACKET_SECURE_UDP, &state);
     assert(srv.state_relay && !openrac_online.extended);
-    put32(request + M_BODY, INT32_MIN);
+    const int slot = mp_net_city_slot(3);
+
+    put32(request + M_BODY, (int32_t)(1u << slot));
     put32(request + 0x28, 1);
     mp_net_lobby_request(4, 0x12, request, sizeof request);
-    assert(net_login.picked == 31 && net_login.region == 31);
-    assert(mp_net_login_id() == 105 && !strcmp(peer_key, lobby.regions[31].key));
-    char channel[32];
+    assert(net_login.picked == 3 && net_login.region == 3 && mp_net_login_id() == 105);
+    char channel[32], expected[32];
     lobby_channel_name(channel, sizeof channel);
-    assert(!strcmp(channel, "CY0000001F 00"));
-    /* A different city's policy, or a missing one, cannot trigger a proof. */
-    city_offer(107, bytes, sizeof bytes);
-    assert(!srv.stream && strstr(srv.refusal, "rules"));
+    snprintf(expected, sizeof expected, "CY%08X 00", (unsigned)slot);
+    assert(!strcmp(channel, expected));
+
+    /* Rules that are not accepted cannot trigger a proof: the player is asked. */
+    size_t other = rules_offer(bytes, "Other rules.");
+
+    snprintf(peer_key, sizeof peer_key, "%064x", 9);
+    city_offer(107, bytes, other);
+    assert(
+        !srv.stream && mp_rules_waiting() && mp_rules()->changed
+        && !strcmp(mp_rules()->key, peer_key)
+    );
     assert(!srv.chat && !openrac_online.active && !srv.out_len && asked == 2);
-    assert(select_city(56));
-    const uint8_t chat_only[22] = {[12] = FEATURE_KEYS, [21] = 1};
-    city_offer(108, chat_only, sizeof chat_only);
-    assert(!srv.stream && strstr(srv.refusal, "rules") && !srv.chat && asked == 2);
-    assert(select_city(71));
-    memcpy(bytes + 23, lobby.regions[31].policy, 64);
+    /* Nor can an offer that is not one. */
+    assert(select_city(40 + mp_net_city_slot(5)) && !mp_rules_waiting());
     bytes[22] = 63;
-    city_offer(109, bytes, sizeof bytes);
-    assert(!srv.stream && strstr(srv.refusal, "rules") && !srv.chat && asked == 2);
+    city_offer(109, bytes, other);
+    assert(!srv.stream && srv.refusal_text && !mp_rules_waiting() && !srv.chat && asked == 2);
     hub_logout();
-    catalog_text = NULL;
     expected_link = NULL;
-    signer = asked = lobby_queued = 0;
+    no_hub = signer = asked = lobby_queued = 0;
+    forget_servers();
 
     /* WATCH has no end marker. Hold EndOfList until both additions have arrived. */
     lobby.watching = lobby.locations_waiting = 1;
@@ -1072,7 +1231,234 @@ static void discovery(void) {
     mp_net_city_snapshot();
     assert(mp_net_city_slot(0) == 1 && mp_net_city_slot(1) == 0);
     hub_logout();
-    assert(mp_net_catalog_load(NULL));
+}
+
+/* Logs in at the hub and lists one server there. */
+static void list_server(openrac_transport* stream) {
+    uint8_t request[0x66] = {7};
+
+    memcpy(request + 0x26, "Nick", 5);
+    expected_link = stream;
+    signer = 1;
+    mp_net_lobby_request(1, 7, request, sizeof request);
+    hub.session = 19;
+    offer(&hub, FEATURE_SERVERS | FEATURE_KEYS);
+    challenge(&hub);
+    accepted(&hub, 0, "Nick");
+    lobby.watched_ms = mp_net_host_ms();
+    uint8_t added[] = {SERVERS_ADDED, 0, 0, 0,  1,  0, 2, 'E', 'U', 0, 1, 'A', 0, 1,
+                       'a',           0, 0, 30, 90, 0, 0, 0,   1};
+    reader r = {added, sizeof added};
+
+    on_servers(&r);
+}
+
+/* The way into a server: its rules are read, then accepted, declined, changed or not there. */
+static void rules_flow(void) {
+    openrac_transport stream = {.socket = -1};
+    uint8_t bytes[88];
+
+    list_server(&stream);
+    memset(peer_key, 'c', 64);
+    assert(mp_net_city_enter(0) && srv.stream);
+    size_t size = rules_offer(bytes, RULES);
+    int end = answer_rules(RULES, 0);
+
+    city_offer(50, bytes, size);
+    assert(!srv.stream && mp_rules_waiting() && !mp_rules()->changed && !mp_rules()->review);
+
+    /* The game's waits stand still, however long the player reads. */
+    lobby.channel_waiting = 1;
+    lobby.channel_ms = mp_net_host_ms() - 600000;
+    mp_net_pump();
+    assert(lobby.channel_waiting && wait_held && !srv.stream);
+
+    /* A press before the rules are there, or for another question, accepts nothing. */
+    const uint32_t id = mp_rules()->id;
+
+    if (mp_rules()->loading) {
+        mp_rules_answer(id, 1);
+    }
+
+    mp_rules_answer(id + 1, 1);
+    mp_rules_answer(0, 1);
+    const mp_rules_view* view = read_rules(end);
+
+    assert(mp_rules_waiting() && !view->failed && view->locked && !strcmp(view->rules, RULES));
+    assert(!strcmp(view->privacy, PRIVACY) && !strcmp(view->key, peer_key));
+
+    /* A review does not take the place of the question. */
+    mp_rules_review("a", 7770);
+    assert(mp_rules()->id == id);
+
+    /* No: nothing waits any more, nothing is saved, and the server is not asked by itself. */
+    mp_rules_answer(id, 0);
+    rules_pump();
+    assert(!mp_rules_waiting() && !wait_held && !lobby.channel_waiting && !data_file[2]);
+    net_login.tried_ms = 0;
+    mp_net_srv_ensure();
+    assert(!srv.stream && mp_rules_refused());
+
+    /* The player goes there again and says yes: connected at once, and never asked again. */
+    end = answer_rules(RULES, 0);
+    assert(mp_net_city_enter(0) && srv.stream);
+    city_offer(51, bytes, size);
+    view = read_rules(end);
+    assert(view->id != id && !view->failed);
+    mp_rules_answer(view->id, 1);
+    rules_pump();
+    assert(
+        !mp_rules_waiting() && srv.stream && strstr(data_file, "\nplay.test\t7770\t0\tccc") == NULL
+    );
+    assert(strstr(data_file, "\na\t7770\t0\tccc"));
+    city_offer(52, bytes, size);
+    challenge(&srv);
+    accepted(&srv, 0, "Nick");
+    assert(srv.login == LOGIN_READY);
+
+    /* The server changed its rules between its offer and the answer: the text shown is what
+     * counts, so the next offer asks again. */
+    mp_net_srv_close();
+    net_login.tried_ms = 0;
+    mp_net_srv_ensure();
+    size = rules_offer(bytes, "Newer rules.");
+    end = answer_rules("Newest rules.", 0);
+    city_offer(53, bytes, size);
+    view = read_rules(end);
+    assert(view->changed && !strcmp(view->rules, "Newest rules."));
+    mp_rules_answer(view->id, 1);
+    rules_pump();
+    assert(srv.stream);
+    end = answer_rules("Newer rules.", 0);
+    city_offer(54, bytes, size);
+    view = read_rules(end);
+    assert(mp_rules_waiting() && !strcmp(view->rules, "Newer rules."));
+
+    /* A disk that cannot be written still lets the player in until the game ends. */
+    data_file_broken = 1;
+    mp_rules_answer(view->id, 1);
+    rules_pump();
+    city_offer(55, bytes, size);
+    assert(srv.login == LOGIN_CHALLENGE && !mp_rules_waiting());
+    data_file_broken = 0;
+    mp_net_srv_close();
+
+    /* The key changed: the same rules, but nobody agreed to them with this server. */
+    net_login.tried_ms = 0;
+    mp_net_srv_ensure();
+    memset(peer_key, 'd', 64);
+    end = answer_rules("Newer rules.", 0);
+    city_offer(56, bytes, size);
+    assert(mp_rules_waiting() && mp_rules()->changed);
+    read_rules(end);
+
+    /* The player goes elsewhere while the question is open. */
+    mp_net_remove_city(0);
+    assert(!mp_rules_waiting());
+    hub_logout();
+    signer = asked = lobby_queued = 0;
+    forget_servers();
+}
+
+/* Every answer that cannot be shown is a failure the player can try again, never a consent. */
+static void rules_that_fail(void) {
+    openrac_transport stream = {.socket = -1};
+    uint8_t bytes[88];
+    char large[1100];
+
+    memset(large, 'x', sizeof large - 1);
+    large[sizeof large - 1] = 0;
+    list_server(&stream);
+    memset(peer_key, 'c', 64);
+
+    static const char* const BAD[] = {"", "   ", "a\nb", "\x1b[2J", "\xC3", "\x7f"};
+    const size_t size = rules_offer(bytes, RULES);
+
+    for (size_t i = 0; i < sizeof BAD / sizeof BAD[0] + 2; i++) {
+        const char* text = i < sizeof BAD / sizeof BAD[0] ? BAD[i] : i & 1 ? large : NULL;
+
+        assert(mp_net_city_enter(0));
+
+        if (!srv.stream) {
+            net_login.tried_ms = 0;
+            mp_net_srv_ensure();
+        }
+
+        const int end = text ? answer_rules(text, 0) : -1;
+
+        city_offer((uint8_t)(60 + i), bytes, size);
+        const mp_rules_view* view = read_rules(end);
+
+        assert(view->failed && mp_rules_waiting());
+        const uint32_t id = view->id;
+
+        /* Again: the login itself is tried, and so is the question. */
+        mp_rules_answer(id, 1);
+        rules_pump();
+        assert(srv.stream && !mp_rules_waiting() && !strstr(data_file, "\na\t"));
+        mp_net_srv_close();
+    }
+
+    /* A short answer, cut at every place. */
+    for (size_t n = 5; n < 60; n += 3) {
+        const int end = answer_rules(RULES, n);
+
+        mp_rules_review("a", 7770);
+        assert(!mp_rules_waiting() && read_rules(end)->failed);
+        mp_rules_answer(mp_rules()->id, 0);
+        rules_pump();
+        assert(!mp_rules()->id);
+    }
+
+    /* Read again from the list: nothing is saved, and closing leaves all as it was. */
+    const int end = answer_rules(RULES, 0);
+
+    mp_rules_review("a", 7770);
+    assert(!strcmp(read_rules(end)->rules, RULES) && mp_rules()->review);
+    mp_rules_answer(mp_rules()->id, 1);
+    rules_pump();
+    assert(!mp_rules()->id && !strstr(data_file, "\na\t") && !mp_rules_refused());
+    hub_logout();
+    signer = asked = lobby_queued = 0;
+    expected_link = NULL;
+}
+
+/* A server of the player's that the hub lists too is one row, and stays when the hub drops it. */
+static void own_and_hub(void) {
+    openrac_transport stream = {.socket = -1};
+    int count;
+
+    assert(mp_known_add("a", 7770) && mp_known_add("b", 7770));
+    list_server(&stream);
+    const mp_server_row* rows = mp_servers(&count);
+
+    assert(count == 2 && lobby.regions[0].id == 1);
+    /* It is the hub's while the hub lists it. */
+    assert(rows[0].hub && !rows[0].added && !rows[1].hub && rows[1].added);
+    assert(mp_net_hub_cities() == 1 && mp_net_first_city() == 0);
+    const int slot = mp_net_city_slot(0);
+
+    const uint8_t removed[] = {SERVERS_REMOVED, 0, 0, 0, 1};
+    reader r = {removed, sizeof removed};
+
+    on_servers(&r);
+    assert(lobby.regions_count == 2 && mp_net_city_own(&lobby.regions[0]));
+    assert(mp_net_city_slot(0) == slot && !mp_net_hub_cities());
+    rows = mp_servers(&count);
+    assert(count == 2 && !rows[0].hub && rows[0].added);
+
+    /* A hub may not use the ids of the player's own. */
+    const uint8_t forged[] = {SERVERS_REMOVED, 0x40, 0, 0, 1};
+
+    r = (reader){forged, sizeof forged};
+    on_servers(&r);
+    assert(lobby.regions_count == 2);
+    mp_servers_remove(0);
+    assert(lobby.regions_count == 1 && !strcmp(lobby.regions[0].host, "b"));
+    hub_logout();
+    signer = asked = lobby_queued = 0;
+    expected_link = NULL;
+    forget_servers();
 }
 
 static void logins(void) {
@@ -2921,13 +3307,31 @@ static void invitations(void) {
     snprintf(net_login.host, sizeof net_login.host, "::1");
     assert(server_endpoint(hex, sizeof hex) && !strcmp(hex, "5b3a3a315d3a37373730"));
 
-    /* The opened invitation's code, asked again only after a few seconds. */
-    social_answer = "ABCDEF";
-    assert(!strcmp(mp_filters_invitation(), "ABCDEF"));
-    assert(!strcmp(social_command, "invitation 5b3a3a315d3a37373730"));
+    /* Where the launcher was asked to go, asked again only after a few seconds. */
+    social_answer = "1798000000 [::1]:7770 ABCDEF";
+    const mp_opened* opened = mp_filters_invitation();
+
+    assert(!strcmp(social_command, "invitation") && opened->serial == 1798000000);
+    assert(!strcmp(opened->address, "[::1]:7770") && !strcmp(opened->code, "ABCDEF"));
     social_answer = NULL;
     social_command[0] = 0;
-    assert(!strcmp(mp_filters_invitation(), "ABCDEF") && !social_command[0]);
+    assert(mp_filters_invitation()->serial == 1798000000 && !social_command[0]);
+
+    mp_opened read;
+
+    assert(read_opened("7 play.example.org:7770", &read) && !read.code[0]);
+    static const char* const UNREAD[] = {
+        "",
+        "7",
+        "0 a:1",
+        "x a:1",
+        "7 a:1 ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567",
+        "7 a:1 abc/ef",
+    };
+
+    for (size_t i = 0; i < sizeof UNREAD / sizeof UNREAD[0]; i++) {
+        assert(!read_opened(UNREAD[i], &read));
+    }
 
     social_answer = NULL;
     net_login.direct = 0;
@@ -3607,8 +4011,8 @@ static void browser_test(void) {
          0,
          0,
          1};
-    net_login.catalog = 0;
-    lobby.regions_count = approved_count = 0;
+    net_login.hubless = 0;
+    lobby.regions_count = 0;
     on_servers(&(reader){added, sizeof added});
     contacts.friends[0] = 77;
     contacts.known = 1;
@@ -3618,7 +4022,7 @@ static void browser_test(void) {
     int count;
     const mp_server_row* rows = mp_servers(&count);
     assert(count == 1 && rows->capacity == 64 && rows->players == 4 && rows->games == 2);
-    assert(rows->listed && rows->friends_here == 1 && rows->voice && !rows->ranked && rows->locked);
+    assert(!rows->added && rows->friends_here == 1 && rows->voice && !rows->ranked && rows->locked);
     assert(rows->admins == 1 && rows->modes == 7 && !strcmp(rows->description, "GG"));
     const uint8_t change[] = {SERVERS_CHANGED, 0, 0, 0, 1, 0, 0, 0, 9, 0, 0, 0, 3, 0, 5, 'x'};
     on_servers(&(reader){change, sizeof change});
@@ -3630,20 +4034,42 @@ static void browser_test(void) {
     for (size_t n = 0; n < sizeof status; ++n) {
         assert(!status_reply(&city, (reader){status, n}));
     }
+
+    /* The player's own server is asked for the same over a connection of its own. */
     int pair[2];
     assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
-    openrac_transport stream = {.socket = pair[0], .blocked = 2};
     const uint8_t prefix[] = {0, 0, 0, sizeof status};
     assert(
         send(pair[1], prefix, 4, 0) == 4 && send(pair[1], status, sizeof status, 0) == sizeof status
     );
-    assert(
-        read_status(&stream, &city) && city.capacity == 256 && city.players == 9 && city.games == 3
-    );
+    atomic_store(&status_host, "own.example");
+    atomic_store(&status_socket, pair[0]);
+    const int own = mp_servers_add("own.example");
+
+    assert(own == 1 && mp_servers(&count)[own].added && count == 2);
+
+    for (int i = 0; i < 5000 && mp_servers(&count)[own].pending; i++) {
+        nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
+    }
+
+    rows = mp_servers(&count);
+    assert(rows[own].live && rows[own].capacity == 256 && rows[own].players == 9);
+    assert(rows[own].games == 3 && rows[own].ping_ms >= 0 && !strcmp(rows[own].name, "Q"));
     uint8_t request[6];
     assert(recv(pair[1], request, 6, 0) == 6 && request[4] == PACKET_STATUS && request[5] == 2);
-    close(pair[0]);
     close(pair[1]);
+
+    /* One that is gone says so, and does not hold up the list. */
+    browser.refreshed = 0;
+    mp_servers_refresh();
+
+    for (int i = 0; i < 5000 && mp_servers(&count)[own].pending; i++) {
+        nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
+    }
+
+    assert(!mp_servers(&count)[own].live && mp_servers(&count)[own].ping_ms == -1);
+    forget_servers();
+    lobby.regions_count = 0;
     mp_servers_close();
 }
 
@@ -4106,7 +4532,11 @@ int main(int argc, char** argv) {
     assert(!mp_net_map_players());
 #endif
     overlay = 39;
+    addresses();
     discovery();
+    rules_flow();
+    rules_that_fail();
+    own_and_hub();
     logins();
     hello(&stream);
     integrity_round();

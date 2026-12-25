@@ -4,9 +4,11 @@
  * TEST ONLY, off unless OPENRAC_RAC3_FRONT_DEMO=SCREEN is set: a made-up server for the online
  * front end, so every screen can be tried and photographed without one. SCREEN is the screen to
  * start on (online, servers, find, create, lobby, staging, results, friends, clan, stats,
- * settings). The commands work on the made-up data: rooms fill and chat answers. The options of a new
- * game, the filters and the settings are the real ones. What the game would say is in its language;
- * names, chat and the server's own texts stay as they are written here. */
+ * settings), or rules, rules-long, rules-changed and rules-failed for what a server shows on the way
+ * in; rules-first shows it before the menus. The commands work on the made-up data: rooms fill and
+ * chat answers. The options of a new game, the filters and the settings are the real ones. What the
+ * game would say is in its language; names, chat and the server's own texts stay as they are written
+ * here. */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -279,7 +281,7 @@ static openrac_front_server g_servers[] = {
      .offers = "Siege, CTF, Deathmatch",
      .about = "The official server for the Americas."},
     {.key = 103,
-     .flags = OPENRAC_FRONT_SERVER_RECENT | OPENRAC_FRONT_SERVER_FRIENDS,
+     .flags = OPENRAC_FRONT_SERVER_OWN | OPENRAC_FRONT_SERVER_RECENT | OPENRAC_FRONT_SERVER_FRIENDS,
      .players = 12,
      .capacity = 32,
      .games = 2,
@@ -291,7 +293,7 @@ static openrac_front_server g_servers[] = {
      .offers = "Siege",
      .about = "Long Siege games every evening. Be nice."},
     {.key = 104,
-     .flags = OPENRAC_FRONT_SERVER_LOCKED,
+     .flags = OPENRAC_FRONT_SERVER_OWN | OPENRAC_FRONT_SERVER_LOCKED,
      .players = 8,
      .capacity = 16,
      .games = 1,
@@ -302,7 +304,7 @@ static openrac_front_server g_servers[] = {
      .region = "London",
      .offers = "CTF"},
     {.key = 105,
-     .flags = OPENRAC_FRONT_SERVER_AWAY | OPENRAC_FRONT_SERVER_RECENT,
+     .flags = OPENRAC_FRONT_SERVER_OWN | OPENRAC_FRONT_SERVER_AWAY | OPENRAC_FRONT_SERVER_RECENT,
      .capacity = 32,
      .ping = -1,
      .admins = -1,
@@ -558,6 +560,92 @@ static void say_all(void) {
     say_texts(g_heads, COUNT(g_heads));
 }
 
+/* ---- A server's rules ---- */
+
+#define RULES_SHORT "Respect other players. No cheating or harassment."
+#define PRIVACY_SHORT                                                                              \
+    "The operator sees your IP address, public player identity and game traffic. Ask the "         \
+    "operator "                                                                                    \
+    "about retention and deletion."
+#define RULES_LONG                                                                                 \
+    "1. Be kind. No insults, no hate and no threats, in chat, in voice or in a name. 2. Play "     \
+    "fair. "                                                                                       \
+    "No cheats, no changed game files and no use of bugs that stop a match. 3. Do not leave a "    \
+    "ranked match before it ends. After three you wait 30 minutes. 4. Voice is for the match. No " \
+    "music and no open microphone with noise. 5. Teams of friends are fine, but do not wreck "     \
+    "somebody else's match together. 6. One player, one account. A second account to get around "  \
+    "a ban is banned too. 7. Admins decide. Ask about a ban by mail, not in the lobby. 8. No "     \
+    "advertising and no links to other communities. 9. Streams and videos are welcome. Do not "    \
+    "show private messages in them. 10. These rules may change. The game shows you the new ones "  \
+    "before you play again."
+#define PRIVACY_LONG                                                                               \
+    "We keep your IP address for 14 days to stop attacks, and your public player identity, name "  \
+    "and results for as long as you play here. Chat is kept for 7 days so that admins can read "   \
+    "what was reported. We do not record voice and we do not sell or share anything. The server "  \
+    "stands in Metropolis, Kerwan. Write to privacy@example.org to see what we have about you or " \
+    "to have it deleted; we answer within 30 days."
+
+static openrac_front_rules g_rules;
+static int g_rules_frames; /* until the made-up server answers */
+
+/* Shows the rules `rules` after a moment, as a server would. */
+static void show_rules(const char* name, const char* address, const char* rules, int review) {
+    static uint32_t id;
+
+    memset(&g_rules, 0, sizeof g_rules);
+    g_rules.id = ++id;
+    g_rules.state = OPENRAC_FRONT_RULES_LOADING;
+    g_rules.review = review;
+    g_rules.rules = rules;
+    g_rules.privacy = strcmp(rules, RULES_LONG) == 0 ? PRIVACY_LONG : PRIVACY_SHORT;
+    snprintf(g_rules.server, sizeof g_rules.server, "%s", name);
+    snprintf(g_rules.address, sizeof g_rules.address, "%s", address);
+    g_rules_frames = 40;
+}
+
+/* Opens the rules the variable names. */
+static void start_rules(const char* wanted) {
+    if (strncmp(wanted, "rules", 5) != 0) {
+        return;
+    }
+
+    const int is_long = strcmp(wanted, "rules-long") == 0;
+
+    show_rules(
+        is_long ? "Metropolis Nights" : "OpenRAC server",
+        "play.example.org:7770",
+        is_long ? RULES_LONG : RULES_SHORT,
+        0
+    );
+    g_rules.official = !is_long;
+    g_rules.changed = strcmp(wanted, "rules-changed") == 0;
+    g_rules_frames = strcmp(wanted, "rules-failed") == 0 ? -40 : g_rules_frames;
+    g_stage = strcmp(wanted, "rules-first") == 0 ? OPENRAC_FRONT_STAGE_NONE : g_stage;
+}
+
+static void fill_rules(openrac_front_state* state) {
+    if (g_rules_frames != 0 && g_rules.id != 0) {
+        const int failed = g_rules_frames < 0;
+
+        g_rules_frames += failed ? 1 : -1;
+
+        if (g_rules_frames == 0) {
+            g_rules.state = failed ? OPENRAC_FRONT_RULES_FAILED : OPENRAC_FRONT_RULES_READY;
+        }
+    }
+
+    state->rules = g_rules;
+}
+
+/* Shows the rules of the server `key` in the list. */
+static void show_server_rules(uint64_t key, int review) {
+    for (int n = 0; n < COUNT(g_servers); n++) {
+        if (g_servers[n].key == key) {
+            show_rules(g_servers[n].name, "play.example.org:7770", RULES_LONG, review);
+        }
+    }
+}
+
 /* Starts on the screen the variable names. */
 static void start(const char* wanted) {
     static const struct {
@@ -592,6 +680,7 @@ static void start(const char* wanted) {
         }
     }
 
+    start_rules(wanted);
     add_line(OPENRAC_FRONT_LINE_SYSTEM, 0, 0, -1, "", "Małgosia");
     add_line(
         OPENRAC_FRONT_LINE_CHAT, OPENRAC_FRONT_IS_FRIEND, 211, 0, "Skrunch", "one more on Bakisi?"
@@ -708,6 +797,7 @@ int rac3_front_demo(openrac_front_state* state) {
     state->games = g_games;
     state->game_count = state->searching ? 0 : COUNT(g_games);
     rac3_front_fill_filters(state);
+    fill_rules(state);
     state->rooms = g_rooms;
     state->room_count = COUNT(g_rooms);
     state->people = g_people;
@@ -793,6 +883,17 @@ void rac3_front_demo_command(const openrac_front_command* command) {
                 g_shown_map =
                     g_games[n].key == command->key ? g_games[n].map - FIRST_MAP : g_shown_map;
             }
+            break;
+        case OPENRAC_FRONT_DO_ANSWER_RULES:
+            memset(&g_rules, 0, sizeof g_rules);
+            g_stage = g_stage == OPENRAC_FRONT_STAGE_NONE ? OPENRAC_FRONT_STAGE_MENU : g_stage;
+            break;
+        case OPENRAC_FRONT_DO_SHOW_RULES:
+        case OPENRAC_FRONT_DO_CONNECT:
+            show_server_rules(command->key, command->kind == OPENRAC_FRONT_DO_SHOW_RULES);
+            break;
+        case OPENRAC_FRONT_DO_ADD_SERVER:
+            show_rules(command->text, command->text, RULES_SHORT, 0);
             break;
         case OPENRAC_FRONT_DO_REFRESH:
             g_searching = 40;

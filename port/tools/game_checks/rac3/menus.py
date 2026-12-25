@@ -305,14 +305,13 @@ def multiplayer_routes(boot: list[Step]) -> list[Route]:
              page("five minutes", "right", local), *local_join,
              match("Deathmatch loaded", "cross", 900)]
     # A disposable direct server, empty card and the automatic LOGIN in
-    # mp_standins.c. First login asks for a city, then the licence and news.
+    # mp_standins.c. First login asks for a city, then the news. The port passes the licence page.
     # ONLINE PLAY opens the game's NETWORK STARTUP page. It lists the one configuration (the
     # OpenRAC server) and waits for Cross, then brings the stand-in link up (about 900 frames).
     login = [*entry, Step("network configurations", "cross", 150, expect=["Select a network configuration"],
                           changes=False),
              page("login and city picker", "cross", profiles, 1050, popup=0x24),
-             page("licence", "cross", 0x14, 140), page("scroll licence", "down", 0x14),
-             page("accept licence", "square", 2, 180),
+             page("news", "cross", 2, 320),
              page("online play", "cross", hub, 150, focus=0)]
     return [
         Route("mp-local", [*setup, page("next map", "right", local), page("previous map", "left", local),
@@ -489,11 +488,11 @@ def own_data_home(folder: Path) -> dict[str, str]:
     return {"HOME" if sys.platform == "darwin" else "XDG_DATA_HOME": str(folder)}
 
 
-def server_catalog(where: Path, port: int) -> str:
-    """OPENRAC_SERVER_CATALOG for a walker's own server, as the launcher writes it once the player has
-    accepted the server's rules: its TLS key (SHA-256 of the leaf's SubjectPublicKeyInfo, the key the
-    port checks) and its policy (SHA-256 of rules, NUL, privacy). A server that offers a policy refuses
-    a login without it."""
+def accept_rules(where: Path, port: int, home: Path) -> None:
+    """Write the game's list of servers (host/mp_known.c) into the data home HOME, as after the player
+    accepted the rules of a walker's own server: its TLS key (SHA-256 of the leaf's
+    SubjectPublicKeyInfo, the key the port checks) and its policy (SHA-256 of rules, NUL, privacy).
+    Without it the game shows the rules first and waits for the player."""
     import base64
     pem = (where / "data" / "tls" / "server" / "public" / "cert.pem").read_text()
     der = base64.b64decode("".join(pem.split("-----")[2].split()))
@@ -503,11 +502,10 @@ def server_catalog(where: Path, port: int) -> str:
     env = dict(line.split("=", 1) for line in (where / ".env.defaults").read_text().splitlines()
                if "=" in line and not line.startswith("#"))
     policy = hashlib.sha256(f"{env['SERVER_RULES']}\0{env['SERVER_PRIVACY']}".encode()).hexdigest()
-    return f"1\t1\n0\t127.0.0.1\t{port}\t{hashlib.sha256(spki).hexdigest()}\t{policy}\tLOCAL\tMenu walker"
-
-
-# The catalog of each walker server, by the endpoint the routes are given.
-CATALOGS: dict[str, str] = {}
+    folder = home / ("Library/Application Support/OpenRAC" if sys.platform == "darwin" else "openrac")
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "rac3-servers.txt").write_text(
+        f"1\n127.0.0.1\t{port}\t0\t{hashlib.sha256(spki).hexdigest()}\t{policy}\tMenu walker\n")
 
 
 def mp_problems(step: Step, state: dict) -> list[str]:
@@ -545,8 +543,6 @@ def run_route(route: Route, exe: Path, data: Path, out: Path, timeout: float,
         "OPENRAC_PRESS": press, "OPENRAC_RAC3_MENU_LOG": str(rdir / "menu.log"),
         "OPENRAC_SHOT": f"{SHOT_EVERY}:{rdir / 'shots' / 'shot'}",
     })
-    if endpoint in CATALOGS:
-        env["OPENRAC_SERVER_CATALOG"] = CATALOGS[endpoint]
     press2, _ = press_spec(route, 2)
     if press2:
         env["OPENRAC_PRESS2"] = press2
@@ -756,8 +752,9 @@ def run_online(online: list[Route], a: argparse.Namespace, extra: tuple[str, ...
     server = LocalServer(a.server_jar, a.java, where)
     try:
         server.start()
-        if a.catalog:
-            CATALOGS[server.endpoint] = server_catalog(server.where, server.port)
+        if a.accept_rules:
+            for route in online:
+                accept_rules(server.where, server.port, out / f"{route.name}-home")
         with ThreadPoolExecutor(a.jobs) as pool:
             return list(pool.map(lambda r: run_route(r, a.exe, a.data, out, a.timeout, extra, server.endpoint,
                                                      data_home=out / f"{r.name}-home"), online))
@@ -788,8 +785,8 @@ def main() -> int:
                     help="the OpenRAC Server's jar (with its .env.defaults beside it): the walker runs its own "
                          "server for the online routes")
     ap.add_argument("--java", default="java", help="the program that runs --server-jar")
-    ap.add_argument("--no-catalog", dest="catalog", action="store_false",
-                    help="give the routes no OPENRAC_SERVER_CATALOG (a --server-jar older than the policy offer)")
+    ap.add_argument("--ask-rules", dest="accept_rules", action="store_false",
+                    help="do not accept the server's rules beforehand: the game shows them at the login")
     ap.add_argument("--jobs", type=int, default=3)
     ap.add_argument("--timeout", type=float, default=300)
     ap.add_argument("--list", action="store_true", help="the routes and their steps")

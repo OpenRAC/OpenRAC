@@ -66,7 +66,7 @@ void draw_detail(Front& front, Area area, const openrac_front_game* game) {
     Painter& paint = front.paint();
 
     if (game == nullptr) {
-        const Area box = draw_box(front.ui(), area);
+        const Area box = draw_text_box(front.ui(), area);
         paint.icon(
             Icon::SEARCH,
             {box.x, box.y + box.h * 0.3f, box.w, 30.0f},
@@ -87,7 +87,7 @@ void draw_detail(Front& front, Area area, const openrac_front_game* game) {
     Area picture = area.cut_top(std::min(area.w * 0.5f, 108.0f));
     area.cut_top(theme::kGap);
     draw_framed_picture(front, picture, state.map_picture);
-    Area box = draw_box(front.ui(), area);
+    Area box = draw_text_box(front.ui(), area);
     Area title = box.cut_top(theme::kRow);
 
     if ((game->flags & OPENRAC_FRONT_GAME_LOCKED) != 0) {
@@ -95,11 +95,6 @@ void draw_detail(Front& front, Area area, const openrac_front_game* game) {
     }
 
     paint.text(title, game->name, kNameText, theme::kBright);
-    draw_pair(front, box, game->map_name, game->mode_name, kBodyText, theme::kGold, 17.0f);
-    draw_pair(
-        front, box, minutes_text(game->minutes), game->rules, kSmallText, theme::kMuted, 15.0f
-    );
-    paint.text(box.cut_top(15.0f), say("Host: {0}", game->host), kSmallText, theme::kMuted);
 
     // Why the game cannot be joined comes before who is in it.
     const char* reason = game->reason[0] != 0                           ? game->reason
@@ -107,6 +102,18 @@ void draw_detail(Front& front, Area area, const openrac_front_game* game) {
                          : (game->flags & OPENRAC_FRONT_GAME_STARTED) != 0
                              ? say("The match has started")
                              : nullptr;
+
+    // Long names and rules leave the lines under them their room.
+    const auto lines = reason == nullptr ? std::size_t{1}
+                                         : 1 + paint.wrap(reason, kSmallText, box.w - 18.0f).size();
+    const Area foot =
+        box.cut_bottom(static_cast<float>(std::min<std::size_t>(lines, 3)) * 15.0f + 8.0f);
+    draw_pair(front, box, game->map_name, game->mode_name, kBodyText, theme::kGold, 17.0f);
+    draw_pair(
+        front, box, minutes_text(game->minutes), game->rules, kSmallText, theme::kMuted, 15.0f
+    );
+    box.h = foot.bottom() - box.y;
+    paint.text(box.cut_top(15.0f), say("Host: {0}", game->host), kSmallText, theme::kMuted);
 
     if (reason != nullptr) {
         const Area sign = box.cut_left(15.0f);
@@ -117,6 +124,11 @@ void draw_detail(Front& front, Area area, const openrac_front_game* game) {
             paint.wrapped({box.x, box.y, box.w, 30.0f}, reason, kSmallText, theme::kDanger, 15.0f)
         );
         box = {sign.x, box.y, box.right() - sign.x, box.h};
+    }
+
+    // Nothing to part from the names when none has room.
+    if (game->seated <= 0 || box.h < 20.0f) {
+        return;
     }
 
     box.cut_top(3.0f);
@@ -164,8 +176,7 @@ void draw_find(Front& front, Area body) {
             say_count(count, "{0} game", "{0} games")
             + (hidden > 0 ? ", " + say_count(hidden, "one|{0} hidden", "many|{0} hidden")
                           : std::string());
-        const float room = front.paint().width(text, kSmallText) + theme::kPad;
-        front.paint().text(top.cut_right(room), text, kSmallText, theme::kMuted, Align::RIGHT);
+        draw_count(front, top, text);
     }
 
     // The game numbers Siege 0, Capture the Flag 1 and Deathmatch 2.
@@ -179,6 +190,7 @@ void draw_find(Front& front, Area body) {
     const Area rows = draw_heading(ui, table, say("GAME"), {}, Align::LEFT);
     constexpr TextStyle kColumn{Font::WIDE, 13.0f};
     Area head = Area{table.x, table.y, table.w, theme::kRow}.inset(theme::kPad * 0.5f, 0.0f);
+    head.cut_right(Ui::bar_width(rows, count));
     front.paint().text(head.cut_right(kPing), say("PING"), kColumn, theme::kGold, Align::RIGHT);
     head.cut_right(kPlayers + 6.0f + kMark * kMarks);
 

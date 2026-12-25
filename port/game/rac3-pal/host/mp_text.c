@@ -186,6 +186,24 @@ static int space(int c) {
            || c == 0x205f || c == 0x3000;
 }
 
+int mp_text_prints(const char* text) {
+    const uint8_t* at = (const uint8_t*)text;
+    const uint8_t* end = at + strlen(text);
+    int visible = 0;
+
+    while (at < end) {
+        const int c = scalar(&at, end);
+
+        if (c < 0x20 || between(c, 0x7F, 0x9F)) {
+            return 0;
+        }
+
+        visible |= !space(c);
+    }
+
+    return visible;
+}
+
 /* Whole words only. A name like Scunthorpe must survive. This is a local display preference. */
 static void mask_words(char* text) {
     static const char* const words[] = {"fuck",    "fucking",  "fucker",    "shit", "bullshit",

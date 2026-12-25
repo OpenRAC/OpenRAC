@@ -196,7 +196,16 @@ int mp_filters_prompt(void);
 unsigned mp_filters_keyboard_begin(void);
 void mp_filters_keyboard_end(unsigned generation, const char* password);
 void mp_filters_unlock(int32_t session, const char* password);
-const char* mp_filters_invitation(void);
+
+/* Where the player asked in the launcher to play: a friend's invitation or a server. */
+typedef struct {
+    unsigned serial; /* another one for each time they asked, 0 for none in the last ten minutes */
+    char address[261]; /* "host:port" or "[v6]:port" */
+    char code[33];     /* the room's, "" for the server alone */
+} mp_opened;
+
+/* Asks the launcher, at most every few seconds. */
+const mp_opened* mp_filters_invitation(void);
 int32_t mp_filters_code_world(const char* code);
 int mp_filters_action(int32_t session, int action);
 int mp_filters_kick(int32_t session);

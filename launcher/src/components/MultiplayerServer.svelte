@@ -15,7 +15,6 @@
   } from "$lib/multiplayerServer";
 
   import Icon from "./Icon.svelte";
-  import ServerList from "./ServerList.svelte";
 
   let { host = $bindable(), port = $bindable() }: { host: string; port: number } = $props();
 
@@ -113,8 +112,6 @@
     </button>
   </div>
 </div>
-
-<ServerList />
 
 <style>
   .address {

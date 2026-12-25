@@ -14,10 +14,10 @@
 /* Only the launcher knows the independently selected ranking endpoint. */
 static int selected_index;
 
-/* A direct or catalog login has no hub connection. Only a server announcing
+/* A direct or hubless login has no hub connection. Only a server announcing
  * the index can answer the same read-only ladder requests locally. */
 static int local_index(void) {
-    return (net_login.direct || net_login.catalog) && srv.stream && srv.login == LOGIN_READY
+    return (net_login.direct || net_login.hubless) && srv.stream && srv.login == LOGIN_READY
            && srv.verified_index;
 }
 

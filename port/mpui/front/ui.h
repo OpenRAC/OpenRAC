@@ -142,17 +142,13 @@ public:
         const Area& area, std::string_view label, bool enabled = true, Colour colour = theme::kGold
     );
 
-    // A small button with an icon before its label (Icon::NONE for none).
-    bool button(
-        const Area& area,
-        Icon icon,
-        std::string_view label,
-        bool enabled = true,
-        Colour colour = theme::kGold
-    );
+    // An answer of a message box, as the game draws its OK: the label alone, the bar behind the
+    // selected one.
+    bool button(const Area& area, std::string_view label, bool enabled = true);
 
-    // The frame of an option row: label left, line under. Returns what is left for the value.
-    Area option_row(const Area& area, std::string_view label, const Item& item);
+    // The frame of an option row: label left, line under. Returns what is left for the value, which
+    // wants `value` units.
+    Area option_row(const Area& area, std::string_view label, const Item& item, float value);
 
     // "NAME:            < value >". Returns -1 or 1 for a step, 2 for a choice by Cross or a
     // click on the value itself, 0 for nothing.
@@ -191,8 +187,24 @@ public:
     ListResult list(
         const Area& area, const ListSpec& spec, const std::function<void(const ListRow&)>& row
     );
+    // Returns the width the scroll bar of a list of `count` rows takes in `area`, 0 when all of them
+    // fit, so that headings can stand over their columns.
+    static float bar_width(const Area& area, int count, float pitch = theme::kRow);
     // Puts the list's selection on row `index` at its next frame.
     void list_select(std::string_view name, int index);
+
+    // A text to read, `count` lines `pitch` high: the arrows, L1 and R1, the wheel and a finger
+    // scroll it, and no line is selected. `row` draws a line. Returns whether it is longer than
+    // `area`.
+    bool reading(
+        const Area& area,
+        std::string_view name,
+        int count,
+        float pitch,
+        const std::function<void(int, const Area&)>& row
+    );
+    // Returns how wide its lines are in an area `width` wide.
+    static float reading_width(float width);
 
     // A line of text to type in, at most `most` characters. Returns true when the player finished
     // it with Enter, Send or Done. `secret` prints dots.
@@ -254,7 +266,7 @@ private:
         std::uint64_t seen = 0;      // The frame it was last drawn in.
     };
 
-    // A list's scroll and selection.
+    // The scroll and the selection of a list, or the scroll of a text to read.
     struct ListState {
         int cursor = 0;
         std::uint64_t key = 0;
@@ -298,8 +310,12 @@ private:
     bool type(std::string& text, int most);
     // Returns the control under the pointer among the top layer's of the last frame, or 0.
     Id find_hovered();
-    // Scrolls a list by the wheel, a finger and its scroll bar.
-    void scroll_list(ListState& state, const Area& area, const ListSpec& spec, float most);
+    // Scrolls rows `pitch` high by the wheel, a finger and their scroll bar, at most `most` units.
+    void scroll(ListState& state, const Area& area, float pitch, float most);
+    // Returns the scroll of the control `id` on its way to where it is going.
+    float settle_scroll(const ListState& state, Id id);
+    // Draws the bar at the right of `area`.
+    void draw_scroll_bar(const ListState& state, const Area& area, float most);
     // Moves a list's selection by the pad and the keyboard.
     void move_list(ListState& state, const ListSpec& spec, int page);
 

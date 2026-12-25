@@ -53,6 +53,7 @@ The screens, all in `port/mpui/front/screens/`:
 | GAME OVER, the results | `results.cpp` | the end of a match |
 | A player's card, reports, bans and mutes | `person.cpp` | any player's name |
 | Chat, quick chat, a line of text, yes or no | `popups.cpp` | several screens |
+| A server's rules, to accept or to read | `rules.cpp` | the way into a server, SERVERS |
 | A page the server describes | `server.cpp` | the menu, Select on other screens, or by itself |
 
 ## 2. How a frame works
@@ -126,6 +127,10 @@ front.confirm("LEAVE GAME", "Your place goes to the next player.",
 password, a wait with CANCEL. One shows at a time, over everything. In `mp_front_drive.c`, `say()`
 shows one and `wait_for()` starts a wait. Every message with a new `id` is a new message.
 
+**A server's rules** (`openrac_front_state::rules`) come from the game too, on the way into a server.
+They lie over everything but a message, and before the menus when the first login stops at them. The
+answer is `OPENRAC_FRONT_DO_ANSWER_RULES`.
+
 **The server's pages** are screens too, all with the number `OPENRAC_FRONT_PAGE`. What a server can
 put on one is in [MULTIPLAYER_LOBBY.md](MULTIPLAYER_LOBBY.md#4-what-a-server-describes).
 
@@ -166,6 +171,17 @@ Spanish and Italian on PAL, English, French and Spanish on NTSC-U.
 - Use the words the game itself uses for maps, modes and weapons, and say "tu", "du" and "tú".
 - What goes over the wire, into the log or into the settings stays English: translate where a player
   reads it. Names and texts from players and servers are shown as they are.
+
+### Room for names
+
+A name, a server's text or a translation can be as long as its field. `Painter::text()` prints a long
+text narrower, then smaller, then with "...", so give every text its own area:
+
+- Two texts on one line share it by `second_width()` (`painter.h`): the second gets what it wants, and
+  the first keeps at least half.
+- Text in a box starts at `draw_text_box()` or `begin_message()`, never at the box's edge.
+- `test_long_texts_stay_apart` (`mpui_front_test`) fills every name to its last byte and fails when
+  two texts meet.
 
 ### A new option of CREATE GAME
 
@@ -359,12 +375,13 @@ what the player did with it. There are no control objects to create or destroy.
 | --- | --- | --- |
 | `ui.command(area, "FIND GAME")` | a menu's row, wide capitals in the middle | chosen |
 | `ui.action(area, "ADD FRIEND")` | the same from the left, for a player's card | chosen |
-| `ui.button(area, Icon::CHECK, "OK")` | a small button | chosen |
+| `ui.button(area, "OK")` | an answer of a message box, in capitals | chosen |
 | `ui.option(area, "MAP:", value)` | `MAP:  < Bakisi Isles >` | -1 or 1 for a step, 2 for Cross |
 | `ui.toggle(area, "FULL GAMES:", on)` | a switch | changed |
 | `ui.slider(area, "VOLUME:", share, step, "80%")` | a track | changed |
 | `ui.tabs(area, labels, current)` | tabs, on L1 and R1 | the tab shown |
 | `ui.list(area, spec, row)` | a list that scrolls, any length | the selected row, the chosen row |
+| `ui.reading(area, name, count, pitch, row)` | a text to read that scrolls, no selection | whether it is too long for the area |
 | `ui.text_field(area, "name", text, hint, most)` | a line to type in | finished |
 | `ui.item(id, area)` | the bar only, for a control of your own | focused, hovered, chosen |
 | `ui.hints({{PRESS_ACCEPT, "JOIN"}, …})` | the commands at the bottom | |
@@ -391,7 +408,7 @@ Every device moves the same selection. The prompts follow the device used last.
 | --- | --- |
 | Cross | choose |
 | Triangle | back, close |
-| L1, R1 | tabs, the page of a list |
+| L1, R1 | tabs, the page of a list or of a text |
 | L2 held | talk; with voice chat switched off, an offer to switch it on |
 | Select | open the invitation that waits |
 
@@ -400,7 +417,7 @@ Every device moves the same selection. The prompts follow the device used last.
 | ONLINE PLAY | | your card | | R1 joins the invitation |
 | FIND GAME | refresh | filters | | |
 | CREATE GAME | create | | create | |
-| SERVERS | refresh | favourite | | |
+| SERVERS | refresh | favourite | its rules, or remove one you added | |
 | LOBBY | quick chat | the player's card | | L1, R1 the chat room |
 | FRIENDS | | add by name | | |
 | STAGING | ready | quick chat | start, for the host | |

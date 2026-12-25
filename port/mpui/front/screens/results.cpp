@@ -28,9 +28,16 @@ void draw_results(Front& front, Area body) {
 
     Area top = body.cut_top(34.0f);
     body.cut_top(theme::kGap);
-    top = draw_box(ui, top);
-    paint.text(top, std::string(match.map_name) + ", " + match.mode_name, kBodyText, theme::kGold);
-    paint.text(top, match.name, kBodyText, theme::kMuted, Align::RIGHT);
+    top = draw_text_box(ui, top);
+    const std::string where = std::string(match.map_name) + ", " + match.mode_name;
+    const float room = second_width(
+        paint.width(where, kBodyText) + 2.0f * theme::kPad,
+        paint.width(match.name, kBodyText) + 1.0f,
+        top.w
+    );
+    paint.text(top.cut_right(room), match.name, kBodyText, theme::kMuted, Align::RIGHT);
+    top.cut_right(2.0f * theme::kPad);
+    paint.text(top, where, kBodyText, theme::kGold);
 
     // Players stand under their team, the winners first, in the order the game ranks them.
     std::vector<Line> lines;
@@ -76,6 +83,9 @@ void draw_results(Front& front, Area body) {
     Area head = Area{table.x, table.y, table.w, theme::kRow}.inset(theme::kPad * 0.5f, 0.0f);
     const Area rows = draw_heading(ui, table, say("PLAYER"), {}, Align::LEFT);
 
+    constexpr float kLeastRow = 19.0f;
+    head.cut_right(Ui::bar_width(rows, static_cast<int>(lines.size()), kLeastRow));
+
     for (int n = heads - 1; n >= 0; --n) {
         // Two long headings side by side keep a gap.
         paint.text(
@@ -91,7 +101,7 @@ void draw_results(Front& front, Area body) {
     spec.name = "results";
     spec.count = static_cast<int>(lines.size());
     spec.pitch =
-        std::clamp(rows.h / static_cast<float>(std::max(spec.count, 1)), 19.0f, theme::kRow);
+        std::clamp(rows.h / static_cast<float>(std::max(spec.count, 1)), kLeastRow, theme::kRow);
     spec.heading = [&lines](int n) {
         return lines[static_cast<std::size_t>(n)].result < 0;
     };
@@ -108,8 +118,10 @@ void draw_results(Front& front, Area body) {
             );
             draw_team(front, {line.x + 7.0f, line.middle_y()}, at.team, 11.0f);
             line.cut_left(20.0f);
+            // The winners' chip keeps its room beside a long name.
+            const float chip = won ? paint.width(say("Winner"), kSmallText) + 36.0f : 0.0f;
             const float wide = paint.text(
-                line,
+                {line.x, line.y, line.w - chip, line.h},
                 capitals(say("{0} team", std::string(team_name(state, at.team)))),
                 kHeadingText,
                 theme::kBright
@@ -129,7 +141,7 @@ void draw_results(Front& front, Area body) {
 
         for (int n = heads - 1; n >= 0; --n) {
             paint.text(
-                line.cut_right(column),
+                line.cut_right(column).cut_right(column - 6.0f),
                 each.cells[n],
                 kBodyText,
                 row.item.focused ? theme::kBright : theme::kGold,

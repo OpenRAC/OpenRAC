@@ -13,7 +13,7 @@ mod relocation;
 mod shared;
 
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use zeroize::Zeroize;
@@ -173,9 +173,21 @@ struct Session {
     roster: Option<Roster>,
     address: String,
     last: Option<(Instant, u64)>,
-    /// The game invitation the player opened (its note id). Its server is the selected city.
-    opened: Option<String>,
+    pending: Option<Target>,
 }
+
+/// The game server the player asked for last. The game reads it, shows the server's rules and goes
+/// there.
+struct Target {
+    /// One more at each opening, so the game follows each once, the same invitation twice too.
+    serial: u64,
+    address: String,
+    code: Option<String>,
+    at: Instant,
+}
+
+/// How long the game may still follow a [`Target`]: as long as an invitation lasts.
+const FOLLOW: Duration = Duration::from_secs(600);
 
 impl Session {
     fn visible(&self) -> bool {
@@ -183,7 +195,7 @@ impl Session {
     }
 
     /// How long ago the hub's answer was read. None before the first one.
-    fn age(&self) -> Option<std::time::Duration> {
+    fn age(&self) -> Option<Duration> {
         self.last.map(|(at, _)| at.elapsed())
     }
 
@@ -198,7 +210,6 @@ impl Session {
             roster: self.roster.clone(),
             address: self.address.clone(),
             last: self.last,
-            opened: self.opened.clone(),
             ..Self::default()
         }
     }
@@ -211,10 +222,17 @@ impl Session {
         self.last = renewed.last;
     }
 
+    /// The first serial is the time, so one a launcher gave before it was started again is not
+    /// given twice.
+    fn follow(&mut self, address: String, code: Option<String>) {
+        let serial = self.pending.as_ref().map_or_else(crate::index::now, |last| last.serial + 1);
+        self.pending = Some(Target { serial, address, code, at: Instant::now() });
+    }
+
     fn run(&mut self, hub: &Hub<'_>, d: &Device, file: &Path, req: &Request) -> Result<View> {
         let address = crate::multiplayer::address(hub.host, hub.port);
         if self.address != address {
-            *self = Self { address: address.clone(), ..Self::default() };
+            *self = Self { address: address.clone(), pending: self.pending.take(), ..Self::default() };
         }
         self.file = file.to_owned();
         let moved =
@@ -296,21 +314,20 @@ impl Session {
         let mut has_backup = !info.backup.is_empty();
         match action {
             "refresh" | "poll" | "profile" | "clear" | "import" | "move" | "discover" | "announce" => {}
-            "choose" => {
-                crate::server_list::select(&req.value)?;
-            }
-            // Open a friend's game invitation: select its exact server first (a city the player
-            // reviewed, so the game keeps its TLS key and policy checks), then remember the note
-            // so the game can match the room code. An invitation without a code opens the lobby.
+            "choose" => self.follow(crate::multiplayer::normalize(&req.value)?, None),
+            // A friend's game invitation. One without a room code leads to the server's lobby.
             "open" => {
                 let note = roster
                     .inbox
                     .iter()
                     .find(|m| m.kind == "join" && m.id == req.value.trim() && m.expires > info.now)
                     .ok_or("This invitation has expired.")?;
-                let (address, _) = invitation(&note.text).ok_or(INVALID)?;
-                crate::server_list::select(&address)?;
-                self.opened = Some(note.id.clone());
+                let (address, code) = invitation(&note.text).ok_or(INVALID)?;
+                let code = code.map(|c| c.to_ascii_uppercase());
+                if code.as_ref().is_some_and(|c| !friends::is_room_code(c)) {
+                    return Err(INVALID.into());
+                }
+                self.follow(crate::multiplayer::normalize(&address)?, code);
             }
             "export" => output = local.export(),
             "approve" => output = backup::approve(hub, d, req.value.trim())?,
@@ -318,7 +335,7 @@ impl Session {
                 if req.value.trim().is_empty() {
                     local.indexer.clear();
                 } else {
-                    let address = crate::server_list::normalize(&req.value)?;
+                    let address = crate::multiplayer::normalize(&req.value)?;
                     indexer::check(&address, d)?;
                     local.indexer = address;
                 }
@@ -411,7 +428,7 @@ impl Session {
         if request.len() > 1200 || !request.bytes().all(|b| b == b' ' || b.is_ascii_alphanumeric()) {
             return Err(INVALID.into());
         }
-        let (host, port) = crate::server_list::endpoint(&self.address)?;
+        let (host, port) = crate::multiplayer::endpoint(&self.address)?;
         let hub = Hub { host: &host, port };
         let (op, value) = request.split_once(' ').unwrap_or((request, ""));
         if op == "index2" || op == "rank2" {
@@ -526,19 +543,15 @@ impl Session {
                 });
                 u8::from(found).to_string()
             }
-            // The room code of the invitation the player opened, while it is unexpired and names
-            // the game server the game is on; empty otherwise (a server alone opens its lobby).
-            "invitation" => {
-                let server = game_endpoint(value)?;
-                self.opened
-                    .as_ref()
-                    .and_then(|id| roster.inbox.iter().find(|m| m.kind == "join" && &m.id == id))
-                    .filter(|m| self.last.is_some_and(|(at, now)| m.expires > now + at.elapsed().as_secs()))
-                    .and_then(|m| invitation(&m.text))
-                    .filter(|(address, _)| same_endpoint(address, &server))
-                    .and_then(|(_, room)| room)
-                    .unwrap_or_default()
-            }
+            // Where the player asked to go: "SERIAL ADDRESS" or "SERIAL ADDRESS CODE".
+            "invitation" if request == op => self
+                .pending
+                .as_ref()
+                .filter(|target| target.at.elapsed() <= FOLLOW)
+                .map(|t| [&t.serial.to_string(), &t.address, t.code.as_deref().unwrap_or_default()].join(" "))
+                .unwrap_or_default()
+                .trim_end()
+                .to_owned(),
             "clanInbox" => roster
                 .inbox
                 .iter()
@@ -638,12 +651,12 @@ fn invitation(text: &str) -> Option<(String, Option<String>)> {
 // The game names its server in lowercase hex ("host:port" or "[v6]:port").
 fn game_endpoint(hex_text: &str) -> Result<(String, u16)> {
     let text = String::from_utf8(hex::decode(hex_text).map_err(|_| INVALID)?).map_err(|_| INVALID)?;
-    crate::server_list::endpoint(&text)
+    crate::multiplayer::endpoint(&text)
 }
 
 // The exact endpoint: the same host (case and IPv6 spelling normalized) and port.
 fn same_endpoint(address: &str, server: &(String, u16)) -> bool {
-    crate::server_list::endpoint(address).is_ok_and(|e| &e == server)
+    crate::multiplayer::endpoint(address).is_ok_and(|e| &e == server)
 }
 
 // The game holds 32 friends or invitations and 64 blocks.
@@ -659,7 +672,6 @@ fn rows(list: &[Person], live: bool, most: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
 
     #[test]
     fn game_pipe_exposes_only_native_rows_and_expires_cached_presence() {
@@ -744,15 +756,8 @@ mod tests {
         assert_eq!(session.game(&d, &format!("invited ABCD {elsewhere}")).unwrap(), "ok 0");
         assert!(session.game(&d, "invited ABCD zz").is_err());
 
-        // Only an opened invitation preselects its room, and only on its own server.
-        assert_eq!(session.game(&d, &format!("invitation {here}")).unwrap(), "ok ");
-        session.opened = Some("ab".repeat(32));
-        assert_eq!(session.game(&d, &format!("invitation {here}")).unwrap(), "ok ABCD");
-        assert_eq!(session.game(&d, &format!("invitation {elsewhere}")).unwrap(), "ok ");
-
         session.last = Some((Instant::now() - Duration::from_secs(600), 100));
         assert_eq!(session.game(&d, "invited ABCD").unwrap(), "ok 0");
-        assert_eq!(session.game(&d, &format!("invitation {here}")).unwrap(), "ok ");
     }
 
     #[test]

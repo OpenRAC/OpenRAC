@@ -65,13 +65,15 @@ void draw_lobby(Front& front, Area body) {
             const Colour tone = room.here != 0     ? theme::kFriend
                                 : row.item.focused ? theme::kBright
                                                    : theme::kGold;
+            const std::string count = count_text(room.players);
             paint.text(
-                line.cut_right(24.0f),
-                count_text(room.players),
+                line.cut_right(paint.width(count, kBodyText) + 1.0f),
+                count,
                 kBodyText,
                 room.players > 0 ? tone : theme::kMuted,
                 Align::RIGHT
             );
+            line.cut_right(theme::kPad);
             paint.text(line, room.name, kBodyText, tone);
         });
         on_rooms = result.focused;
@@ -100,13 +102,37 @@ void draw_lobby(Front& front, Area body) {
     talk = draw_heading(ui, talk, "", right);
     head.w -= right.empty() ? 0.0f : paint.width(right, kSmallText) + 10.0f;
 
+    // What keeps this player from talking stands where the way to talk would.
+    if (state.voice_trouble[0] != 0 && front.wide()) {
+        const float name = paint.width(room, kNameText) + 2.0f * theme::kPad;
+        const float wants = paint.width(state.voice_trouble, kSmallText) + 20.0f;
+        Area trouble = head.cut_right(second_width(name, wants, head.w));
+        head.cut_right(theme::kPad);
+        paint.icon(Icon::MICROPHONE_OFF, trouble.cut_left(18.0f), 12.0f, theme::kWarning);
+        paint.text(trouble, state.voice_trouble, kSmallText, theme::kWarning);
+    } else if ((state.can_talk != 0 || state.voice_off != 0) && front.wide()) {
+        // Hold to talk, lit while it is held, or the way to switch voice chat on.
+        const bool on = state.talking != 0;
+        const std::string_view label = state.voice_off != 0 ? say("TURN ON VOICE")
+                                       : on                 ? say("TALKING")
+                                                            : say("HOLD TO TALK");
+        const float name = paint.width(room, kNameText) + 2.0f * theme::kPad;
+        const float cue = ui.prompt_width(15.0f, PRESS_L2);
+        const float wants = paint.width(label, kHeadingText) + cue + 8.0f;
+        Area hold = head.cut_right(second_width(name, wants, head.w));
+        head.cut_right(theme::kPad);
+        ui.prompt({hold.x, hold.middle_y() - 7.5f}, 15.0f, PRESS_L2);
+        hold.cut_left(cue + 6.0f);
+        paint.text(hold, label, kHeadingText, on ? theme::kFriend : theme::kGold);
+    }
+
     // At 4:3 the room's name steps through the rooms, by the shoulder buttons or its arrows.
     if (!front.wide() && state.room_count > 1) {
         const Area previous = head.cut_left(16.0f);
         const Item left = ui.item(make_id("room before"), previous);
         paint.icon(Icon::LEFT, previous, 11.0f, left.focused ? theme::kBright : theme::kGold);
-        const float wide = paint.text(head, room, kNameText, theme::kGold);
-        head.cut_left(wide + 2.0f);
+        const Area name{head.x, head.y, head.w - 18.0f, head.h};
+        head.cut_left(paint.text(name, room, kNameText, theme::kGold) + 2.0f);
         const Area next = head.cut_left(16.0f);
         const Item after = ui.item(make_id("room after"), next);
         paint.icon(Icon::RIGHT, next, 11.0f, after.focused ? theme::kBright : theme::kGold);
@@ -119,26 +145,6 @@ void draw_lobby(Front& front, Area body) {
     } else {
         head.cut_left(theme::kPad * 0.5f);
         paint.text(head, room, kNameText, theme::kGold);
-    }
-
-    // What keeps this player from talking stands where the way to talk would.
-    if (state.voice_trouble[0] != 0 && front.wide()) {
-        const float wide = paint.width(state.voice_trouble, kSmallText);
-        Area trouble{head.right() - wide - 24.0f, head.y, wide + 22.0f, head.h};
-        paint.icon(Icon::MICROPHONE_OFF, trouble.cut_left(18.0f), 12.0f, theme::kWarning);
-        paint.text(trouble, state.voice_trouble, kSmallText, theme::kWarning);
-    } else if ((state.can_talk != 0 || state.voice_off != 0) && front.wide()) {
-        // Hold to talk, lit while it is held, or the way to switch voice chat on.
-        const bool on = state.talking != 0;
-        const std::string_view label = state.voice_off != 0 ? say("TURN ON VOICE")
-                                       : on                 ? say("TALKING")
-                                                            : say("HOLD TO TALK");
-        const float wide = paint.width(label, kHeadingText);
-        const float cue = ui.prompt_width(15.0f, PRESS_L2);
-        Area hold{head.right() - wide - cue - 10.0f, head.y, wide + cue + 8.0f, head.h};
-        ui.prompt({hold.x, hold.middle_y() - 7.5f}, 15.0f, PRESS_L2);
-        hold.cut_left(cue + 6.0f);
-        paint.text(hold, label, kHeadingText, on ? theme::kFriend : theme::kGold);
     }
 
     const Area entry = talk.cut_bottom(24.0f);

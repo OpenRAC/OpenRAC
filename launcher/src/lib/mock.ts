@@ -4257,11 +4257,6 @@ export async function mockCall(
         path: "",
       });
     }
-    case "server_list": {
-      const { mockDiscovery } = await import("./serverList");
-
-      return delay(mockDiscovery(args.request as import("./serverList").DiscoveryRequest));
-    }
     case "multiplayer_server_test":
       // The official hub answers; any other does not, so both results can be seen.
       await delay(null);

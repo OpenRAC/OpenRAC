@@ -208,6 +208,10 @@ void rac3_mp_ui_join_error(int message);
 /* Asks for the password of a locked server on the game's keyboard, before the front end is up. */
 void rac3_mp_ui_channel_password(void);
 
+/* Called every pump: while `held`, the time that passes does not count for the Medius call the game
+ * waits for. */
+void rac3_mp_ui_hold_wait(int held);
+
 /* mp_ui_server.c */
 
 /* Forgets the server's texts and limits, and its notices that wait. The next server may give the
@@ -398,6 +402,8 @@ typedef struct {
     char refusal[768];   /* Refusal to keep past the session reset: the port's line, */
     int refusal_text;    /* under the game's text (text_get's number) when not 0. */
     int negotiated;
+    char host[254]; /* where it goes, or went */
+    int port;
     enum login_phase login;
     int64_t login_ms; /* when HELLO went out, independent of keep-alives */
     int state;        /* 0 not tried, 1 connected and greeted, 2 hello sent, -1 failed */
@@ -449,22 +455,22 @@ struct net_server_clock_state {
     int known;
 };
 
-/* The hub and catalog each fit the first 32 city bits of the retail channel filter. */
+/* The list fits the first 32 city bits of the retail channel filter. */
 #define NET_CITIES 32
 
 typedef struct {
-    int32_t id; /* hub server ID or stable launcher slot plus one */
+    int32_t id; /* the hub's number of it, or one of the port's own (mp_net_city_own) */
     char name[64], server[64], host[254];
     int32_t port, players;
-    int32_t locked, ping_ms; /* Reviewed city status. Zero ms means no sample. */
-    char key[65], policy[65];
     int games, capacity, modes, flags, admins, ping, live;
     char description[193];
 } net_city;
 
 struct net_login_state {
-    char host[255], port[16];     /* the hub's address, which a listed server with no host shares */
-    int catalog, catalog_session; /* independent login keeps its Medius ID across city changes */
+    char host[255], port[16]; /* the hub's address, which a listed server with no host shares */
+    /* No hub answers: the player's own servers are the cities, and one of them takes the login,
+     * whose Medius id stays the same on the next. */
+    int hubless, hubless_session;
     int direct; /* OPENRAC_SERVER names a game server, not a hub: played on as before the hub */
     char name[33], requested[17]; /* assigned label and original guest name */
     int32_t account;              /* hub stats account, zero for guests and unnamed players */
@@ -624,14 +630,14 @@ struct net_lobby_state {
 };
 
 /* The longest city text, in characters: what one line of the city select fits (a longer one wraps
- * onto the next city's line), and what the licence text and the log give it. */
+ * onto the next city's line), and what the news and the log give it. */
 #define NET_CITY_TEXT 23
 #define NET_CITY_LONG_TEXT 47
 
 /* The largest stats request kept: the ladder row's write, the body and its 100 values (LOBBY_LADDER_STATS_WRITE_REQUEST). */
 #define STATS_REQUEST_MAX (M_BODY + 4 * LADDER_VALUES)
 
-/* The selected launcher index and a direct server both use the verified columns. */
+/* A login without the hub and a direct server both use the verified columns. */
 enum stats_source {
     STATS_NONE,
     STATS_RETAIL,
@@ -948,17 +954,67 @@ void mp_net_on_party(reader* r);
 /* Writes city `k` as the game shows it, at most `max` characters, into `out`. */
 void mp_net_city_text(int k, int max, char* out, size_t size);
 
-/* Loads launcher consent and, when selected, the independent city list. */
-int mp_net_catalog_host(const char* text, char* host, size_t size);
-const net_city* mp_net_favourites(int* count);
+/* The longest address with its port, brackets and end. */
+#define MP_ADDRESS_BYTES 264
+
+/* Returns the address of `city`: the hub's own when the hub gave none. */
+const char* mp_net_city_host(const net_city* city);
+
+/* The ids of the cities that come from the player's list, far above the hub's own. */
+#define OWN_CITY_FIRST 0x40000000
+
+/* The region of `city`, "" when it only says that nobody set one. */
+const char* mp_net_city_region(const net_city* city);
+
+/* Whether `city` comes from the player's list and not from the hub's. */
+int mp_net_city_own(const net_city* city);
+
+/* Writes "host:port", "[v6]:port" for an IPv6 address. */
+void mp_net_address(char out[MP_ADDRESS_BYTES], const char* host, int port);
+
+/* Whether `host` is one of OpenRAC's own. */
+int mp_net_official(const char* host);
+
+/* Writes how the menus call the server that calls itself `name`. */
+void mp_net_server_name(const char* host, int port, const char* name, char out[64]);
+
+/* The city at this address, the one to begin with (0 in an empty list), and how many the hub lists.
+ * -1 for none. */
+int mp_net_city_at(const char* host, int port);
+int mp_net_first_city(void);
+int mp_net_hub_cities(void);
+
+/* Adds the player's servers to the cities, those with accepted rules too when `all`. */
+void mp_net_own_cities(int all);
+
+/* The hub lists the player's own server at this address as its `id`: returns the city that is now
+ * the hub's, -1 when there is none. The other way round, returns 1 when the city `k`, which the hub
+ * lists no more, stays as the player's. */
+int mp_net_adopt_city(int32_t id, const char* host, int port);
+int mp_net_keep_city(int k);
+
+/* Takes the city `k` off the list, and leaves it. */
+void mp_net_remove_city(int k);
+
+/* Reads the digest of the rules, "" for none, from what follows a server's offer. Returns 0 when
+ * that is broken. */
+int mp_net_offer_policy(reader offer, char policy[65]);
+
+/* mp_servers.c */
 int mp_server_details(net_city* city, reader body);
 void mp_servers_tick(void);
 void mp_servers_close(void);
 void mp_server_seen(uint64_t account);
-int mp_net_catalog_load(const char* text);
 
-/* Check the game offer against the accepted policy for this TLS peer. */
-int mp_net_policy_ok(const char* key, reader offer);
+/* mp_link.c: splits "host", "host:port" or "[v6]:port". A part left out keeps what is there.
+ * Returns 0 for text that names no server. */
+int mp_net_split_address(
+    const char* text, char* host, size_t host_size, char* port, size_t port_size
+);
+
+/* Logs in at the player's own servers when the hub cannot be reached. Returns 0 when there are
+ * none. */
+int mp_net_hubless_open(void);
 
 /* Assign stable LocationIDs to a new snapshot. */
 void mp_net_city_snapshot(void);

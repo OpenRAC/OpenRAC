@@ -474,7 +474,7 @@ int openrac_social_invite(const char* key, const char* location) {
     return change("join", key, location);
 }
 
-/* Select the reviewed server of a current invitation. Never connects automatically. */
+/* Tell the launcher that the player follows a current invitation: `invited` answers for it then. */
 int openrac_social_open(const char* note_id) {
     return change("open", note_id, "");
 }

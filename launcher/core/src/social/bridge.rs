@@ -114,7 +114,7 @@ fn snapshot(view: &View, d: &Device, elapsed: u64) -> Result<Vec<String>> {
         w.byte(kind);
         if kind == 2 {
             let (address, room) = invitation(&note.text).ok_or(INVALID)?;
-            w.text(&crate::server_list::normalize(&address)?, 260)?;
+            w.text(&crate::multiplayer::normalize(&address)?, 260)?;
             w.text(&room.unwrap_or_default(), 6)?;
         } else {
             w.text(&note.text, 16)?;
@@ -178,7 +178,7 @@ fn pulse(value: &str) -> Result<String> {
     let server = field(server)?;
     let card = super::details::Activity {
         text: field(text)?,
-        server: if server.is_empty() { server } else { crate::server_list::normalize(&server)? },
+        server: if server.is_empty() { server } else { crate::multiplayer::normalize(&server)? },
         joinable: match *joinable {
             "1" => true,
             "0" => false,

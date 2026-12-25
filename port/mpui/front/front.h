@@ -67,6 +67,9 @@ struct Memory {
     int command = 0;              // The online menu's command last under the selection.
     std::string command_page;     // The same when it opens a page of the server's: its id.
     std::uint64_t shown_map = 0;  // The game whose map was asked for last.
+    std::uint32_t rules = 0;      // The rules on show, how far they were, and since when.
+    int rules_state = -1;
+    double rules_since = 0.0;
 };
 
 // The front end's state. The game's thread owns the one there is.
@@ -180,6 +183,8 @@ private:
     void draw_popup(Popup popup);
     // The server's line and the player's own, beside the title.
     void draw_status(const Area& area);
+    // The rules of a server on the way in, over the screen or before the first one.
+    void draw_rules();
     // The game's message, over everything.
     void draw_notice();
     // The card of an invitation, on the screens that do not show it themselves. Select opens it.
@@ -197,6 +202,7 @@ private:
     int m_stage = OPENRAC_FRONT_STAGE_NONE;
     std::uint32_t m_answered = 0;  // The last notice and invitation answered: neither shows again.
     std::uint32_t m_answered_invitation = 0;
+    std::uint32_t m_answered_rules = 0;
     std::string m_notice_text;
     std::uint32_t m_notice = 0;
     std::vector<Popup> m_opening;  // Opened during this frame, drawn from the next.
@@ -230,5 +236,7 @@ void draw_penalty_popup(Front& front);
 void draw_prompt_popup(Front& front);
 void draw_confirm_popup(Front& front);
 void draw_invitation_popup(Front& front);
+// Returns the answer to the state's rules: 1 accepts, or tries again; 0 closes; -1 none yet.
+int draw_rules_popup(Front& front);
 
 }  // namespace openrac::mpui::front

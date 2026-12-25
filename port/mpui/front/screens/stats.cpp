@@ -93,7 +93,7 @@ void draw_record(Front& front, Area body, int page) {
     }
 
     for (const openrac_front_fact* fact : tiles) {
-        Area tile = draw_box(ui, strip.cut_left(wide));
+        Area tile = draw_text_box(ui, strip.cut_left(wide));
         strip.cut_left(theme::kGap);
         const Area label = tile.cut_bottom(18.0f);
         paint.text(tile, fact->value, {Font::WIDE, 27.0f}, theme::kBright, Align::CENTRE);
@@ -130,7 +130,11 @@ void draw_record(Front& front, Area body, int page) {
 
             Area cell{inner.x + static_cast<float>(n) * (half + kBetween), inner.y, half, inner.h};
             const char* const value = line.facts[n]->value;
-            const float digits = paint.width(value, kBodyText) + 1.0f;
+            const float digits = second_width(
+                paint.width(line.facts[n]->label, kBodyText) + theme::kPad,
+                paint.width(value, kBodyText) + 1.0f,
+                cell.w
+            );
             paint.text(cell.cut_right(digits), value, kBodyText, theme::kBright, Align::RIGHT);
             cell.cut_right(theme::kPad);
             paint.text(
@@ -175,7 +179,7 @@ void draw_ranking(Front& front, Area body) {
     const float record = front.wide() && !clans ? 120.0f : 0.0f;
     const float clan = front.wide() && !clans ? 150.0f : 0.0f;
     head.cut_left(kPlace);
-    head.cut_right(8.0f);
+    head.cut_right(Ui::bar_width(rows, state.rank_count));
     paint.text(head.cut_right(kScore), say("SCORE"), kHeadingText, theme::kGold, Align::RIGHT);
 
     if (record > 0.0f) {
@@ -263,7 +267,7 @@ void draw_settings(Front& front, Area body) {
         state.setting_pages, state.setting_pages + state.setting_page_count
     );
     memory.setting_tab = ui.tabs(top, tabs, memory.setting_tab);
-    const Area help = draw_box(ui, body.cut_bottom(46.0f));
+    const Area help = draw_text_box(ui, body.cut_bottom(46.0f));
     body.cut_bottom(theme::kGap);
     const OptionsResult result = draw_options(
         front,

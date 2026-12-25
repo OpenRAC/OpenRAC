@@ -35,7 +35,7 @@ impl Lists {
             return Err(INVALID.into());
         }
         for address in self.recent.iter().chain(&self.favourites) {
-            crate::server_list::endpoint(address)?;
+            crate::multiplayer::endpoint(address)?;
         }
         for v in &self.voices {
             key_bytes(&v.root)?;
