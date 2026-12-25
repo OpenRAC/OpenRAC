@@ -150,6 +150,23 @@ bool keyboard_is_ours() {
     return SDL_GetKeyboardFocus() != nullptr && (SDL_GetModState() & SDL_KMOD_GUI) == 0;
 }
 
+// Whether the picture is on a touch screen (a laptop's touch pad is not one).
+bool touch_screen_there() {
+    int count = 0;
+
+    SDL_TouchID* const ids = SDL_GetTouchDevices(&count);
+    bool found = false;
+
+    // Any device touched where it shows; the loop ends with SDL's list.
+    for (int n = 0; ids != nullptr && n < count; ++n) {
+        found = found || SDL_GetTouchDeviceType(ids[n]) == SDL_TOUCH_DEVICE_DIRECT;
+    }
+
+    SDL_free(ids);
+
+    return found;
+}
+
 // The keys held now, by scancode; none while the keyboard is not ours. A modifier whose key-up
 // the system took (modifier_keys.h) reads as let go.
 std::array<bool, kKeyCount> keys_held_now() {
@@ -332,31 +349,61 @@ void Input::gamepad_added(std::uint32_t which) {
         return;
     }
 
+    const char* name = SDL_GetGamepadName(g);
+    Device device{new_controller_id(which, g), name != nullptr ? name : "Controller", -1};
+
+    log::info("gamepad connected: {} ({})", device.name, device.id);
+    // While two play, one that a player had is back: it counts as pressed, as when it left.
+    const bool back = m_local_players > 1 && m_seats.keeps(device.id);
+
+    m_gamepads.push_back({g});
+    m_devices.push_back(std::move(device));
+
+    // Behind those pressed so far, as its first press would put it.
+    if (back) {
+        move_gamepad(m_gamepads.size() - 1, m_used);
+        ++m_used;
+    }
+
+    assign_players();
+}
+
+std::string Input::new_controller_id(std::uint32_t which, SDL_Gamepad* g) {
     // Its id is its model's GUID and its serial, which stay the same from one run to
     // the next, where SDL's instance number does not (players.h).
     char guid[33] = {};
 
     SDL_GUIDToString(SDL_GetGamepadGUIDForID(which), guid, sizeof guid);
-    const char* serial = SDL_GetGamepadSerial(g);
-    const char* name = SDL_GetGamepadName(g);
-    std::vector<std::string> taken;
+    const char* const serial = SDL_GetGamepadSerial(g);
+    const char* const path = SDL_GetGamepadPath(g);
 
-    taken.reserve(m_devices.size());
+    SeenController seen;
+
+    seen.model = std::string(guid) + "-" + (serial != nullptr ? serial : "");
+    seen.path = path != nullptr ? path : "";
 
     // The ids already in use, so a second pad of one model gets the next number.
-    for (const Device& d : m_devices) {
-        taken.push_back(d.id);
+    const std::vector<std::string> taken = controller_ids();
+
+    // While two play, two of one model that both left get their own ids back.
+    if (m_local_players > 1) {
+        seen.id = returning_id(seen.model, seen.path, m_seen, taken);
     }
 
-    Device device{
-        controller_id(guid, serial != nullptr ? serial : "", taken),
-        name != nullptr ? name : "Controller",
-        -1,
-    };
-    log::info("gamepad connected: {} ({})", device.name, device.id);
-    m_gamepads.push_back({g});
-    m_devices.push_back(std::move(device));
-    assign_players();
+    // A new one, or one player: the first id free.
+    if (seen.id.empty()) {
+        seen.id = controller_id(guid, serial != nullptr ? serial : "", taken);
+    }
+
+    // One entry for each place a model was plugged in, the last id it had there.
+    if (!seen.path.empty()) {
+        std::erase_if(m_seen, [&seen](const SeenController& s) {
+            return s.path == seen.path && s.model == seen.model;
+        });
+        m_seen.push_back(seen);
+    }
+
+    return seen.id;
 }
 
 void Input::gamepad_removed(std::uint32_t which) {
@@ -454,8 +501,17 @@ void Input::finger_event(const SDL_Event& event) {
 void Input::key_down(const SDL_Event& event) {
     // A key going down, not the key's repeat: noted for this frame and the device switch.
     if (!event.key.repeat && static_cast<std::size_t>(event.key.scancode) < kKeyCount) {
+        const auto scancode = static_cast<int>(event.key.scancode);
+
         m_went_down[static_cast<std::size_t>(event.key.scancode)] = 1;
-        m_switch.key(static_cast<int>(event.key.scancode), event.key.timestamp);
+
+        // Player 2's keys do not change which device player 1 uses.
+        if (!second_has_keyboard()) {
+            m_switch.key(scancode, event.key.timestamp);
+        }
+
+        // A phone's own keyboard sends keys as text is typed: those are not a keyboard's.
+        m_key_seen = m_key_seen || (plays_with_key(scancode) && !m_typing);
     }
 
     // Typing: the keys that edit the text rather than type a character, repeats too (a held
@@ -483,7 +539,10 @@ void Input::key_down(const SDL_Event& event) {
         }
     }
 
-    m_touch.hide();
+    // Player 1 may play on the screen while player 2 has the keyboard.
+    if (!second_has_keyboard()) {
+        m_touch.hide();
+    }
 }
 
 void Input::text_input(const SDL_Event& event) {
@@ -593,8 +652,12 @@ void Input::gamepad_button_down(const SDL_Event& event) {
     }
 
     pressed(event.gbutton.which, event.gbutton.timestamp);
-    m_switch.gamepad(event.gbutton.timestamp);
-    m_touch.hide();
+
+    // The device in use and the on-screen pad are player 1's.
+    if (plays_first(event.gbutton.which)) {
+        m_switch.gamepad(event.gbutton.timestamp);
+        m_touch.hide();
+    }
 }
 
 void Input::mouse_motion(const SDL_Event& event) {
@@ -607,7 +670,10 @@ void Input::mouse_motion(const SDL_Event& event) {
             m_rate.add(event.motion.timestamp, event.motion.xrel, event.motion.yrel);
         }
 
-        m_switch.mouse_motion(event.motion.xrel, event.motion.yrel, event.motion.timestamp);
+        // While player 2 has the keyboard, the mouse is nobody's.
+        if (!second_has_keyboard()) {
+            m_switch.mouse_motion(event.motion.xrel, event.motion.yrel, event.motion.timestamp);
+        }
     }
 }
 
@@ -616,7 +682,11 @@ void Input::mouse_button_down(const SDL_Event& event) {
     if (event.button.which != SDL_TOUCH_MOUSEID && event.button.button >= 1
         && event.button.button <= 5) {
         m_mouse_went_down |= 1u << (event.button.button - 1);
-        m_switch.mouse_button(event.button.timestamp);
+
+        // While player 2 has the keyboard, the mouse is nobody's.
+        if (!second_has_keyboard()) {
+            m_switch.mouse_button(event.button.timestamp);
+        }
     }
 }
 
@@ -626,8 +696,8 @@ void Input::mouse_wheel(const SDL_Event& event) {
     m_wheel_x += event.wheel.x * flip;
     m_wheel_y += event.wheel.y * flip;
 
-    // A real wheel, not a finger's scroll, switches to the mouse.
-    if (event.wheel.which != SDL_TOUCH_MOUSEID) {
+    // A real wheel, not a finger's scroll, switches to the mouse, unless the mouse is nobody's.
+    if (event.wheel.which != SDL_TOUCH_MOUSEID && !second_has_keyboard()) {
         m_switch.wheel(event.wheel.timestamp);
     }
 }
@@ -640,8 +710,11 @@ void Input::gamepad_axis(const SDL_Event& event) {
             it->active_ns = event.gaxis.timestamp;
         }
 
-        m_switch.gamepad(event.gaxis.timestamp);
-        m_touch.hide();
+        // The device in use and the on-screen pad are player 1's.
+        if (plays_first(event.gaxis.which)) {
+            m_switch.gamepad(event.gaxis.timestamp);
+            m_touch.hide();
+        }
     }
 }
 
@@ -736,7 +809,19 @@ void Input::pressed(std::uint32_t which, std::uint64_t ns) {
         move_gamepad(static_cast<std::size_t>(it - m_gamepads.begin()), m_used);
         it = m_gamepads.begin() + static_cast<std::ptrdiff_t>(m_used);
         ++m_used;
+
+        // Two play, and this one is no player's: one that nobody has pressed makes room for it.
+        if (m_local_players > 1 && m_devices[m_used - 1].player < 0) {
+            m_seats.give_way();
+        }
+
         assign_players();
+    }
+
+    // While two play, a player who stands still keeps their controller.
+    if (m_local_players > 1) {
+        it->active_ns = ns;
+        return;
     }
 
     // Port 0 changes hands when its gamepad has been left alone a while, nothing on it pressed or
@@ -782,14 +867,145 @@ SDL_Gamepad* Input::gamepad(int port) const {
                : nullptr;
 }
 
+std::array<SDL_Gamepad*, kPadPorts> Input::port_gamepads() const {
+    std::array<SDL_Gamepad*, kPadPorts> out{};
+
+    // Each port's, in order.
+    for (int port = 0; port < kPadPorts; ++port) {
+        out[static_cast<std::size_t>(port)] = gamepad(port);
+    }
+
+    return out;
+}
+
+const Device* Input::controller(int port) const {
+    // A port the game does not have reads nothing.
+    if (port < 0 || port >= kPadPorts) {
+        return nullptr;
+    }
+
+    const int index = m_assignment.pad[static_cast<std::size_t>(port)];
+
+    return index >= 0 ? &m_devices[static_cast<std::size_t>(index)] : nullptr;
+}
+
+bool Input::plays_first(std::uint32_t which) const {
+    SDL_Gamepad* const first = gamepad(0);
+
+    return m_local_players < 2 || (first != nullptr && SDL_GetGamepadID(first) == which);
+}
+
+bool Input::second_has_keyboard() const {
+    return m_local_players > 1 && m_assignment.keyboard == 1;
+}
+
+bool Input::keyboard_there() const {
+    return m_key_seen || SDL_HasKeyboard();
+}
+
+PlayerInput Input::player_input(int port) const {
+    const Device* const pad = controller(port);
+
+    // Player 1 may have several at hand: the one used last is the one they play with.
+    if (port == 0 && m_touch.visible()) {
+        return PlayerInput::Touch;
+    }
+
+    // The mouse and keys are player 1's too, beside a controller, unless player 2 has them.
+    if (port == 0 && m_assignment.keyboard != 1
+        && m_switch.active() == ActiveDevice::KeyboardMouse) {
+        return PlayerInput::Keyboard;
+    }
+
+    // A controller comes before a keyboard the player has beside it.
+    if (pad != nullptr) {
+        return PlayerInput::Controller;
+    }
+
+    // The keyboard is this player's, and there is one.
+    if (port >= 0 && m_assignment.keyboard == port && keyboard_there()) {
+        return PlayerInput::Keyboard;
+    }
+
+    // A touch screen nobody has touched yet is still player 1's to play on.
+    return port == 0 && touch_screen_there() ? PlayerInput::Touch : PlayerInput::None;
+}
+
 void Input::set_players(const Players& players) {
     // The same players again: nothing to assign.
     if (players == m_players) {
         return;
     }
 
+    const auto was = port_gamepads();
+
     m_players = players;
     assign_players();
+
+    // The button that chose another controller in the menu is not that player's in the game.
+    if (m_local_players > 1) {
+        hold_back_moved(was);
+    }
+}
+
+void Input::set_local_players(int count) {
+    const int players = std::clamp(count, 1, kPadPorts);
+
+    // Every frame but the one it changes on.
+    if (players == m_local_players) {
+        return;
+    }
+
+    const auto was = port_gamepads();
+    const int keyboard_was = m_assignment.keyboard;
+
+    log::info("local players: {}", players);
+    m_local_players = players;
+
+    // The second player joins what the first has been playing with; or leaves the first alone.
+    if (players > 1) {
+        const std::vector<std::string> ids = controller_ids();
+
+        m_seats = Seats(m_assignment, {ids, m_used});
+
+        // Player 1 was last on the screen: a lone controller is player 2's from the start.
+        if (m_touch.visible() && !keyboard_there()) {
+            m_seats.play_on_screen(m_players, m_assignment);
+        } else if (active_device() == ActiveDevice::KeyboardMouse && keyboard_there()) {
+            // Likewise when player 1 plays on the keyboard and mouse.
+            m_seats.play_on_keyboard(m_players, m_assignment);
+        }
+    } else {
+        order_by_player();
+    }
+
+    assign_players();
+    hold_back_moved(was);
+
+    // A key player 2 holds as they leave is not player 1's, on the pad or for the mods.
+    if (keyboard_was != m_assignment.keyboard) {
+        hold_back_keyboard_mouse();
+    }
+}
+
+void Input::order_by_player() {
+    std::size_t place = 0;
+
+    // Each player's controller goes behind those of the players before.
+    for (const SDL_Gamepad* const g : port_gamepads()) {
+        const auto it = std::find_if(m_gamepads.begin(), m_gamepads.end(), [g](const Connected& c) {
+            return c.gamepad == g;
+        });
+        const auto from = static_cast<std::size_t>(it - m_gamepads.begin());
+
+        // No controller, or one nobody has pressed: it stays behind those pressed.
+        if (it == m_gamepads.end() || from >= m_used) {
+            continue;
+        }
+
+        move_gamepad(from, place);
+        ++place;
+    }
 }
 
 bool Input::take_devices_changed() {
@@ -914,9 +1130,37 @@ void Input::hold_back_held() {
         }
     }
 
+    hold_back_keyboard_mouse();
+}
+
+void Input::hold_back_moved(const std::array<SDL_Gamepad*, kPadPorts>& was) {
+    SDL_UpdateGamepads();
+
+    // Port by port, those that read another gamepad now.
+    for (int port = 0; port < kPadPorts; ++port) {
+        const auto p = static_cast<std::size_t>(port);
+
+        SDL_Gamepad* const g = gamepad(port);
+
+        // None, or the one it had.
+        if (g == nullptr || g == was[p]) {
+            continue;
+        }
+
+        take_port(port, g);
+        latch_held(read_gamepad(g), m_bindings[p].tuning.trigger_threshold, m_latch[p]);
+
+        // Nor is a tap the game has not read yet.
+        if (const auto it = find(SDL_GetGamepadID(g)); it != m_gamepads.end()) {
+            it->tapped = {};
+        }
+    }
+}
+
+void Input::hold_back_keyboard_mouse() {
     int key_count = 0;
 
-    // And every key held now, when SDL has the keyboard's state.
+    // Every key held now, when SDL has the keyboard's state.
     if (const bool* state = SDL_GetKeyboardState(&key_count)) {
         std::array<bool, kKeyCount> keys{};
 
@@ -995,7 +1239,7 @@ void Input::capture_step() {
     }
 }
 
-void Input::assign_players() {
+std::vector<std::string> Input::controller_ids() const {
     std::vector<std::string> ids;
 
     ids.reserve(m_devices.size());
@@ -1005,15 +1249,32 @@ void Input::assign_players() {
         ids.push_back(d.id);
     }
 
+    return ids;
+}
+
+void Input::assign_players() {
+    const std::vector<std::string> ids = controller_ids();
     const Assignment was = m_assignment;
 
-    m_assignment = assign(m_players, ids);
+    // Two players keep what they play with; one is given what is there.
+    m_assignment =
+        m_local_players > 1 ? m_seats.assign(m_players, {ids, m_used}) : assign(m_players, ids);
 
     // The keyboard moved (a controller came or went, and the keyboard was a fallback): what is held
     // on it waits for its release, so a key held for one player does not press for the other, or
     // press at all the moment a controller leaves.
     if (was.keyboard != m_assignment.keyboard) {
         latch_held_keys(m_last_keys, m_key_latch);
+
+        // From or to player 2: the mods, who play as player 1, wait for the release too.
+        if (m_local_players > 1) {
+            hold_back_keyboard_mouse();
+        }
+
+        // Player 1 has no keyboard or mouse any more: the game shows them a controller's buttons.
+        if (second_has_keyboard()) {
+            m_switch.gamepad(SDL_GetTicksNS());
+        }
     }
 
     // Each device's player is found again from the new assignment.
@@ -1413,6 +1674,43 @@ void Input::show_taps(SDL_Gamepad* g, PadInputs& inputs) {
     }
 }
 
+void Input::take_port(int port, SDL_Gamepad* g) {
+    const auto p = static_cast<std::size_t>(port);
+
+    // The gamepad the port has read all along.
+    if (m_gates_of[p] == g) {
+        return;
+    }
+
+    m_gates_of[p] = g;
+    m_gates[p] = {};
+    m_latch[p] = {};
+}
+
+void Input::follow_touch() {
+    // One player plays, or player 2 has a keyboard to play on.
+    if (m_local_players < 2 || (m_assignment.keyboard == 1 && keyboard_there())) {
+        return;
+    }
+
+    Pad fingers;
+
+    m_touch.apply(fingers, m_dead_zone);
+
+    // Only a finger that plays counts, not one on the options button.
+    if (fingers == Pad{}) {
+        return;
+    }
+
+    const auto was = port_gamepads();
+
+    // Player 1 plays on the screen and player 2 had nothing: the controller is player 2's.
+    if (m_seats.play_on_screen(m_players, m_assignment)) {
+        assign_players();
+        hold_back_moved(was);
+    }
+}
+
 void Input::read_port_gamepad(int port, SDL_Gamepad* g, Pad& pad) {
     PadInputs inputs = read_gamepad(g);
 
@@ -1429,13 +1727,7 @@ void Input::read_port_gamepad(int port, SDL_Gamepad* g, Pad& pad) {
     // afresh, with nothing held back.
     auto& gates = m_gates[static_cast<std::size_t>(port)];
 
-    // Another gamepad on this port: start its gates and its held-back inputs afresh.
-    if (m_gates_of[static_cast<std::size_t>(port)] != g) {
-        m_gates_of[static_cast<std::size_t>(port)] = g;
-        gates = {};
-        m_latch[static_cast<std::size_t>(port)] = {};
-    }
-
+    take_port(port, g);
     m_last[static_cast<std::size_t>(port)] = inputs;
     hold_back(
         inputs,
@@ -1456,6 +1748,9 @@ void Input::refresh_pads() {
     if (m_capturing) {
         capture_step();
     }
+
+    m_touch.idle(SDL_GetTicks());
+    follow_touch();
 
     // Build each port's pad for this frame.
     for (int port = 0; port < kPadPorts; ++port) {
@@ -1491,7 +1786,6 @@ void Input::refresh_pads() {
 
         // The on-screen pad plays as player 1.
         if (port == 0) {
-            m_touch.idle(SDL_GetTicks());
             m_touch.apply(pad, m_dead_zone);
         }
 

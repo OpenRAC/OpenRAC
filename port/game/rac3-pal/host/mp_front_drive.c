@@ -29,9 +29,17 @@
 /* ---- The game's memory ---- */
 
 #define POPUP_BOX 11
-#define JOIN_RESULT                                                                                \
-    (NET_BLOCK + 0x634u) /* the host's answer: 1 full, 3 no seat but reserved ones */
+#define JOIN_RESULT (NET_BLOCK + 0x634u) /* the host's answer, one of `join_answer` */
 #define NET_SECOND_SEAT (NET_BLOCK + 0xAAu)
+
+/* The host's answers to a join that say why not (seen in game code: net_handle_join_request). */
+enum join_answer {
+    JOIN_FULL = 1,
+    JOIN_REFUSED,
+    JOIN_RESERVED, /* no seat but reserved ones */
+    JOIN_STARTED,
+    JOIN_TEAM_FULL
+};
 
 #define TEXT_GAME_FULL 0x12F5
 #define TEXT_NO_SEATS 0x12F6
@@ -91,6 +99,10 @@ static openrac_front_notice notice_of(
 /* Shows a message with one button, in place of the last one. */
 static void say(int kind, const char* title, const char* text) {
     g_message = notice_of(kind, title, text, "OK", "");
+}
+
+void rac3_front_tell(const char* title, const char* text) {
+    say(OPENRAC_FRONT_NOTICE_INFO, title, text);
 }
 
 /* Copies the text at `text` in UTF-8, its line marks as lines. The game's own texts are in its
@@ -268,6 +280,10 @@ static void stop_waiting(void) {
     memset(&g_wait, 0, sizeof g_wait);
 }
 
+int rac3_front_waits(void) {
+    return g_wait.kind != WAIT_NONE;
+}
+
 /* Ends what the player waits for, at once: a call that draws frames sees it in the next. */
 static void cancel(void) {
     switch (g_wait.kind) {
@@ -313,8 +329,9 @@ static void begin_call(const char* title, const char* text) {
     wait_for(WAIT_CALL, 0, title, text);
 }
 
-/* Ends a call; a refused one says why, unless the server has already or the player gave it up. */
-static void end_call(int done, int text, const char* title) {
+/* Ends a call; a refused one says `reason`, unless the server has said why or the player gave it
+ * up. */
+static void end_call(int done, const char* reason, const char* title) {
     stop_waiting();
 
     if (mp_net_log()) {
@@ -331,10 +348,61 @@ static void end_call(int done, int text, const char* title) {
     clear_errors();
 
     if (!done && !g_cancelled && !rac3_mp_ui_message_waits()) {
-        char reason[160];
-
-        rac3_front_text(reason, sizeof reason, text);
         say(OPENRAC_FRONT_NOTICE_ERROR, title, reason);
+    }
+}
+
+/* Returns 1 when each player on this console has something to play with, and says so when not. */
+static int players_ready(const char* title) {
+    /* In the room the game has given the pads out; before it the port knows what is there. */
+    const int ready = room.in ? rac3_mp_ui_pads_ready()
+                              : rac3_front_seats() == 1 || openrac_game_player_input(1, NULL, 0);
+
+    /* The player hears what is missing. */
+    if (!ready) {
+        rac3_front_tell(title, "Connect a second controller.");
+    }
+
+    return ready;
+}
+
+/* Counts one player on this console again once there is no game, as the lobby's own way out of the
+ * staging room does. Local Play and the next game start from it. */
+static void forget_second_player(void) {
+    const gaddr count = GREF(gaddr, LOCAL_PLAYERS);
+
+    /* A game that is open, on the way or being taken up again keeps its players. */
+    if (room.in || lobby.join_waiting || lobby.create_waiting || mp_resume_active() || count == 0) {
+        return;
+    }
+
+    GREF(uint8_t, NET_SECOND_SEAT) = 0;
+    GREF(int32_t, count) = 1;
+}
+
+/* Writes why the host did not let this console in to `out`. */
+static void join_refusal(char* out, size_t size, int answer, int locked) {
+    /* The game has texts for the full rooms alone. */
+    switch (answer) {
+        case JOIN_FULL:
+            rac3_front_text(out, size, TEXT_GAME_FULL);
+            break;
+        case JOIN_RESERVED:
+            rac3_front_text(out, size, TEXT_NO_SEATS);
+            break;
+        case JOIN_REFUSED:
+            rac3_front_copy(out, size, "The host did not let you in. Try again in a moment.");
+            break;
+        case JOIN_STARTED:
+            rac3_front_copy(out, size, "Match already started.");
+            break;
+        case JOIN_TEAM_FULL:
+            rac3_front_copy(out, size, "There is no free place in the teams.");
+            break;
+        default:
+            /* No answer: the password was wrong, or the host did not hear. */
+            rac3_front_text(out, size, locked ? TEXT_WRONG_PASSWORD : TEXT_NO_CONNECTION);
+            break;
     }
 }
 
@@ -343,6 +411,8 @@ static void join(int32_t world, const char* password) {
     static gaddr secret;
     const gaddr context = GREF(gaddr, LOBBY_CONTEXT);
     const listed_game* game = mp_match_game(world);
+    /* The server has let this console in already, with the players it named then. */
+    const int admitted = game != NULL;
 
     for (int n = 0; game == NULL && n < lobby.games_count; n++) {
         game = lobby.games[n].world == world ? &lobby.games[n] : NULL;
@@ -352,13 +422,36 @@ static void join(int32_t world, const char* password) {
         say(OPENRAC_FRONT_NOTICE_ERROR, "JOIN GAME", "This game is no longer open.");
         return;
     }
+
+    const int seats = admitted ? mp_net_admitted_players() : rac3_front_seats();
+
+    const int custom = seats > 1 && game->policy.custom != 0;
+
+    /* Two of PAL's maps cannot be shared, nor can a server's own map. */
+    if (custom || seats > mp_net_map_seats(mp_net_advert_map(&game->ad))) {
+        /* An invitation names no map before the server lets this console in. */
+        if (admitted) {
+            mp_net_party_leave();
+        }
+
+        stop_waiting();
+        say(OPENRAC_FRONT_NOTICE_ERROR,
+            "JOIN GAME",
+            custom ? "Custom maps are for one player on each console."
+                   : "Two players cannot share the screen on this map.");
+        return;
+    }
+    /* An admitted console goes on to the room, whose READY asks for the controller. */
+    if (!admitted && !players_ready("JOIN GAME")) {
+        stop_waiting();
+        return;
+    }
     if (secret == 0) {
         secret = openrac_guest_static(MP_PASSWORD_BYTES + 1);
     }
 
     const int host_type = game->ad.host_type;
     const int locked = (game->policy.flags & MP_LOCKED) != 0;
-    const int seats = rac3_front_seats();
     char text[128];
 
     openrac_say_with(
@@ -373,34 +466,39 @@ static void join(int32_t world, const char* password) {
     const int in = mp_func_L39_006D34D8(
         GREF(gaddr, context + CONTEXT_GAME), world, secret, seats, 0, host_type
     );
-    const int result = GREF(int32_t, JOIN_RESULT);
+    char reason[160];
 
     memset(G(secret), 0, MP_PASSWORD_BYTES + 1);
-    end_call(
-        in,
-        result == 1   ? TEXT_GAME_FULL
-        : result == 3 ? TEXT_NO_SEATS
-        : locked      ? TEXT_WRONG_PASSWORD
-                      : TEXT_NO_CONNECTION,
-        "JOIN GAME"
-    );
+    join_refusal(reason, sizeof reason, GREF(int32_t, JOIN_RESULT), locked);
+    end_call(in, reason, "JOIN GAME");
 
     if (in) {
         go_to(SCREEN_STAGING);
     } else {
-        GREF(uint8_t, NET_SECOND_SEAT) = 0;
+        forget_second_player();
     }
 }
 
+/* Hosts the game the player made and opens its staging room. */
 static void create(void) {
+    /* A game that Quick Match opens comes here too. */
+    if (!players_ready("CREATE GAME")) {
+        stop_waiting();
+        return;
+    }
+
     begin_call("CREATE GAME", "Opening your game...");
 
     const int in = rac3_front_create();
+    char reason[160];
 
-    end_call(in, TEXT_CREATE_GAME_FAILED, "CREATE GAME");
+    rac3_front_text(reason, sizeof reason, TEXT_CREATE_GAME_FAILED);
+    end_call(in, reason, "CREATE GAME");
 
     if (in) {
         go_to(SCREEN_STAGING);
+    } else {
+        forget_second_player();
     }
 }
 
@@ -776,6 +874,10 @@ static void answer_invitation(uint32_t id, int accept) {
 
     switch (g_invitation.kind) {
         case 1:
+            /* The invitation stays, for when the second player has a controller. */
+            if (accept && !players_ready("JOIN GAME")) {
+                break;
+            }
             if (mp_invite_answer(g_invitation.match, accept) && accept) {
                 wait_for(WAIT_PARTY, FOLLOW_WAIT_MS, "JOIN GAME", "Joining the game...");
             } else if (accept) {
@@ -905,6 +1007,10 @@ static void join_person(const front_player* player) {
     const openrac_social_profile* profile = openrac_social_read();
     char text[128];
 
+    /* The friend's game would hold a seat nobody can play in. */
+    if (!players_ready("JOIN GAME")) {
+        return;
+    }
     if (player->session != 0 && mp_friend_join(player->session)) {
         openrac_say_with(
             text, sizeof text, "Joining {0}...", (const char* const[]){player->name, NULL}
@@ -1240,10 +1346,12 @@ static int asks_rules(const openrac_front_command* command) {
     return command->kind != OPENRAC_FRONT_DO_OPENED;
 }
 
+/* Looks for a game with a free seat for each player here. */
 static void quick_match(void) {
-    /* The search wants a free seat for each player here. */
-    GREF(uint8_t, NET_SECOND_SEAT) = rac3_front_seats() == 2;
-
+    /* The search joins a game at once. */
+    if (!players_ready("QUICK MATCH")) {
+        return;
+    }
     if (mp_quick_find(-1)) {
         wait_for(WAIT_QUICK, 0, "", "");
     } else {
@@ -1318,12 +1426,12 @@ static void carry_out(const openrac_front_command* command) {
         case OPENRAC_FRONT_DO_READY:
             if (rac3_mp_ui_screen(&screen) == SCREEN_RESULTS) {
                 play_again();
-            } else {
+            } else if (rac3_room_ready_here() || players_ready("READY")) {
                 rac3_room_toggle_ready();
             }
             break;
         case OPENRAC_FRONT_DO_START:
-            if (!rac3_mp_ui_start()) {
+            if (players_ready("START GAME") && !rac3_mp_ui_start()) {
                 say(OPENRAC_FRONT_NOTICE_INFO, "START GAME", "Everyone has to be ready first.");
             }
             break;
@@ -1520,6 +1628,7 @@ void rac3_front_update(gaddr mgr) {
     }
 
     g_working = 1;
+    forget_second_player();
 
     if (g_command_count > 0) {
         const openrac_front_command command = g_commands[0];
@@ -1545,6 +1654,7 @@ void rac3_front_opened(int shown) {
     g_shown = shown;
 
     if (!shown) {
+        forget_second_player();
         openrac_online.voice.push = 0;
         g_command_count = g_leaving = 0;
         g_message.id = g_password.id = 0;

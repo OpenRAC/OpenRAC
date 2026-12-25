@@ -333,6 +333,17 @@ static void manual_window(void) {
     mp_fairplay_evidence(3);
     assert(length == 6 + 60 * 20 && wire[3] == 81 && wire[4] == 9 && wire[5] == 60);
     assert(wire[6] * 256 + wire[7] == 59000 && wire[length - 7] == HEALTH);
+    /* The second player on that console, with fewer samples but more failed checks. */
+    tracks[12].session = 3;
+    remember(&tracks[12], &(struct sample){.ms = clock_ms, .flags = HEALTH});
+    length = 0;
+    mp_fairplay_evidence(3);
+    assert(wire[4] == 9 && wire[5] == 60);
+    clock_ms += 1000;
+    remember(&tracks[12], &(struct sample){.ms = clock_ms, .flags = HEALTH});
+    length = 0;
+    mp_fairplay_evidence(3);
+    assert(length == 6 + 2 * 20 && wire[4] == 12 && wire[5] == 2);
     clock_ms += 60001;
     length = 0;
     mp_fairplay_evidence(3);

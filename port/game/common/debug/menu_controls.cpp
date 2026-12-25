@@ -935,6 +935,12 @@ void player_panel(controls::Store& store, platform::Input& input, int p) {
     }
 
     note_hover(static_cast<int>(id));
+
+    // Two share the screen, and this one has the keyboard without the settings saying so.
+    if (input.local_players() > 1 && keyboard == 0 && input.keyboard_player() == p) {
+        line("On the keyboard until a controller is pressed.", ui().dim);
+    }
+
     ImGui::PopID();
 }
 

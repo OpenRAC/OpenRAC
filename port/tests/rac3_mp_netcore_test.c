@@ -140,6 +140,17 @@ const char* openrac_transport_certificate(const openrac_transport* stream) {
     return stream->plain ? NULL : "leaf";
 }
 
+/* The online menus: whether they are up, and the players on this console chosen there. */
+static int test_front, test_seats = 1;
+
+int rac3_front_shown(void) {
+    return test_front;
+}
+
+int rac3_front_seats(void) {
+    return test_seats;
+}
+
 /* The disc's table of two-byte letters, with one of them. */
 const uint16_t* rac3_front_letters(void) {
     static const uint16_t letters[256] = {[0xE9] = 0x8011};
@@ -893,6 +904,17 @@ static void integrity_round(void) {
     assert(!memcmp(hash, full, 16));
     integrity_hash(hash, init + 1, 40, gs_data);
     assert(!memcmp(hash, common, 16) && !memcmp(hash + 16, regional, 16));
+
+    /* A console with two players runs map 40 as program 50: its answer is the same. */
+    const gaddr split_damage = integrity_maps[50 - 40].damage[0];
+    uint8_t split[32], own_damage[4];
+
+    memcpy(own_damage, G(split_damage), sizeof own_damage);
+    memcpy(G(split_damage), G(tab->damage[0]), sizeof own_damage);
+    integrity_hash(split, init + 1, 50, gs_data);
+    memcpy(G(split_damage), own_damage, sizeof own_damage);
+    assert(!memcmp(split, hash, sizeof split));
+
     const gaddr omitted[] =
         {gs_data + 0x170, gs_data + 0x19E, tab->gadgets + 0x70, tab->classes + 4};
 
@@ -2099,7 +2121,36 @@ static void admission_fields(void) {
 
     GREF(uint8_t, NET_BLOCK + 0xAA) = 0;
     create_locals = 0;
+
+    /* The online menus keep the choice themselves, and what was told stands when it changes. */
+    test_front = 1;
+    test_seats = 2;
+    assert(mp_net_local_players() == 2 && mp_net_ask_players() == 2);
+    test_seats = 1;
+    assert(mp_net_local_players() == 1 && mp_net_admitted_players() == 2);
+    mp_net_admission(PARTY_JOIN, "ROOM");
+    assert(mp_net_admitted_players() == 1);
+    test_front = 0;
     srv.out_len = 0;
+}
+
+/* The host gives both players of a console one team, wherever their slots are, and balances the
+ * consoles between the teams. */
+static void shared_team(void) {
+    setup();
+    GREF(gaddr, SETTINGS) = 0x50000;
+    memset(G(gs()), 0, 0x200);
+    memset(G(gs() + GS_CLIENT), -1, 16);
+    GREF(int16_t, at(GS_CLIENT, 0)) = 0;
+    GREF(int16_t, at(GS_CLIENT, 1)) = 1;
+    GREF(int16_t, at(GS_CLIENT, 3)) = 1;
+    GREF(uint8_t, gs() + GS_TEAM_PLAY) = 1;
+    rac3_room_frame();
+    assert(rac3_room_player_at(0)->team == 0);
+    assert(rac3_room_player_at(1)->team == 1 && rac3_room_player_at(3)->team == 1);
+    assert(!rac3_room_slot_local(1) && rac3_room_slot_local(3) == 1 && !rac3_room_slot_local(2));
+    GREF(gaddr, SETTINGS) = 0;
+    mp_net_party_gone();
 }
 
 /* A guest can edit player two several times before the host echoes player one. */
@@ -4337,6 +4388,12 @@ static void match_test(void) {
     lobby.games[2].policy.flags = MP_SUITS;
     assert(best_match(1) == 2);
     lobby.games[2].policy.flags = 0;
+
+    /* The advert's map counts from 1: Metropolis cannot be shared by two players here. */
+    lobby.games[3].ad.field3 = 5 << 3;
+    assert(mp_net_advert_map(&lobby.games[3].ad) == 4);
+    assert(best_match(1) == 3 && best_match(2) == 2);
+    lobby.games[3].ad.field3 = 0;
     match.asked = 1;
     mp_match_listed();
     assert(match.progress.step == MP_MATCH_SEARCH && !lobby.join_waiting);
@@ -5249,6 +5306,7 @@ int main(int argc, char** argv) {
     early_replacement();
     initial_roster();
     admission_fields();
+    shared_team();
     pending_edits();
     account_names();
     sent_names();

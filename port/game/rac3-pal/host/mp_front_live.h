@@ -83,7 +83,8 @@ void rac3_front_create_text(int id, const char* text);
 /* Returns how many players on this console the player asked for, 1 or 2. */
 int rac3_front_seats(void);
 
-/* Changes it to the other number. */
+/* Changes it to the other number, unless a game is on the way: the server has been told how many
+ * come. */
 void rac3_front_seats_step(void);
 
 /* Hosts the game and enters its room: draws frames until the server answers. Returns 1 when in. */
@@ -93,6 +94,12 @@ int rac3_front_create(void);
 
 /* Fills the message, the invitation and what waits. */
 void rac3_front_fill_messages(openrac_front_state* state);
+
+/* Returns 1 while the player waits for a server or a game. */
+int rac3_front_waits(void);
+
+/* Shows the message `text` (English, shown in the game's language) with one button. */
+void rac3_front_tell(const char* title, const char* text);
 
 /* Keeps a command for the next manager update; what cannot wait for one is done at once. */
 void rac3_front_command(const openrac_front_command* command);

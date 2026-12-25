@@ -239,6 +239,39 @@ void test_player_two() {
     input.update();
 }
 
+// While two share the screen and player 1's gamepad is gone, player 2's gyro does not aim for them;
+// player 1's own is read again when it is back.
+void test_two_players_each_keep_their_gyro() {
+    Input input;
+
+    input.set_gyro_options(on());
+    SDL_JoystickID one = attach("One", SDL_SENSOR_GYRO, SDL_SENSOR_ACCEL);
+
+    pump(input);
+    const SDL_JoystickID two = attach("Two", SDL_SENSOR_GYRO, SDL_SENSOR_ACCEL);
+
+    pump(input);
+    input.set_local_players(2);
+    input.update();
+    SDL_DetachVirtualJoystick(one);
+    pump(input);
+    input.update();
+    CHECK(!input.gyro_available());
+    turn(input, two, SDL_SENSOR_GYRO, 1.0f, 101);
+    CHECK(input.gyro_yaw() == 0.0f);
+
+    one = attach("One", SDL_SENSOR_GYRO, SDL_SENSOR_ACCEL);
+    pump(input);
+    input.update();
+    CHECK(input.gyro_available());
+    turn(input, one, SDL_SENSOR_GYRO, 1.0f, 101);
+    CHECK(near(input.gyro_yaw(), 0.4f, 0.02f));
+    SDL_DetachVirtualJoystick(one);
+    SDL_DetachVirtualJoystick(two);
+    pump(input);
+    input.update();
+}
+
 // The test below pins today's behaviour of Input::handle_event's sensor samples before a refactor
 // splits it; its expected values come from a run of today's code.
 
@@ -295,6 +328,7 @@ int main() {
     test_button();
     test_joycon_and_none();
     test_player_two();
+    test_two_players_each_keep_their_gyro();
     test_the_accelerometer_gives_the_way_up();
     SDL_Quit();
 

@@ -10,6 +10,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "controls_store.h"
 #include "platform/controls_file.h"
@@ -329,6 +330,196 @@ void test_controller_ids() {
     CHECK(openrac::platform::controller_id("0300abcd", "", second) == "0300abcd");
 }
 
+using openrac::platform::Seats;
+
+// What each player reads under `seats` with the default settings, `connected` being the controllers
+// in order and `pressed` how many of the first have been pressed.
+Assignment shared(Seats& seats, const std::vector<std::string>& connected, std::size_t pressed) {
+    return seats.assign(openrac::platform::default_players(), {connected, pressed});
+}
+
+// The places of two players who start with `connected`, all of them pressed.
+Seats seats_of(const std::vector<std::string>& connected) {
+    const Players players = openrac::platform::default_players();
+    Seats seats(openrac::platform::assign(players, connected), {connected, connected.size()});
+
+    shared(seats, connected, connected.size());
+    return seats;
+}
+
+// A controller that leaves keeps its player's place: the other's does not move up, the keyboard
+// stands in for player 1's, and each has their own again when it is back, in whatever order.
+void test_two_players_keep_their_controllers() {
+    Seats seats = seats_of({"a", "b"});
+
+    CHECK(shared(seats, {"b"}, 1) == (Assignment{{-1, 0}, 0}));
+    CHECK(shared(seats, {"b", "a"}, 2) == (Assignment{{1, 0}, -1}));
+    // Player 2's gone: the keyboard is theirs meanwhile.
+    CHECK(shared(seats, {"a"}, 1) == (Assignment{{0, -1}, 1}));
+    CHECK(shared(seats, {"a", "b"}, 2) == (Assignment{{0, 1}, -1}));
+    // Both gone, and back the other way round.
+    CHECK(shared(seats, {"b"}, 1) == (Assignment{{-1, 0}, 0}));
+    CHECK(shared(seats, {}, 0) == (Assignment{{-1, -1}, 0}));
+    CHECK(shared(seats, {"b"}, 1) == (Assignment{{-1, 0}, 0}));
+    CHECK(shared(seats, {"b", "a"}, 2) == (Assignment{{1, 0}, -1}));
+}
+
+// Two of one model, told apart by "#2" alone: the one that leaves takes its own place again.
+void test_two_of_one_model_keep_their_places() {
+    Seats seats = seats_of({"m", "m#2"});
+
+    CHECK(shared(seats, {"m#2"}, 1) == (Assignment{{-1, 0}, 0}));
+    CHECK(shared(seats, {"m#2", "m"}, 2) == (Assignment{{1, 0}, -1}));
+    CHECK(shared(seats, {"m"}, 1) == (Assignment{{0, -1}, 1}));
+    CHECK(shared(seats, {"m", "m#2"}, 2) == (Assignment{{0, 1}, -1}));
+}
+
+// A new controller stands in for one that left. Nobody having pressed it, it goes when the player's
+// own is back; pressed, it is the player's.
+void test_a_new_controller_stands_in() {
+    Seats seats = seats_of({"a", "b"});
+
+    CHECK(shared(seats, {"b", "c"}, 1) == (Assignment{{1, 0}, -1}));
+    CHECK(seats.keeps("a") && seats.keeps("b") && !seats.keeps("c"));
+    CHECK(shared(seats, {"b", "a", "c"}, 2) == (Assignment{{1, 0}, -1}));
+    CHECK(shared(seats, {"b", "c"}, 2) == (Assignment{{1, 0}, -1}));
+    CHECK(!seats.keeps("a") && seats.keeps("c"));
+    CHECK(shared(seats, {"b", "c", "a"}, 3) == (Assignment{{1, 0}, -1}));
+}
+
+// A device nobody has pressed holds a place only until a controller with none is pressed, and does
+// not take player 2 off the keyboard.
+void test_an_unpressed_device_gives_way() {
+    const std::vector<std::string> two = {"a", "dock"};
+    Seats seats(Assignment{{0, 1}, -1}, {two, 1});
+
+    CHECK(shared(seats, two, 1) == (Assignment{{0, 1}, 1}));
+    CHECK(shared(seats, {"a", "dock", "b"}, 1) == (Assignment{{0, 1}, 1}));
+    seats.give_way();
+    CHECK(shared(seats, {"a", "b", "dock"}, 2) == (Assignment{{0, 1}, -1}));
+    // Both places are pressed controllers' now: nothing gives way.
+    seats.give_way();
+    CHECK(shared(seats, {"a", "b", "dock"}, 2) == (Assignment{{0, 1}, -1}));
+}
+
+// One controller and the keyboard: the keyboard is player 2's and stays theirs while player 1's
+// controller is gone. A second controller is player 2's once pressed.
+void test_the_keyboard_plays_as_player_two() {
+    Seats seats = seats_of({"a"});
+
+    CHECK(shared(seats, {"a"}, 1) == (Assignment{{0, -1}, 1}));
+    CHECK(shared(seats, {}, 0) == (Assignment{{-1, -1}, 1}));
+    CHECK(shared(seats, {"a"}, 1) == (Assignment{{0, -1}, 1}));
+    CHECK(shared(seats, {"a", "b"}, 1) == (Assignment{{0, 1}, 1}));
+    CHECK(shared(seats, {"a", "b"}, 2) == (Assignment{{0, 1}, -1}));
+}
+
+// Player 1 on the keyboard keeps it: the first controller to come is player 2's, who has nothing,
+// and the next one player 1's.
+void test_player_one_keeps_the_keyboard() {
+    Seats seats = seats_of({});
+
+    CHECK(shared(seats, {}, 0) == (Assignment{{-1, -1}, 0}));
+    CHECK(shared(seats, {"a"}, 0) == (Assignment{{-1, 0}, 0}));
+    CHECK(shared(seats, {"a"}, 1) == (Assignment{{-1, 0}, 0}));
+    CHECK(shared(seats, {"a", "b"}, 2) == (Assignment{{1, 0}, -1}));
+}
+
+// Player 1 on the touch screen leaves their controller to a player 2 who has none, and gets no
+// other before them; a player 2 whose own controller is away keeps their place.
+void test_player_one_on_the_screen() {
+    const Players players = openrac::platform::default_players();
+    Seats seats = seats_of({"a"});
+
+    CHECK(seats.play_on_screen(players, Assignment{{0, -1}, 1}));
+    CHECK(shared(seats, {"a"}, 1) == (Assignment{{-1, 0}, 0}));
+    CHECK(shared(seats, {}, 0) == (Assignment{{-1, -1}, 0}));
+    CHECK(shared(seats, {"a"}, 1) == (Assignment{{-1, 0}, 0}));
+
+    Seats away = seats_of({"a", "b"});
+
+    CHECK(shared(away, {"a"}, 1) == (Assignment{{0, -1}, 1}));
+    CHECK(!away.play_on_screen(players, Assignment{{0, -1}, 1}));
+
+    // A device nobody has pressed is no controller for player 2; it does not swap with another.
+    const std::vector<std::string> two = {"a", "dock"};
+    Seats docked(Assignment{{0, 1}, -1}, {two, 1});
+
+    CHECK(docked.play_on_screen(players, Assignment{{0, 1}, 1}));
+    CHECK(shared(docked, two, 1) == (Assignment{{1, 0}, -1}));
+    CHECK(!docked.play_on_screen(players, Assignment{{1, 0}, -1}));
+
+    Seats unpressed(Assignment{{0, 1}, -1}, {two, 0});
+
+    CHECK(!unpressed.play_on_screen(players, Assignment{{0, 1}, 1}));
+}
+
+// Player 1 on the keyboard and mouse as player 2 joins keeps them, and the only controller is player
+// 2's; with two controllers, or none, nothing moves.
+void test_player_one_on_the_keyboard() {
+    const Players players = openrac::platform::default_players();
+    Seats seats = seats_of({"a"});
+
+    CHECK(seats.play_on_keyboard(players, Assignment{{0, -1}, 1}));
+    CHECK(shared(seats, {"a"}, 1) == (Assignment{{-1, 0}, 0}));
+    CHECK(shared(seats, {}, 0) == (Assignment{{-1, -1}, 0}));
+    CHECK(shared(seats, {"a"}, 1) == (Assignment{{-1, 0}, 0}));
+
+    Seats both = seats_of({"a", "b"});
+
+    CHECK(!both.play_on_keyboard(players, Assignment{{0, 1}, -1}));
+    CHECK(shared(both, {"a", "b"}, 2) == (Assignment{{0, 1}, -1}));
+
+    Seats none = seats_of({});
+
+    CHECK(!none.play_on_keyboard(players, Assignment{{-1, -1}, 0}));
+}
+
+// What the players' settings name comes before the places, and the keyboard goes to player 2 by
+// itself with the default settings only.
+void test_the_settings_come_before_the_places() {
+    const std::vector<std::string> both = {"a", "b"};
+    Seats seats = seats_of(both);
+    Players players = openrac::platform::default_players();
+
+    // Player 1 takes player 2's controller: player 2 has the one left.
+    players.wants[0] = openrac::platform::read_player("b");
+    CHECK(seats.assign(players, {both, 2}) == (Assignment{{1, 0}, -1}));
+
+    const std::vector<std::string> one = {"a"};
+    Seats alone = seats_of(one);
+
+    // Each of these is not the defaults, so player 2 has no keyboard unless they ask for it.
+    players.wants[0] = openrac::platform::read_player("a");
+    CHECK(alone.assign(players, {one, 1}) == (Assignment{{0, -1}, -1}));
+    players.wants[1] = openrac::platform::read_player("auto, keyboard-fallback");
+    CHECK(alone.assign(players, {one, 1}) == (Assignment{{0, -1}, 1}));
+    players.wants[0] = openrac::platform::read_player("keyboard");
+    CHECK(alone.assign(players, {one, 1}) == (Assignment{{-1, 0}, 0}));
+}
+
+// A controller that comes back to the same place has the id it had there, unless another has it; a
+// path that is a number given out again is no place.
+void test_returning_ids() {
+    using openrac::platform::returning_id;
+    const openrac::platform::SeenController seen[] = {
+        {"0300abcd-", "usb-1", "0300abcd"},
+        {"0300abcd-", "usb-2", "0300abcd#2"},
+        {"0300abcd-", "/dev/input/event5", "0300abcd#3"},
+        {"0300abcd-", "XInput#1", "0300abcd#4"},
+    };
+    const std::string first[] = {"0300abcd"};
+
+    CHECK(returning_id("0300abcd-", "usb-2", seen, {}) == "0300abcd#2");
+    CHECK(returning_id("0300abcd-", "usb-1", seen, {}) == "0300abcd");
+    CHECK(returning_id("0300abcd-", "usb-1", seen, first).empty());
+    CHECK(returning_id("0300abcd-", "usb-3", seen, {}).empty());
+    CHECK(returning_id("0300abcd-", "", seen, {}).empty());
+    CHECK(returning_id("0300abcd-", "/dev/input/event5", seen, {}).empty());
+    CHECK(returning_id("0300abcd-", "XInput#1", seen, {}).empty());
+    CHECK(returning_id("0300ffff-", "usb-1", seen, {}).empty());
+}
+
 // The global file's players are the store's; a game's file does not choose them.
 void test_store_players(const fs::path& dir) {
     fs::create_directories(dir);
@@ -386,6 +577,16 @@ int main() {
     test_named_players();
     test_a_controller_two_players_name_is_the_first_ones();
     test_controller_ids();
+    test_two_players_keep_their_controllers();
+    test_two_of_one_model_keep_their_places();
+    test_a_new_controller_stands_in();
+    test_an_unpressed_device_gives_way();
+    test_the_keyboard_plays_as_player_two();
+    test_player_one_keeps_the_keyboard();
+    test_player_one_on_the_screen();
+    test_player_one_on_the_keyboard();
+    test_the_settings_come_before_the_places();
+    test_returning_ids();
     test_store_players(dir / "players");
     test_players_own_controls(dir / "own");
     test_store_paths_and_an_empty_folder(dir / "empty");

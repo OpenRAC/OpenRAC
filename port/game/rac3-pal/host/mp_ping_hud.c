@@ -17,7 +17,12 @@
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/mp_badges.h"
+#include "rac3_screen.h"
+#include "split_view.h"
 #include "ui_adapter.h"
+
+/* The height of the game's own view of two players, which its HUD keeps. */
+#define SPLIT_HUD_HEIGHT 224.0f
 
 #define PING_HIT RAC3_LADDR(39, 0x0025F740u)
 #define PING_MOBYS RAC3_LADDR(39, 0x0024BF5Cu)
@@ -37,6 +42,15 @@ static int unit(const float v[3]) {
 /* Even a dead player and a spectator have a scissor. Chat needs neither
  * the ray nor a valid aim, hero, team or ping capability. */
 int mp_hud_size(float* w, float* h) {
+    Rac3SplitCanvas split;
+
+    /* A split-screen view's 2D has a canvas of its own (split_view.h). */
+    if (rac3_split_canvas(&split)) {
+        *w = split.width;
+        *h = split.height;
+        return 1;
+    }
+
     const gaddr view = OPENRAC_LDATA(39, PING_VIEW);
     if (!view || view > GUEST_RAM_SIZE - 0x250u) {
         return 0;
@@ -53,6 +67,13 @@ int mp_hud_size(float* w, float* h) {
 }
 
 float mp_hud_side(float width) {
+    Rac3SplitCanvas split;
+
+    /* A split-screen view goes on past its canvas on both sides. */
+    if (rac3_split_canvas(&split)) {
+        return split.side;
+    }
+
     return width == 512 ? (float)openrac_game_hud_side() : 0;
 }
 
@@ -106,7 +127,11 @@ void mp_hud_radar(int local, const MpHud* hud) {
     }
     uint32_t palette[8];
     int ready = 0;
-    const float size = h < 300 ? 11 : 15;
+    Rac3SplitCanvas split;
+    const int views = rac3_split_canvas(&split) ? 2 : 1;
+    const float size = views == 2 ? 11 : 15;
+    float corner_x, corner_y;
+    rac3_ui_view_corner(&corner_x, &corner_y);
     /* The radar goes out to the right with the rest of the HUD (hud.c). */
     const float side = mp_hud_side(w);
     /* RADAR_LABEL in mp_wide.c advances once for each visible direction, not for every slot. */
@@ -117,7 +142,11 @@ void mp_hud_radar(int local, const MpHud* hud) {
         }
         /* func_003EDB68 uses fractions of the local view. Keep the arrow tip clear. */
         const float x = GREF(float, item + 0x10u) * w;
-        const float y = GREF(float, item + 0x14u) * h;
+        float y = GREF(float, item + 0x14u) * h;
+        /* In a split screen the HUD is as high as the game's own view, at the view's bottom. */
+        if (views == 2) {
+            y = h - (1 - GREF(float, item + 0x14u)) * SPLIT_HUD_HEIGHT;
+        }
         if (!(x >= 0 && x <= w && y >= 0 && y <= h)) {
             continue;
         }
@@ -136,7 +165,7 @@ void mp_hud_radar(int local, const MpHud* hud) {
             if ((ink >> 24) && (ink & 0xFFFFFFu) == palette[team]) {
                 const float bx = fminf(w - size, fmaxf(size, x + (x < w / 2 ? size : -size)));
                 const float by = fminf(h - size, fmaxf(size, y));
-                openrac_mp_badge(MPUI_TEAM + team, bx + side, by + local * h, size, ink);
+                openrac_mp_badge(MPUI_TEAM + team, corner_x + bx + side, corner_y + by, size, ink);
                 break;
             }
         }
@@ -178,9 +207,11 @@ void mp_hud_name(
         || !(scale > 0 && scale <= 4) || (unsigned)align > 8 || !mp_hud_size(&w, &h)) {
         return;
     }
-    const gaddr view = OPENRAC_LDATA(39, PING_VIEW);
-    const int top = GREF(int, view + 0x248);
-    const int local = top > 0;
+    Rac3SplitCanvas split;
+    const int views = rac3_split_canvas(&split) ? 2 : 1;
+    const int local = views == 2 ? split.player : 0;
+    float corner_x, corner_y;
+    rac3_ui_view_corner(&corner_x, &corner_y);
     const struct openrac_match_hud* overlay = &openrac_online.hud;
     if (overlay->editor[local].open || overlay->scores[local]
         || openrac_online.ping.selection[local]) {
@@ -196,12 +227,15 @@ void mp_hud_name(
     }
     /* FontPrint (func_0038E7E8) has three columns of alignment for each vertical anchor. */
     const float width = (float)hud->width((int)text, n, scale);
-    const float size = h < 300 ? 11 : 15;
+    const float size = views == 2 ? 11 : 15;
     const float left = x - (align % 3) * width * 0.5f;
     const float cy = y + (1 - align / 3) * size * 0.5f;
     const float cx = left >= size ? left - size * 0.5f : left + width + size * 0.5f;
-    if (width > 0 && cx >= size / 2 && cx <= w - size / 2 && cy >= size / 2 && cy <= h - size / 2) {
-        openrac_mp_badge(MPUI_TEAM + team, cx, cy + top, size, ink);
+    /* A line of the HUD may stand out beside a split-screen view's canvas. */
+    const float out = views == 2 ? split.side : 0, below = views == 2 ? split.down : 0;
+    if (width > 0 && cx >= size / 2 - out && cx <= w - size / 2 + out && cy >= size / 2
+        && cy <= h - size / 2 + below) {
+        openrac_mp_badge(MPUI_TEAM + team, corner_x + cx, corner_y + cy, size, ink);
     }
 }
 
@@ -222,7 +256,7 @@ int mp_ping_camera(PingCamera* c) {
         c->left[i] = GREF(float, rows + 0x10u + 4u * i);
         c->up[i] = GREF(float, rows + 0x20u + 4u * i);
     }
-    c->top = (float)GREF(int, view + 0x248);
+    rac3_ui_view_corner(&c->corner_x, &c->corner_y);
     if (!mp_hud_size(&c->width, &c->height)) {
         return 0;
     }
@@ -233,7 +267,16 @@ int mp_ping_camera(PingCamera* c) {
      * tangent. Its horizontal angle follows the view's share of the picture.
      * Widescreen exposes more native pixels either side of the 4:3 centre. */
     c->ty = GREF(float, view + 0xB4);
-    if (c->height != height || c->width != width) {
+    Rac3SplitCanvas split;
+    c->split = rac3_split_canvas(&split);
+    if (c->split) {
+        float left, right;
+        rac3_view_sides(&left, &right);
+        /* The angle across the canvas alone, of a view that goes on beside it. */
+        c->tx = c->ty * (4.0f / 3.0f) * (c->width / width)
+                / ((c->height / 2 + split.down) * 2 / height);
+        c->out = (right - left) / split.scale / 2 - c->width / 2;
+    } else if (c->height != height || c->width != width) {
         c->tx = c->ty * (4.0f / 3.0f) * (c->width / width) / (c->height / height);
     } else {
         const float opened = openrac_game_view_opened();
@@ -241,6 +284,9 @@ int mp_ping_camera(PingCamera* c) {
         c->ty *= opened;
     }
     c->side = mp_hud_side(c->width);
+    if (!c->split) {
+        c->out = c->side;
+    }
     return unit(c->forward) && unit(c->left) && unit(c->up) && c->tx > 0.01f && c->tx < 20
            && c->ty > 0.01f && c->ty < 20;
 }
@@ -492,8 +538,7 @@ static int project(const PingCamera* c, PingPoint point, float margin, float* x,
     if (depth <= 0 && fabsf(dx) + fabsf(dy) < 0.001f) {
         dy = 1;
     }
-    const float edge =
-        fmaxf(fabsf(dx) / (half_w + c->side - margin), fabsf(dy) / (half_h - margin));
+    const float edge = fmaxf(fabsf(dx) / (half_w + c->out - margin), fabsf(dy) / (half_h - margin));
     const float divisor = fmaxf(fmaxf(depth, edge), 0.00001f);
     *x = half_w + dx / divisor;
     *y = half_h + dy / divisor;
@@ -509,7 +554,7 @@ void mp_ping_draw(
     const MpHud* game
 ) {
     const float w = camera->width, h = camera->height;
-    const PingHud hud = {game, h < 300 ? 0.75f : 1.0f};
+    const PingHud hud = {game, camera->split ? 0.75f : 1.0f};
     const int saved = GREF(int, PING_FONT);
     int labels = 0;
 
@@ -530,14 +575,18 @@ void mp_ping_draw(
             const float offset = (x < w / 2 ? 17 : -17) * hud.scale;
             const unsigned ink = (mpui_team_ink(seat->team) & 0xFFFFFFu) | ((unsigned)alpha << 24);
             openrac_mp_badge(
-                MPUI_TEAM + seat->team, x + offset, y + camera->top, 13 * hud.scale, ink
+                MPUI_TEAM + seat->team,
+                camera->corner_x + x + offset,
+                camera->corner_y + y,
+                13 * hud.scale,
+                ink
             );
         }
         if (!edge && !selection && left > PING_LIFE_MS - 2000) {
             if (!labels++) {
                 game->font(1);
             }
-            x = fminf(w + camera->side - 46 * hud.scale, fmaxf(46 * hud.scale - camera->side, x));
+            x = fminf(w + camera->out - 46 * hud.scale, fmaxf(46 * hud.scale - camera->out, x));
             label(&hud, m->kind, x, y + (y < 40 ? 16 : -26) * hud.scale, alpha, 0);
         }
     }

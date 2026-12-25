@@ -183,6 +183,10 @@ Item row_choice(int row) {
     return item;
 }
 
+// The game's own option for how two players' views lie (rac3-pal/host/mp_maps.c): 0 one above the
+// other, 1 side by side.
+constexpr std::string_view kSplitScreen = "game_split_screen";
+
 // Why the enhanced graphics cannot be changed now, or nothing when they can.
 const char* enhanced_reason() {
     // A build without the enhanced renderer has no reason to give: its rows are not shown at all.
@@ -253,6 +257,16 @@ std::optional<Item> screen_item(Id id, std::uint8_t where) {
             it = row_choice(kHud);
             it.shown = set.aspect != settings::Aspect::Standard;
             return it;
+        case Id::SplitScreen: {
+            // Only Up Your Arsenal, whose matches two can play on one screen, has the front end.
+            const bool beside = settings::game_option(kSplitScreen, 0) != 0;
+
+            it.shown = openrac_game_front_end != nullptr;
+            it.value = beside ? "Side by side" : "Top and bottom";
+            it.can_lower = beside;
+            it.can_raise = !beside;
+            return it;
+        }
         case Id::PictureBars:
             return row_choice(kPictureBars);
         case Id::RenderScale:
@@ -849,6 +863,7 @@ ItemPart item_part(Id id) {
         case Id::Picture:
         case Id::GameplayFov:
         case Id::Hud:
+        case Id::SplitScreen:
         case Id::PictureBars:
         case Id::RenderScale:
         case Id::Msaa:
@@ -1070,6 +1085,9 @@ std::optional<bool> screen_act(Id id, int by) {
             return false;
         case Id::Hud:
             change_setting(kHud, by);
+            return false;
+        case Id::SplitScreen:
+            settings::set_game_option(kSplitScreen, by > 0 ? 1 : 0);
             return false;
         case Id::PictureBars:
             change_setting(kPictureBars, by);
@@ -1585,6 +1603,7 @@ ActPart act_part(Id id) {
         case Id::Picture:
         case Id::GameplayFov:
         case Id::Hud:
+        case Id::SplitScreen:
         case Id::PictureBars:
         case Id::RenderScale:
         case Id::Msaa:

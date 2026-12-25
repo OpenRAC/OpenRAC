@@ -4,6 +4,7 @@
 #include "platform/players.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace openrac::platform {
 namespace {
@@ -56,30 +57,58 @@ void give_named_controllers(
     }
 }
 
-// Gives each player who says "auto" and has no controller yet the first controller not yet
+// Whether `player` names `name` in their settings.
+bool wants(const Players& players, std::size_t player, std::string_view name) {
+    const auto& names = players.wants[player];
+
+    return std::find(names.begin(), names.end(), name) != names.end();
+}
+
+// Whether `player` says "auto" and has no controller in `now` yet.
+bool wants_any(const Players& players, const Assignment& now, std::size_t player) {
+    return now.pad[player] < 0 && wants(players, player, "auto");
+}
+
+// Gives `player`, if they say "auto" and have no controller yet, the first controller not yet
 // `taken`, in connection order, and marks it taken.
-void give_auto_controllers(const Players& players, Assignment& out, std::vector<bool>& taken) {
-    // Player by player, so an earlier player gets the earlier controller.
-    for (int p = 0; p < kPlayers; ++p) {
-        const auto& wants = players.wants[static_cast<std::size_t>(p)];
+void give_auto_controller(
+    const Players& players, std::size_t player, Assignment& out, std::vector<bool>& taken
+) {
+    // A player who already has a controller, or does not say "auto", takes none here.
+    if (!wants_any(players, out, player)) {
+        return;
+    }
 
-        // A player who already has a controller, or does not say "auto", takes none here.
-        if (out.pad[static_cast<std::size_t>(p)] >= 0
-            || std::find(wants.begin(), wants.end(), "auto") == wants.end()) {
-            continue;
-        }
+    const auto free = std::find(taken.begin(), taken.end(), false);
 
-        const auto free = std::find(taken.begin(), taken.end(), false);
-
-        // Give the player the first controller left, if any is.
-        if (free != taken.end()) {
-            *free = true;
-            out.pad[static_cast<std::size_t>(p)] = static_cast<int>(free - taken.begin());
-        }
+    // Give the player the first controller left, if any is.
+    if (free != taken.end()) {
+        *free = true;
+        out.pad[player] = static_cast<int>(free - taken.begin());
     }
 }
 
+// Whether `index` is a controller of `controllers` that has been pressed; -1 is none.
+bool pressed(int index, const Controllers& controllers) {
+    return index >= 0 && static_cast<std::size_t>(index) < controllers.pressed;
+}
+
+// The first player who names the keyboard as always theirs, -1 for none.
+int named_keyboard(const Players& players) {
+    // The first player's claim wins.
+    for (std::size_t p = 0; p < kPlayers; ++p) {
+        // This player names the keyboard; the loop stops at the first.
+        if (wants(players, p, kKeyboard)) {
+            return static_cast<int>(p);
+        }
+    }
+
+    return -1;
+}
+
 }  // namespace
+
+// ---- Settings ----
 
 Players default_players() {
     Players players;
@@ -130,38 +159,195 @@ std::string player_value(const std::vector<std::string>& names) {
     return out.empty() ? std::string("none") : out;
 }
 
+// ---- One player ----
+
 Assignment assign(const Players& players, std::span<const std::string> connected) {
     Assignment out;
     std::vector<bool> taken(connected.size(), false);
 
     // The keyboard is the first player's that names it.
-    for (int p = 0; p < kPlayers && out.keyboard < 0; ++p) {
-        const auto& wants = players.wants[static_cast<std::size_t>(p)];
-
-        // This player names the keyboard; the loop stops at the first.
-        if (std::find(wants.begin(), wants.end(), kKeyboard) != wants.end()) {
-            out.keyboard = p;
-        }
-    }
+    out.keyboard = named_keyboard(players);
 
     // Named controllers first, so a player's own controller is theirs whatever order it came in.
     give_named_controllers(players, connected, out, taken);
 
     // Then "auto": the first controller left, in connection order.
-    give_auto_controllers(players, out, taken);
+    for (std::size_t p = 0; p < kPlayers; ++p) {
+        give_auto_controller(players, p, out, taken);
+    }
 
     // No one has it always: the first player who has it as a fallback and no controller.
-    for (int p = 0; p < kPlayers && out.keyboard < 0; ++p) {
-        const auto& wants = players.wants[static_cast<std::size_t>(p)];
-
+    for (std::size_t p = 0; p < kPlayers && out.keyboard < 0; ++p) {
         // The player has no controller and names the keyboard as a fallback.
-        if (out.pad[static_cast<std::size_t>(p)] < 0
-            && std::find(wants.begin(), wants.end(), kKeyboardFallback) != wants.end()) {
-            out.keyboard = p;
+        if (out.pad[p] < 0 && wants(players, p, kKeyboardFallback)) {
+            out.keyboard = static_cast<int>(p);
         }
     }
 
     return out;
+}
+
+// ---- Two players ----
+
+Seats::Seats(const Assignment& now, const Controllers& controllers) {
+    keep(now, controllers);
+}
+
+Assignment Seats::assign(const Players& players, const Controllers& controllers) {
+    Assignment out;
+    std::vector<bool> taken(controllers.ids.size(), false);
+
+    // What the settings name comes first, as in platform::assign().
+    out.keyboard = named_keyboard(players);
+    give_named_controllers(players, controllers.ids, out, taken);
+
+    // Then "auto" is the controller the player had, wherever it stands among those connected.
+    for (std::size_t p = 0; p < kPlayers; ++p) {
+        const auto own = std::find(controllers.ids.begin(), controllers.ids.end(), m_seats[p].id);
+        const auto index = static_cast<std::size_t>(own - controllers.ids.begin());
+
+        // It is connected, and no player names it.
+        if (wants_any(players, out, p) && own != controllers.ids.end() && !taken[index]) {
+            out.pad[p] = static_cast<int>(index);
+            taken[index] = true;
+        }
+    }
+
+    // Player 1 has the keyboard or the screen to play on, and player 2 has nothing.
+    const bool second_first =
+        players == default_players() && out.pad[1] < 0 && (m_keyboard == 0 || m_on_screen);
+
+    // Then the first controller left, to the one with nothing before the other.
+    give_auto_controller(players, second_first ? 1 : 0, out, taken);
+    give_auto_controller(players, second_first ? 0 : 1, out, taken);
+
+    // No one has the keyboard always.
+    if (out.keyboard < 0) {
+        out.keyboard = fallback_keyboard(players, out, controllers);
+    }
+
+    keep(out, controllers);
+
+    return out;
+}
+
+bool Seats::keeps(std::string_view id) const {
+    return std::ranges::any_of(m_seats, [id](const Seat& seat) {
+        return seat.sure && seat.id == id;
+    });
+}
+
+void Seats::give_way() {
+    // The first player's place is looked at first.
+    for (Seat& seat : m_seats) {
+        // Nobody has pressed the controller that holds it.
+        if (!seat.sure && !seat.id.empty()) {
+            seat = Seat{};
+            return;
+        }
+    }
+}
+
+bool Seats::play_on_screen(const Players& players, const Assignment& now) {
+    // The screen is all player 1 has.
+    if (now.pad[0] < 0) {
+        m_on_screen = true;
+        return false;
+    }
+
+    // Player 2 has a device nobody has pressed, and player 1's is no better.
+    const bool no_better = now.pad[1] >= 0 && !m_seats[0].sure;
+
+    // Player 2 has a controller, or one that may come back; or the settings say who has which.
+    if (no_better || m_seats[1].sure || !(players == default_players())) {
+        return false;
+    }
+
+    m_on_screen = true;
+    m_seats[1] = std::exchange(m_seats[0], Seat{});
+
+    return true;
+}
+
+bool Seats::play_on_keyboard(const Players& players, const Assignment& now) {
+    // There is no controller to give, player 2 has one, or the settings say who has which.
+    if (now.pad[0] < 0 || now.pad[1] >= 0 || !(players == default_players())) {
+        return false;
+    }
+
+    m_keyboard = 0;
+    m_seats[1] = std::exchange(m_seats[0], Seat{});
+
+    return true;
+}
+
+int Seats::fallback_keyboard(
+    const Players& players, const Assignment& now, const Controllers& controllers
+) const {
+    const bool defaults = players == default_players();
+
+    // Whether the keyboard may be `p`'s: their settings say so and they have no controller, or with
+    // the default settings, player 2 has none that was pressed.
+    const auto may_have = [&](std::size_t p) {
+        return (now.pad[p] < 0 && wants(players, p, kKeyboardFallback))
+               || (defaults && p == 1 && !pressed(now.pad[p], controllers));
+    };
+
+    // The player who has it keeps it: the other's controller leaving does not take it away.
+    if (m_keyboard >= 0 && may_have(static_cast<std::size_t>(m_keyboard))) {
+        return m_keyboard;
+    }
+
+    // Otherwise the first player who may have it.
+    for (std::size_t p = 0; p < kPlayers; ++p) {
+        // This player may; the loop stops at the first.
+        if (may_have(p)) {
+            return static_cast<int>(p);
+        }
+    }
+
+    return -1;
+}
+
+void Seats::keep(const Assignment& now, const Controllers& controllers) {
+    m_keyboard = now.keyboard;
+
+    // A player with no controller now keeps the place of the one that left.
+    for (std::size_t p = 0; p < kPlayers; ++p) {
+        const int index = now.pad[p];
+        Seat& seat = m_seats[p];
+        const bool sure = pressed(index, controllers);
+
+        // A controller that was pressed takes the place; another only one nobody is sure of.
+        if (index >= 0 && (sure || !seat.sure)) {
+            seat = {controllers.ids[static_cast<std::size_t>(index)], sure};
+        }
+    }
+}
+
+// ---- Controllers' ids ----
+
+std::string returning_id(
+    std::string_view model,
+    std::string_view path,
+    std::span<const SeenController> seen,
+    std::span<const std::string> taken
+) {
+    // Without a place to know it by, a controller is a new one.
+    if (path.empty() || path.starts_with("/dev/") || path.starts_with("XInput#")) {
+        return {};
+    }
+
+    // The controllers seen, at most one a path and model.
+    for (const SeenController& s : seen) {
+        // The same model in the same place, and no other controller has its id now.
+        if (s.path == path && s.model == model
+            && std::find(taken.begin(), taken.end(), s.id) == taken.end()) {
+            return s.id;
+        }
+    }
+
+    return {};
 }
 
 std::string controller_id(

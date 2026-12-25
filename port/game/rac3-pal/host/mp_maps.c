@@ -22,19 +22,24 @@
  * The simulation also uses the map's speed scales and collision line. The latter runs the game's
  * own coll_line on a bounded gather with the original flags. No routine
  * here creates, updates, culls or removes a moby or a particle. */
+#include <math.h>
 #include <rac3_version.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "frame_list_owner.h"
 #include "game/common/lib/wad_routine.h"
 #include "mp/game_protos.h"
 #include "mp_custom_map.h"
+#include "mp_menus.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/picture.h"
+#include "openrac/ui.h"
 #include "pal60_data.h"
 #include "rac3_coll_line.h"
 #include "rac3_screen.h"
+#include "split_view.h"
 #include "ui2d.h"
 #include "ui_adapter.h"
 
@@ -64,6 +69,7 @@ void rac3_mp_foreign_classes_load(int map);
 /* The view's half-angle tangents, across and up, in the view context. */
 #define VIEW_TAN_X 0xB0u
 #define VIEW_TAN_Y 0xB4u
+#define VIEW_LOW 0x268u /* the layout row's `low` */
 
 /* The view's scissor in the screen's pixels, as words of the view context, which the view layout
  * writes from its table: left, right (included), top and bottom (included). */
@@ -78,6 +84,12 @@ void rac3_mp_foreign_classes_load(int map);
 #define LAYOUT_TWO_PLAYERS 1
 #define LAYOUT_THREE_PLAYERS 3
 #define LAYOUT_FOUR_PLAYERS 6
+
+/* The view layouts' table (view_layout_apply, Veldin's 0x00403168, reads a row by the layout). */
+#define MAP_VIEW_LAYOUTS RAC3_LADDR(39, 0x00481AC0u)
+
+/* The core's rectangle of the view being drawn, which every 2D routine of the game places by. */
+#define VIEW_RECT RAC3_MADDR(0x00240300u)
 
 /* The DMA channel register block of VIF0 (documented: the EE's memory map) and the mask that turns
  * a chain's address into the physical one the channel takes (seen in game code: KickVif0Chain). */
@@ -96,6 +108,8 @@ int func_L39_005B25C8(int a0, int a1, int a2, int a3);
 int rac3_sky_draw_shell(int shell, gaddr matrix);
 int rac3_part_proc(gaddr pool_word, gaddr highest_word, gaddr table);
 void rac3_world_quad(gaddr record, gaddr matrix, gaddr uploads, gaddr records, gaddr list);
+/* Sets the size the GUI's elements are fractions of (gui_set_screen_size). */
+void mp_func_L39_006137E8(float width, float height);
 
 /* water_plane.c: draws the water plane of `moby`, the map's callback at `copy`. */
 void rac3_water_plane_map(int moby, gaddr copy);
@@ -336,23 +350,6 @@ static void read_scissor(float out[4]) {
     out[3] = (float)(GREF(int32_t, context + VIEW_SCISSOR_BOTTOM) + 1);
 }
 
-/* Runs before the game's view layout `layout`: ends the view before it while the camera is still
- * the one it was drawn with, and takes the whole screen's size before a first view. */
-static void view_layout_before(int layout) {
-    s_view_aspect = 0.0f;
-    s_in_view = 0;
-    openrac_frame_view_end();
-
-    /* Before a first view the whole screen's size is taken, if layout 0 has not given it yet. */
-    if (s_screen_w <= 0.0f && layout > 0) {
-        float r[4];
-
-        read_scissor(r);
-        s_screen_w = r[2];
-        s_screen_h = r[3];
-    }
-}
-
 /* Returns the first layout of the group that holds `layout` (two, three or four players), so that
  * `layout` minus it is the view's player. */
 static int first_layout_of_group(int layout) {
@@ -376,22 +373,410 @@ static int players_of_group(int layout) {
     return layout >= LAYOUT_THREE_PLAYERS ? 3 : 2;
 }
 
-/* Widens one of two players' views in a picture wider than the game's. A view's rectangle is
- * recorded in shares of the whole picture's width, while the game's 2D keeps its shape in the
- * middle: the rectangle as it stood was stretched with the picture, and the crosshair no longer
- * marked the middle of the world behind it. It grows by the same width on both sides instead, so its
- * middle stays under the crosshair, and the panel beside it moves out by as much
- * (rac3_ui2d_split_panels). */
-static void widen_view(openrac_frame_viewport* rect) {
+/* ---- Two players' views over the whole picture ---- */
+
+/* The game gave two players a view each of two thirds of the screen's width, one up and left, one
+ * down and right, with a panel beside each. The port gives each half of the whole picture instead,
+ * one above the other or side by side, without panels. The game still draws its own views: the rows
+ * of its layout table say where, and once it has read one the rectangle its 2D is placed by is set
+ * for each part of the view (split_view.h). */
+
+/* A row of the view layouts' table (seen in game code: view_layout_apply). */
+typedef struct ViewLayout {
+    /* The scissor's edges, in parts of the screen. */
+    float left, right, top, bottom;
+    /* The view's size and its middle from the screen's, in parts of the screen. */
+    float width, height, middle_x, middle_y;
+    /* Set for a view as wide as two thirds and half as high: the vertical angle is a quarter less. */
+    int32_t low;
+    /* What the camera's angle is multiplied by. */
+    float angle;
+} ViewLayout;
+
+_Static_assert(sizeof(ViewLayout) == 40, "a row of the view layouts' table");
+
+/* The size of the game's own view of two players: two thirds of the screen by half. */
+#define GAME_VIEW_WIDTH 341
+#define GAME_VIEW_HEIGHT 224
+
+/* The camera's angle in a view beside another. A tall view shows the world less wide, so it opens
+ * more than the game's 0.97 for a low one: about 53 degrees across at 16:9. */
+#define TALL_VIEW_ANGLE 1.2f
+
+/* The size of the match's HUD in a low view, where it would touch the radar under it. */
+#define OVER_LOW_SCALE 0.78f
+
+/* The right end and the bottom of the match's clock, which the game puts at the bottom left of the
+ * whole screen for two players, in parts of it (seen in game code: mp_match_timer_start). */
+#define TIMER_RIGHT 0.275f
+#define TIMER_BOTTOM 0.926f
+
+/* The clock stands beside the radar, as for one player: how far the radar reaches from a view's
+ * right edge, and its bottom from the view's. */
+#define RADAR_WIDTH 82.0f
+#define RADAR_UP 9.0f
+
+/* How far the match's HUD reaches from the right edge at its own size. */
+#define MATCH_HUD_WIDTH 68.0f
+
+/* Lines the scoreboard goes down in a tall view, to start under the match's HUD. */
+#define SCOREBOARD_DOWN 14.0f
+
+/* The two views of the picture being drawn. */
+static struct {
+    /* The players side by side, as the setting stood when the first view was laid out. */
+    int beside;
+    /* The view being drawn, -1 for none. */
+    int player;
+    /* Both views are drawn, and the match's HUD follows, now in this player's view. */
+    int over, over_player;
+    /* What the view covers: left, top, right, bottom in the screen's 2D pixels. */
+    float rect[4];
+    /* The canvas of the part being drawn, and what the port's 2D was told of it. */
+    Rac3SplitCanvas canvas;
+    openrac_ui_split_view view;
+    /* A tall view's own vertical tangent while the HUD is drawn as in a low one, 0 otherwise. */
+    float tan_y;
+} s_split = {.player = -1};
+
+/* Works out what `player`'s view covers of the picture, in the screen's 2D pixels: it reaches past
+ * the screen's sides when the picture is wider than 4:3. */
+static void split_rect(int player, float out[4]) {
+    const float more = (openrac_game_picture_wider() - 1.0f) * s_screen_w * 0.5f;
+
+    out[0] = -more;
+    out[1] = 0.0f;
+    out[2] = s_screen_w + more;
+    out[3] = s_screen_h;
+
+    /* The first player has the left or the upper half. */
+    if (s_split.beside) {
+        out[player == 0 ? 2 : 0] = s_screen_w * 0.5f;
+    } else {
+        out[player == 0 ? 3 : 1] = s_screen_h * 0.5f;
+    }
+}
+
+/* Writes the game's layout row of `player`'s view, which it reads next. */
+static void split_layout_write(int player) {
+    const gaddr row =
+        L39(MAP_VIEW_LAYOUTS) + (gaddr)(LAYOUT_TWO_PLAYERS + player) * (gaddr)sizeof(ViewLayout);
+    float rect[4];
+
+    split_rect(player, rect);
+
+    ViewLayout v = {0.0f, 1.0f, 0.0f, 1.0f, 2.0f / 3.0f, 0.5f, 0.0f, 0.0f, 1, 30.0f / 31.0f};
+
+    /* A tall view is drawn at the whole screen's size around its own middle; a low one at the
+     * game's own, in the middle of its half. */
+    if (s_split.beside) {
+        v.left = player == 0 ? 0.0f : 0.5f;
+        v.right = v.left + 0.5f;
+        v.width = 1.0f;
+        v.height = 1.0f;
+        v.middle_x = (rect[0] + rect[2]) * 0.5f / s_screen_w - 0.5f;
+        v.low = 0;
+        v.angle = TALL_VIEW_ANGLE;
+    } else {
+        v.top = player == 0 ? 0.0f : 0.5f;
+        v.bottom = v.top + 0.5f;
+        v.middle_y = player == 0 ? -0.25f : 0.25f;
+    }
+
+    memcpy(G(row), &v, sizeof(v));
+}
+
+/* Moves the game's 2D to a rectangle `width` x `height` around (x, y) of the screen. */
+static void view_rect_write(int width, int height, float x, float y) {
+    const int left = (int)floorf(x - (float)width * 0.5f + 0.5f);
+    const int top = (int)floorf(y - (float)height * 0.5f + 0.5f);
+    int origin_x, origin_y;
+
+    rac3_ui_origin(&origin_x, &origin_y);
+    const int32_t rect[8] =
+        {width,
+         height,
+         left + width / 2,
+         top + height / 2,
+         origin_x + left * 16,
+         origin_y + top * 16,
+         origin_x + (left + width) * 16,
+         origin_y + (top + height) * 16};
+
+    memcpy(G(VIEW_RECT), rect, sizeof(rect));
+    mp_func_L39_006137E8((float)width, (float)height);
+}
+
+/* How much of the view is free on each side of a canvas `width` wide on the screen: with the HUD
+ * kept in the middle (the player's setting) a low view counts as wide as the game's screen. */
+static float split_side(float width) {
+    float across = s_split.rect[2] - s_split.rect[0];
+
+    if (!s_split.beside && openrac_game_hud_side() == 0) {
+        across = s_screen_w;
+    }
+
+    return fmaxf((across - width) * 0.5f, 0.0f);
+}
+
+/* Draws the HUD's models in a tall view as high as in a low one, which the HUD is laid out for:
+ * their height follows the view's vertical angle (seen in game code: view_projection_setup). */
+static void split_hud_angle(void) {
+    const gaddr context = L39(MAP_VIEW_CONTEXT);
+
+    /* A low view has that angle already. */
+    if (!s_split.beside || s_split.tan_y > 0.0f) {
+        return;
+    }
+
+    s_split.tan_y = GREF(float, context + VIEW_TAN_Y);
+    GREF(int32_t, context + VIEW_LOW) = 1;
+}
+
+/* Gives a tall view its own angle back. */
+static void split_hud_angle_end(void) {
+    const gaddr context = L39(MAP_VIEW_CONTEXT);
+
+    /* Nothing to give back. */
+    if (s_split.tan_y <= 0.0f) {
+        return;
+    }
+
+    GREF(float, context + VIEW_TAN_Y) = s_split.tan_y;
+    GREF(int32_t, context + VIEW_LOW) = 0;
+    s_split.tan_y = 0.0f;
+}
+
+void rac3_split_part(Rac3SplitPart part) {
+    if (s_split.player < 0) {
+        return;
+    }
+
+    const float* const r = s_split.rect;
+    const float across = r[2] - r[0], up = r[3] - r[1];
+    const float x = (r[0] + r[2]) * 0.5f, y = (r[1] + r[3]) * 0.5f;
+    /* A view narrower than the game's own, as two side by side are at 4:3, holds it smaller. */
+    const float scale = part == RAC3_SPLIT_WORLD ? 1.0f : fminf(across / GAME_VIEW_WIDTH, 1.0f);
+    int width = (int)(across + 0.5f), height = (int)(up / scale + 0.5f);
+
+    /* The HUD's parts are placed in the game's own view, then go out to the edges. */
+    if (part != RAC3_SPLIT_WORLD) {
+        width = GAME_VIEW_WIDTH;
+        height = part == RAC3_SPLIT_HUD ? GAME_VIEW_HEIGHT : height;
+    }
+
+    const Rac3SplitCanvas canvas = {
+        .player = s_split.player,
+        .beside = s_split.beside,
+        .width = (float)width,
+        .height = (float)height,
+        .scale = scale,
+        .side = split_side((float)width * scale) / scale,
+        .down = fmaxf(up / scale - (float)height, 0.0f) * 0.5f,
+        .match = MATCH_HUD_WIDTH * (s_split.beside ? 1.0f : OVER_LOW_SCALE) / scale,
+        .middle_x = x,
+        .middle_y = y,
+        .cut =
+            {fmaxf(r[0], 0.0f), fmaxf(r[1], 0.0f), fminf(r[2], s_screen_w), fminf(r[3], s_screen_h)}
+    };
+    openrac_ui_split_view view = {
+        .rect = {r[0], r[1], r[2], r[3]},
+        .canvas =
+            {x - canvas.width * 0.5f,
+             y - canvas.height * 0.5f,
+             x + canvas.width * 0.5f,
+             y + canvas.height * 0.5f},
+        .scale = scale,
+    };
+
+    /* Only the game's HUD is placed by its elements; the port places its own panels. */
+    if (part == RAC3_SPLIT_HUD) {
+        view.side = canvas.side * scale;
+        view.down = canvas.down * scale;
+        split_hud_angle();
+    }
+
+    s_split.canvas = canvas;
+    s_split.view = view;
+    view_rect_write(width, height, x, y);
+    openrac_ui_view(&view);
+}
+
+int rac3_split_canvas(Rac3SplitCanvas* out) {
+    if (s_split.player < 0) {
+        return 0;
+    }
+
+    *out = s_split.canvas;
+    return 1;
+}
+
+void rac3_split_scoreboard(int on) {
+    /* A low view has the room beside it. */
+    if (s_split.player < 0 || !s_split.beside) {
+        return;
+    }
+
+    openrac_ui_split_view view = s_split.view;
+
+    /* The canvas goes up, so what is on it comes down. */
+    if (on) {
+        view.canvas[1] -= SCOREBOARD_DOWN;
+        view.canvas[3] -= SCOREBOARD_DOWN;
+    }
+
+    openrac_ui_view(&view);
+}
+
+int rac3_split_over(void) {
+    return s_split.over;
+}
+
+/* Puts what follows of the match's HUD in `player`'s view, drawn at `scale`: the point (x, y) of the
+ * game's screen comes `in` pixels from the view's right edge and `up` lines from its top, or from its
+ * bottom when `up` is negative. */
+static void split_over_place(int player, float scale, float x, float y, float in, float up) {
+    openrac_ui_split_view view = {.scale = scale};
+
+    split_rect(player, view.rect);
+
+    const float half_x = (view.rect[2] - view.rect[0]) * 0.5f / scale;
+    const float half_y = (view.rect[3] - view.rect[1]) * 0.5f / scale;
+    float right = view.rect[2];
+
+    /* With the HUD kept in the middle, a low view's stays on the game's screen. */
+    if (!s_split.beside && openrac_game_hud_side() == 0) {
+        right = s_screen_w;
+    }
+
+    /* The canvas's middle is the view's. */
+    const float from_middle = right - in - (view.rect[0] + view.rect[2]) * 0.5f;
+    const float middle_x = x - from_middle / scale;
+    const float middle_y = up < 0.0f ? y - up / scale - half_y : y - up / scale + half_y;
+
+    view.canvas[0] = middle_x - half_x;
+    view.canvas[1] = middle_y - half_y;
+    view.canvas[2] = middle_x + half_x;
+    view.canvas[3] = middle_y + half_y;
+    openrac_ui_view(&view);
+}
+
+void rac3_split_over_view(int player) {
+    /* Drawn in both: what follows is the whole screen's again. */
+    if (player < 0) {
+        openrac_ui_view(NULL);
+        s_split.over = 0;
+        return;
+    }
+
+    s_split.over_player = player;
+    split_over_place(player, s_split.beside ? 1.0f : OVER_LOW_SCALE, s_screen_w, 0.0f, 0.0f, 0.0f);
+}
+
+void rac3_split_over_timer(int on) {
+    /* The rest of the match's HUD goes on where it was. */
+    if (!on) {
+        rac3_split_over_view(s_split.over_player);
+        return;
+    }
+
+    float rect[4];
+
+    split_rect(s_split.over_player, rect);
+
+    /* The radar is smaller in a view narrower than the game's own. */
+    const float radar = fminf((rect[2] - rect[0]) / GAME_VIEW_WIDTH, 1.0f);
+
+    split_over_place(
+        s_split.over_player,
+        OVER_LOW_SCALE,
+        TIMER_RIGHT * s_screen_w,
+        TIMER_BOTTOM * s_screen_h,
+        RADAR_WIDTH * radar,
+        -RADAR_UP * radar
+    );
+}
+
+/* Draws the line between the two views, across the whole picture. */
+static void split_divider(void) {
+    static const uint32_t black[4] = {0x80000000u, 0x80000000u, 0x80000000u, 0x80000000u};
+    float first[4], second[4];
+
+    split_rect(0, first);
+    split_rect(1, second);
+
+    openrac_ui_split_view whole = {
+        .rect = {first[0], first[1], second[2], second[3]},
+        .canvas = {first[0], first[1], second[2], second[3]},
+        .scale = 1.0f,
+    };
+    float line[4] = {first[0], first[3] - 1.0f, second[2], first[3] + 1.0f};
+
+    /* Between two views side by side it stands. */
+    if (s_split.beside) {
+        line[0] = first[2] - 1.0f;
+        line[1] = first[1];
+        line[2] = first[2] + 1.0f;
+        line[3] = second[3];
+    }
+
+    openrac_ui_view(&whole);
+    openrac_ui_draw_rect(NULL, line, NULL, black, OPENRAC_UI_FLAT);
+    openrac_ui_view(NULL);
+}
+
+/* Starts `player`'s view, one of two players', once the game has laid it out. */
+static void split_view_start(int player) {
     const float wider = openrac_game_picture_wider();
-    const float side = (wider - 1.0f) * s_screen_w * 0.5f;
+    const float more = (wider - 1.0f) * s_screen_w * 0.5f;
+
+    s_split.player = player;
+    split_rect(player, s_split.rect);
+
+    const float* const r = s_split.rect;
+    const openrac_frame_viewport rect = {(r[0] + more) / wider, r[1], (r[2] + more) / wider, r[3]};
 
     /* The game's screen is 4:3 whatever its pixels are. */
-    s_view_aspect = (4.0f / 3.0f) * ((rect->x1 - rect->x0 + 2.0f * side) / s_screen_w)
-                    / ((rect->y1 - rect->y0) / s_screen_h);
-    /* From the picture's left edge, `side` left of the game's, in shares of its whole width. */
-    rect->x0 = rect->x0 / wider;
-    rect->x1 = (rect->x1 + 2.0f * side) / wider;
+    s_view_aspect = (4.0f / 3.0f) * ((r[2] - r[0]) / s_screen_w) / ((r[3] - r[1]) / s_screen_h);
+    s_view_left = r[0];
+    s_view_right = r[2];
+    s_in_view = 1;
+
+    openrac_frame_screen(s_screen_w, s_screen_h);
+    openrac_frame_view_begin(player, &rect);
+    rac3_split_part(RAC3_SPLIT_WORLD);
+}
+
+/* Runs before the game's view layout `layout`: ends the view before it while the camera is still
+ * the one it was drawn with, and takes the whole screen's size before a first view. */
+static void view_layout_before(int layout) {
+    split_hud_angle_end();
+    s_view_aspect = 0.0f;
+    s_in_view = 0;
+    s_split.over = 0;
+    s_split.player = -1;
+    openrac_ui_view(NULL);
+    openrac_frame_view_end();
+
+    /* Before a first view the whole screen's size is taken, if layout 0 has not given it yet. */
+    if (s_screen_w <= 0.0f && layout > 0) {
+        float r[4];
+
+        read_scissor(r);
+        s_screen_w = r[2];
+        s_screen_h = r[3];
+    }
+
+    /* Both views of a picture lie the same way: the setting is read with the first, which can be
+     * either player's. */
+    if (layout > 0 && !s_map_lists.in_views) {
+        s_split.beside = openrac_game_option("game_split_screen", 0) != 0;
+    }
+
+    /* Two players' views are laid out by the port's rows. */
+    if (layout > 0 && layout < LAYOUT_THREE_PLAYERS && s_screen_w >= 1.0f) {
+        split_layout_write(layout - LAYOUT_TWO_PLAYERS);
+    }
 }
 
 /* Runs after the game's view layout `layout`: layout 0 is the whole screen, any other a view of
@@ -406,9 +791,15 @@ static void view_layout_after(int layout) {
         s_screen_w = r[2];
         s_screen_h = r[3];
 
-        /* After two players' views the game draws the frame round them; the loop lays the whole
-         * screen out again once the picture is sent. */
-        rac3_ui2d_split_panels(s_map_lists.in_views == 2);
+        /* After two players' views the game draws the frame round them, which the port's views
+         * leave no room for: a line between them stands for it. The loop lays the whole screen out
+         * again once the picture is sent. */
+        s_split.over = s_map_lists.in_views == 2;
+        rac3_ui2d_split_frame(s_split.over);
+        if (s_split.over) {
+            split_divider();
+        }
+
         rac3_map_views_end(&s_map_lists);
         return;
     }
@@ -418,7 +809,7 @@ static void view_layout_after(int layout) {
      * buffer, then the header's buffer again with player 1's view, both HUDs, the black corners
      * and the divider. */
     openrac_game_picture_spans_sends();
-    rac3_ui2d_split_panels(0);
+    rac3_ui2d_split_frame(0);
     rac3_map_views_begin(&s_map_lists, players_of_group(layout));
 
     /* Without a screen size, or with an empty scissor, no view is started. */
@@ -427,14 +818,16 @@ static void view_layout_after(int layout) {
     }
 
     const int view = layout - first_layout_of_group(layout);
-    openrac_frame_viewport rect = {r[0], r[1], r[2], r[3]};
 
-    /* Three or four players' views share the width, with no panel beside them to move out. */
+    /* Two players' views share the whole picture. */
     if (players_of_group(layout) == 2) {
-        widen_view(&rect);
+        split_view_start(view);
+        return;
     }
 
-    /* The rectangle is in shares of the whole picture, `more` wider than the screen on each side. */
+    /* Three or four players' are the game's own: in shares of the whole picture, `more` wider than
+     * the screen on each side. */
+    const openrac_frame_viewport rect = {r[0], r[1], r[2], r[3]};
     const float wider = openrac_game_picture_wider();
     const float more = (wider - 1.0f) * s_screen_w * 0.5f;
 
@@ -444,6 +837,32 @@ static void view_layout_after(int layout) {
 
     openrac_frame_screen(s_screen_w, s_screen_h);
     openrac_frame_view_begin(view, &rect);
+}
+
+/* ---- Who shares the screen ---- */
+
+/* Pad reads a wish for two players lasts: the menus ask once a frame, a pause between two of their
+ * screens lasts a few. */
+#define WANT_READS 60
+
+/* How many players the menus asked for, and the pad reads the wish still lasts. */
+static int s_want, s_want_reads;
+
+void rac3_local_players_want(int count) {
+    s_want = count;
+    s_want_reads = WANT_READS;
+}
+
+/* Says before each read of the first pad how many players share the screen: two when the menus asked
+ * for it, and through the loading and the match that follow, whose count the game keeps. */
+void rac3_local_players_say(void) {
+    const gaddr count = GREF(gaddr, LOCAL_PLAYERS);
+    const int playing = count != 0 && count <= GUEST_RAM_SIZE - 4u && (count & 3u) == 0
+                        && GREF(int32_t, count) == 2;
+    const int wanted = s_want_reads > 0 && s_want == 2;
+
+    s_want_reads -= s_want_reads > 0;
+    openrac_game_local_players(playing || wanted ? 2 : 1);
 }
 
 /* ---- The maps' rows ---- */

@@ -443,6 +443,7 @@ int rac3_mp_pad_init(int mode);
 int func_0012EF10(void);
 int rac3_mp_pad_port_open(int port, int slot, int work);
 int rac3_mp_pad_read(int port, int slot, int data);
+void rac3_local_players_say(void); /* mp_maps.c */
 int rac3_mp_pad_get_state(int port, int slot);
 int rac3_mp_pad_get_req_state(int port, int slot);
 int rac3_mp_pad_info_act(int port, int slot, int actno, int term);
@@ -470,6 +471,11 @@ int mp_func_0013C690(int port, int slot, int work) {
 
 /* Forwards scePadRead to the executable's libpad. */
 int mp_func_0013CA88(int port, int slot, int data) {
+    /* Once a frame, with the first player's. */
+    if (port == 0) {
+        rac3_local_players_say();
+    }
+
     return rac3_mp_pad_read(port, slot, data);
 }
 

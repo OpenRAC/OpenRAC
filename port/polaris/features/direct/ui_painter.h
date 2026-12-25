@@ -203,6 +203,11 @@ private:
     void paint_item(const UiItem& item, std::span<const UiImage> images);
     DirectState item_state(const UiItem& item, const UiImage* image);
     [[nodiscard]] PixelRect item_scissor(const UiItem& item) const;
+    // Cuts an upright item to its own box where the box would not follow it. Returns false when
+    // nothing is left of it.
+    bool cut_item(const UiItem& item, DirectState& state, DirectVertex (&corners)[4]) const;
+    // Returns how the items of `item`'s placement move out.
+    [[nodiscard]] static HudItemsMove item_move(const UiItem& item);
     void append_item(const UiItem& item, const DirectVertex (&corners)[4]);
     void item_corners(const UiItem& item, const UiImage* image, DirectVertex (&corners)[4]) const;
 
@@ -256,7 +261,7 @@ private:
     HudMove m_hud_side;                        // the HUD side open
     std::uint32_t m_hud_side_first = 0;        // the first vertex since it opened
     std::uint32_t m_place = 0;                 // the placement open, 0 for none
-    float m_place_move = 0.0f;                 // how far out it goes, in clip space
+    HudItemsMove m_place_move{};               // how far out it goes
     std::vector<std::uint32_t> m_place_first;  // its items' first vertices
 
     std::vector<FlatRect> m_flat_rects;  // the last seven at most

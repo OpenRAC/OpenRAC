@@ -25,6 +25,7 @@
 #include "mp_net_internal.h"
 #include "mp_room.h"
 #include "mp_ui_parts.h"
+#include "mpui/words.h"
 #include "openrac/host_env.h"
 #include "openrac/player_login.h"
 
@@ -58,10 +59,15 @@
 
 /* The offline staging screen, and its bytes that are 1 for each local player in it. */
 #define SCREEN_LOCAL_STAGING 0x17
+/* The level of the first map. */
+#define FIRST_MAP_LEVEL 40
 /* The game's own licence page and the event that accepts it, Square (func_L39_006AF5D8). */
 #define SCREEN_LICENCE 0x14
 #define LICENCE_ACCEPT 8
 #define LOCAL_STAGING_SEATS 0x2D8u
+/* Its player of each pad's place, -1 none; and the settings' level (func_L39_006AE3D8). */
+#define LOCAL_STAGING_PAD_PLAYERS 0x2B8u
+#define SETTINGS_LEVEL 0x17Cu
 
 /* The hub's commands that need the launcher's friends and clans. */
 #define HUB_BUDDIES 4
@@ -70,9 +76,20 @@
 /* How many updates pass before the launcher is asked for them again. */
 #define SOCIAL_RETRY 300
 
-/* The pad record's buttons that went down, and Circle among them. */
+/* The pad records, one for each place of the two ports: ACTIVE_PAD holds the first's address. In
+ * one, the buttons that went down, Circle and Cross among them, and the byte that is 1 while the
+ * pad is connected. */
+#define PADS 8u
+#define PAD_BYTES 0x5C0u
 #define PAD_PRESSED 0x1C4u
 #define PAD_CIRCLE 0x20u
+#define PAD_CROSS 0x40u
+#define PAD_CONNECTED 0x558u
+
+/* The pad record each player on this console plays with, 0 none (seen in game code:
+ * func_L39_006C30A0; a match gives them to its heroes). */
+#define FIRST_PLAYER_PAD (ACTIVE_PAD + 0xCu)
+#define SECOND_PLAYER_PAD (FIRST_PLAYER_PAD + 4u)
 
 /* menu_log.c: writes `text` to the menu log, as the font would have printed it at (`x`, `y`). */
 void rac3_menu_log_text(float x, float y, gaddr text, int length);
@@ -196,6 +213,134 @@ int rac3_mp_ui_teams(void) {
     return GREF(int32_t, GREF(gaddr, GAME_SETTINGS) + SETTINGS_MODE) == MODE_SIEGE ? 8 : 2;
 }
 
+/* ---- The pads of two players ---- */
+
+/* Returns 1 when two players of this console are in the online room. */
+static int two_in_room(void) {
+    return rac3_room_active() && mp_net_local_players() == 2;
+}
+
+int rac3_mp_ui_pads_ready(void) {
+    return !two_in_room() || GREF(gaddr, SECOND_PLAYER_PAD) != 0;
+}
+
+/* Gives the first player the pad the menus follow, and the second the first other one that is
+ * connected. The game's own room waits for a press of the second, which the front end does not
+ * pass on. */
+static void share_pads(void) {
+    const gaddr pads = GREF(gaddr, ACTIVE_PAD);
+
+    /* Once a match starts, its players keep what they have. */
+    if (pads == 0 || rac3_room_phase() != RAC3_ROOM_STAGING) {
+        return;
+    }
+
+    /* Local Play may have left another pad here. */
+    GREF(gaddr, FIRST_PLAYER_PAD) = pads;
+
+    /* One player needs no other pad. */
+    if (!two_in_room()) {
+        return;
+    }
+
+    const gaddr held = GREF(gaddr, SECOND_PLAYER_PAD);
+
+    /* The second player keeps a pad that is still there. */
+    if (held != 0 && held != pads && GREF(uint8_t, held + PAD_CONNECTED) != 0) {
+        return;
+    }
+
+    GREF(gaddr, SECOND_PLAYER_PAD) = 0;
+
+    /* The places after the first player's, up to a pad that is connected. */
+    for (gaddr n = 1; n < PADS && GREF(gaddr, SECOND_PLAYER_PAD) == 0; n++) {
+        const gaddr pad = pads + n * PAD_BYTES;
+
+        /* An empty place has no controller to give. */
+        if (GREF(uint8_t, pad + PAD_CONNECTED) != 0) {
+            GREF(gaddr, SECOND_PLAYER_PAD) = pad;
+        }
+    }
+
+    /* Without a second pad this console is not ready, and the match waits for it. */
+    if (GREF(gaddr, SECOND_PLAYER_PAD) == 0 && !rac3_room_is_host() && rac3_room_ready_here()) {
+        rac3_room_toggle_ready();
+    }
+}
+
+/* A pad joins the local setup with Circle (seen in game code: func_L39_006AE3D8). */
+void rac3_mp_ui_hold_second_player(gaddr screen) {
+    const gaddr settings = GREF(gaddr, GAME_SETTINGS);
+    const gaddr pads = GREF(gaddr, ACTIVE_PAD);
+
+    /* Most maps take two players. */
+    if (settings == 0 || pads == 0
+        || mp_net_map_seats(GREF(int32_t, settings + SETTINGS_LEVEL) - FIRST_MAP_LEVEL) >= 2) {
+        return;
+    }
+
+    int players = 0;
+
+    /* Who has joined already. */
+    for (gaddr n = 0; n < PADS; n++) {
+        players += GREF(int32_t, screen + LOCAL_STAGING_PAD_PLAYERS + 4u * n) >= 0;
+    }
+
+    /* Who asks to join in this update. */
+    for (gaddr n = 0; n < PADS; n++) {
+        const gaddr pad = pads + n * PAD_BYTES;
+        const int joins = GREF(int32_t, screen + LOCAL_STAGING_PAD_PLAYERS + 4u * n) < 0
+                          && GREF(uint8_t, pad + PAD_CONNECTED) != 0
+                          && (GREF(uint32_t, pad + PAD_PRESSED) & PAD_CIRCLE) != 0;
+
+        /* The first player may join, and no other. */
+        if (joins && players > 0) {
+            GREF(uint32_t, pad + PAD_PRESSED) &= ~(uint32_t)PAD_CIRCLE;
+            rac3_mp_ui_notice(openrac_say("Two players cannot share the screen on this map."));
+        }
+
+        players += joins;
+    }
+}
+
+/* Runs the game's staging check with no Circle or Cross in any pad: the front end has READY, and
+ * the page Cross opens would stay unseen under it and hold the menus. */
+static int staging_check_unpressed(gaddr screen_object) {
+    const gaddr pads = GREF(gaddr, ACTIVE_PAD);
+    const gaddr second = two_in_room() ? GREF(gaddr, SECOND_PLAYER_PAD) : 0;
+    uint32_t pressed[PADS] = {0};
+    uint8_t connected = 0;
+
+    /* Take the two buttons out of every pad. */
+    for (gaddr n = 0; pads != 0 && n < PADS; n++) {
+        const gaddr word = pads + n * PAD_BYTES + PAD_PRESSED;
+
+        pressed[n] = GREF(uint32_t, word);
+        GREF(uint32_t, word) &= ~(uint32_t)(PAD_CIRCLE | PAD_CROSS);
+    }
+
+    /* The check takes a pad that is gone from its player. The match that starts would then have a
+     * hero without one. */
+    if (second != 0) {
+        connected = GREF(uint8_t, second + PAD_CONNECTED);
+        GREF(uint8_t, second + PAD_CONNECTED) = 1;
+    }
+
+    const int result = mp_func_L39_006C30A0__game(screen_object);
+
+    /* Put back what was changed for the check. */
+    if (second != 0) {
+        GREF(uint8_t, second + PAD_CONNECTED) = connected;
+    }
+
+    /* The same for the buttons. */
+    for (gaddr n = 0; pads != 0 && n < PADS; n++) {
+        GREF(uint32_t, pads + n * PAD_BYTES + PAD_PRESSED) = pressed[n];
+    }
+
+    return result;
+}
+
 /* ---- The host's START ---- */
 
 void rac3_mp_ui_press(int event) {
@@ -205,7 +350,8 @@ void rac3_mp_ui_press(int event) {
 /* The game's cursor goes to its own START and Cross is pressed on it, so its countdown and its map
  * follow as they do offline. */
 int rac3_mp_ui_start(void) {
-    if (!mp_ui_room_open(GREF(gaddr, SCREEN_MANAGER)) || !rac3_room_is_host()) {
+    if (!mp_ui_room_open(GREF(gaddr, SCREEN_MANAGER)) || !rac3_room_is_host()
+        || !rac3_mp_ui_pads_ready()) {
         return 0;
     }
     if (!rac3_room_start()) {
@@ -221,9 +367,16 @@ int rac3_mp_ui_start(void) {
 }
 
 /* The staging screen's check before it reads START (func_L39_006C30A0): the game counts the ready
- * players of its eight slots, the port's room those of all. */
+ * players of its eight slots, the port's room those of all. It also reads READY from each
+ * player's pad, which the front end does instead while it is up. */
 int mp_func_L39_006C30A0(gaddr screen_object) {
-    const int result = mp_func_L39_006C30A0__game(screen_object);
+    /* The game's own room gives the pads out by their presses. */
+    if (rac3_front_shown()) {
+        share_pads();
+    }
+
+    const int result = rac3_front_shown() ? staging_check_unpressed(screen_object)
+                                          : mp_func_L39_006C30A0__game(screen_object);
 
     /* Without a room of the port's, the game's count stands. */
     if (GREF(gaddr, GAME_SETTINGS) == 0 || !rac3_room_is_host()) {
@@ -515,6 +668,18 @@ void mp_func_L39_006862D0(gaddr mgr) {
         && GREF(int32_t, mgr + MGR_POPUP) >= 0
         && GREF(int32_t, mgr + MGR_REQUESTS) == MGR_NO_REQUEST) {
         GREF(int32_t, mgr + MGR_REQUESTS) = MGR_BACK;
+    }
+
+    /* From the choice of two players on, the second keeps a controller of their own. */
+    if (rac3_front_shown() && mp_net_local_players() == 2) {
+        rac3_local_players_want(2);
+    }
+
+    gaddr screen;
+
+    /* Local Play's staging room waits for a second player to press a button of their own. */
+    if (!rac3_front_shown() && rac3_mp_ui_screen(&screen) == SCREEN_LOCAL_STAGING) {
+        rac3_local_players_want(2);
     }
 
     update_screens(mgr);

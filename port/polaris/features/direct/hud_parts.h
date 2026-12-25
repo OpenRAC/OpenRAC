@@ -35,10 +35,22 @@ void move_hud_side(
     const HudMove& side
 );
 
-// Moves out by `distance` (clip space) the items of one placement, each two triangles from its
-// vertex in `first`: those that overlap are one element.
+// How the items of one placement move out, all in clip space.
+struct HudItemsMove {
+    float across = 0.0f;  // How far to the left or right; 0 for no move.
+    float down = 0.0f;    // How far up or down; 0 for no move.
+    // The middle the elements go out from: the picture's, or a split-screen view's.
+    float middle[2] = {0.0f, 0.0f};
+    // How far from the middle, across and down, an element's own middle may lie and still stay.
+    float band[2] = {56.0f / 256.0f, 56.0f / 256.0f};
+};
+
+// Moves out as `move` says the items of one placement, each two triangles from its vertex in
+// `first`: those that overlap are one element.
 void move_hud_items(
-    std::span<const std::uint32_t> first, std::vector<DirectVertex>& vertices, float distance
+    std::span<const std::uint32_t> first,
+    std::vector<DirectVertex>& vertices,
+    const HudItemsMove& move
 );
 
 }  // namespace openrac::renderer

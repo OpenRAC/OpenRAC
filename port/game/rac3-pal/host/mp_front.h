@@ -46,8 +46,8 @@ void rac3_front_fill_loading(openrac_front_state* state);
  * the port records belongs at the display list's write pointer from here on. */
 void rac3_front_spread(int on);
 
-/* Gives the front end the menu event the pad `pad` made (0 none). Returns 1 when the front end has
- * the input, so the lobby must see none. */
+/* Gives the front end the menu event the pad `pad` made (0 none); only the first player's counts.
+ * Returns 1 when the front end has the input, so the lobby must see none. */
 int rac3_front_event(gaddr pad, int event);
 
 /* Fills `out` with the lobby's picture `id`, read from the disc when it is first shown. Returns 0

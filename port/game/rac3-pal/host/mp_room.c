@@ -300,7 +300,8 @@ static void take_clan(player* p, const char* tag) {
     }
 }
 
-/* Take each initial name, tag, team and skin from its own retail admission. */
+/* Take each initial name, tag, team and skin from its own retail admission. With `balance` the
+ * room chooses the team: the smaller side, or the team of the other player on that console. */
 static void admit(int slot, player* p, int balance) {
     char name[RAC3_ROOM_NAME] = {0};
 
@@ -316,7 +317,13 @@ static void admit(int slot, player* p, int balance) {
     p->p.team = team_for(slot, GREF(int16_t, at(GS_TEAM, slot)));
     p->p.ready = GREF(int16_t, at(GS_STATE, slot)) == STATE_READY;
 
-    if (balance && rac3_room_team_play()) {
+    const player* first = &stage.players[stage.slot_client[slot]][0];
+
+    /* Two players of one console see each other's screen, so the second starts in the first's
+     * team. */
+    if (balance && rac3_room_team_play() && p != first && first->admitted) {
+        p->p.team = first->p.team;
+    } else if (balance && rac3_room_team_play()) {
         int sides[2] = {0};
 
         for (int s = 0; s < stage.width; s++) {
@@ -982,6 +989,10 @@ int rac3_room_countdown(void) {
 
 int rac3_room_slot_client(int slot) {
     return slot >= 0 && slot < stage.width ? stage.slot_client[slot] : -1;
+}
+
+int rac3_room_slot_local(int slot) {
+    return rac3_room_slot_client(slot) >= 0 ? stage.local[slot] : 0;
 }
 
 const rac3_room_player* rac3_room_player_at(int slot) {

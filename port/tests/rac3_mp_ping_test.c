@@ -52,6 +52,34 @@ float openrac_game_view_opened(void) {
     return 1;
 }
 
+/* The view's corner as the test's scissor gives it. */
+void rac3_ui_view_corner(float* x, float* y) {
+    const gaddr view = OPENRAC_LDATA(39, 0x0025D6C0u);
+
+    *x = (float)GREF(int, view + 0x240);
+    *y = (float)GREF(int, view + 0x248);
+}
+
+/* The whole screen the test's views are of. */
+void rac3_ui_screen(float* width, float* height) {
+    *width = 512;
+    *height = 448;
+}
+
+/* The split-screen canvas the port drew in, none while its width is 0. */
+static Rac3SplitCanvas split_canvas;
+
+int rac3_split_canvas(Rac3SplitCanvas* out) {
+    *out = split_canvas;
+    return split_canvas.width > 0;
+}
+
+/* A view the width of a 16:9 picture. */
+void rac3_view_sides(float* left, float* right) {
+    *left = -85;
+    *right = 597;
+}
+
 int openrac_game_hud_side(void) {
     return 0;
 }
@@ -219,7 +247,7 @@ static void hud_test(PingCamera camera) {
     float x, y;
     const PingPoint visible = {{18000, 15576, 16384}};
     CHECK(!project(&camera, visible, 16, &x, &y) && x == 384);
-    camera.side = 85;
+    camera.side = camera.out = 85;
     CHECK(!project(&camera, visible, 16, &x, &y) && x == 384);
     CHECK(project(&camera, markers[2].point, 16, &x, &y) && x == 581);
     /* The second view has its own camera and scissor. */
@@ -227,6 +255,7 @@ static void hud_test(PingCamera camera) {
     const gaddr rows = OPENRAC_LDATA(39, PING_ROWS);
     GREF(int, view + 0x248) = 224;
     GREF(float, rows - 0x20) = 600;
+    split_canvas = (Rac3SplitCanvas){.player = 1, .width = 512, .height = 224, .scale = 1};
     CHECK(mp_ping_camera(&camera) && camera.height == 224 && camera.eye[0] == 600);
     CHECK(camera.ty == 1 && camera.tx == 8.0f / 3.0f);
     /* The same angle occupies 3/8 as many horizontal pixels in this half-height
@@ -256,6 +285,24 @@ static void hud_test(PingCamera camera) {
     CHECK(openrac_guest_sp == sizeof ram);
     GREF(float, rows - 0x20) = NAN;
     CHECK(!mp_ping_camera(&camera));
+    split_canvas.width = 0;
+}
+
+/* Two players' view goes on past the canvas the HUD is laid out on: a point of the world is found
+ * where the whole view shows it, and a marker stays at the view's own edge. */
+static void split_test(void) {
+    PingCamera camera;
+    float x, y;
+
+    split_canvas = (Rac3SplitCanvas){.width = 341, .height = 224, .scale = 1, .side = 170.5f};
+    CHECK(mp_ping_camera(&camera) && camera.split && camera.width == 341 && camera.height == 224);
+    CHECK(camera.out == 170.5f && camera.ty == 1);
+    CHECK(fabsf(camera.tx - (4.0f / 3.0f) * (341.0f / 512.0f) * 2) < 0.001f);
+    /* Two units ahead for each one to the right: past the canvas's middle by half a tangent. */
+    CHECK(!project(&camera, (PingPoint){{18000, 15576, 16384}}, 12, &x, &y));
+    CHECK(fabsf(x - (170.5f + 170.5f * 0.5f / camera.tx)) < 0.01f && y == 112);
+    CHECK(project(&camera, (PingPoint){{16400, 8000, 16384}}, 12, &x, &y) && fabsf(x - 500) < 1);
+    split_canvas.width = 0;
 }
 
 struct openrac_online_session openrac_online;
@@ -466,6 +513,19 @@ static void hud_print(
     printed_draft += !strcmp(text, "caf\x80\x66");
 }
 
+/* Draws `player`'s chat: in their half of the screen while the views are half as high as it. */
+static void chat_view(int player, const MpHud* hud) {
+    split_canvas = (Rac3SplitCanvas){.player = player,
+                                     .width = view_h == 224 ? 512 : 0,
+                                     .height = 224,
+                                     .scale = 1,
+                                     .match = 52,
+                                     .middle_x = 256,
+                                     .middle_y = player == 0 ? 112 : 336};
+    mp_chat_view(player, hud);
+    split_canvas.width = 0;
+}
+
 static void chat_test(void) {
     const MpHud hud = {marker, select_font, hud_print, measure, lookup, colour, box};
     struct openrac_match_hud* view = &openrac_online.hud;
@@ -483,22 +543,22 @@ static void chat_test(void) {
             .sender = 7, .team = 2, .channel = 2, .quick = -1, .name = "player", .text = "hello"
         };
     }
-    mp_chat_view(0, &hud);
+    chat_view(0, &hud);
     CHECK(words == 5 && teams == 5 && !buttons && printed_chat == 1);
     CHECK(view->hit[0][OPENRAC_CHAT_OPEN].half_w > 0 && view->views == 2);
     quick_only = 1;
     openrac_online.extended = 1;
-    mp_chat_view(1, &hud);
+    chat_view(1, &hud);
     CHECK(view->hit[1][OPENRAC_CHAT_OPEN].y > 0.5f && words == 5);
     quick_only = 0;
     clock_ms = 8000;
-    mp_chat_view(1, &hud);
+    chat_view(1, &hud);
     CHECK(words == 5);
     view->glyphs[233] = 0x8066;
     view->editor[1].open = 1;
     view->editor[1].offset = 5;
     strcpy(view->editor[1].text, "café");
-    mp_chat_view(1, &hud);
+    chat_view(1, &hud);
     CHECK(words == 6 && teams == 6 && printed_draft == 1);
     CHECK(!hud_shown[1] && hud_shown[0]);
     CHECK(view->hit[1][OPENRAC_CHAT_DONE].y > 0.5f && !view->hit[0][OPENRAC_CHAT_DONE].half_w);
@@ -507,7 +567,7 @@ static void chat_test(void) {
         view->editor[1].order[i] = 7 - i;
     }
     view->editor[1].quick = 1;
-    mp_chat_view(1, &hud);
+    chat_view(1, &hud);
     CHECK(printed_quick == 1 && !view->hit[1][OPENRAC_CHAT_DONE].half_w);
     view->editor[1].player = 9;
     view->editor[1].account = 42;
@@ -522,7 +582,7 @@ static void chat_test(void) {
     openrac_online.seats[4].session = 10;
     CHECK(mp_score_player(4) == &openrac_online.members[1]);
     view->editor[1].choice = OPENRAC_ROSTER_CANCEL;
-    mp_chat_view(1, &hud);
+    chat_view(1, &hud);
     CHECK(panel_shown == 1 && strstr(panel_title, "\x14") && panel_cursor == OPENRAC_ROSTER_CANCEL);
     CHECK(hud_shown[1]);
     CHECK(!strcmp(panel_rows[0], "MUTE CHAT") && !strcmp(panel_rows[2], "CANCEL"));
@@ -535,34 +595,34 @@ static void chat_test(void) {
     /* Another account took the session: the slot's player has left. */
     openrac_online.members[0].account++;
     CHECK(!mp_score_player(4));
-    mp_chat_view(1, &hud);
+    chat_view(1, &hud);
     CHECK(panel_shown == 2 && !strcmp(panel_title, "Player left"));
     icons = 0;
     view->voice = view->talk = 1;
     view->warning = "Listen only";
-    mp_chat_view(0, &hud);
+    chat_view(0, &hud);
     CHECK(warnings == 1);
     openrac_online.members[0].speaking = 1;
     openrac_online.members[0].team = 2;
     strcpy(openrac_online.members[0].name, "Speaker");
-    mp_chat_view(0, &hud);
-    mp_chat_view(1, &hud);
+    chat_view(0, &hud);
+    chat_view(1, &hud);
     CHECK(badges[MPUI_TALKING] == 1 && warnings == 1 && speakers == 1 && panel_boxes);
     CHECK(view->hit[0][OPENRAC_CHAT_TALK].half_w && !view->hit[1][OPENRAC_CHAT_TALK].half_w);
     view->editor[1].open = 0;
     chat_off = 1;
     player_buttons = 0;
-    mp_chat_view(1, &hud);
+    chat_view(1, &hud);
     CHECK(player_buttons == 1 && view->hit[1][OPENRAC_CHAT_OPEN].half_w && panel_hidden);
     CHECK(badges[MPUI_TALKING] == 2 && speakers == 2 && view->hit[1][OPENRAC_CHAT_TALK].y > 0.5f);
     CHECK(badges[MPUI_HIDDEN] && badges[MPUI_TEAM + 2]);
     hidden_option = "game_voice_overlay";
-    mp_chat_view(1, &hud);
+    chat_view(1, &hud);
     CHECK(speakers == 2 && view->hit[1][OPENRAC_CHAT_TALK].y > 0.5f);
     hidden_option = NULL;
     chat_off = 0;
     clock_ms = 7800;
-    mp_chat_view(0, &hud);
+    chat_view(0, &hud);
     CHECK(faded);
     GREF(gaddr, SCORE_SETTINGS) = 0x80000;
     GREF(uint8_t, 0x8019D) = 1;
@@ -574,19 +634,19 @@ static void chat_test(void) {
     strcpy(G(rac3_mp_wide_settings(0, 0)), "Łódź");
     const int strokes = badges[MPUI_ACCENT + MP_STROKE - 1];
     board_slots = 8;
-    mp_chat_view(0, &hud);
+    chat_view(0, &hud);
     CHECK(badges[MPUI_ACCENT + MP_STROKE - 1] > strokes);
     CHECK(badges[MPUI_SELF] && badges[MPUI_COMPUTER] && badges[MPUI_PAD]);
     CHECK(!hud_shown[0] && view->score_pages == 1);
     const int computers = badges[MPUI_COMPUTER];
     hidden_option = "game_score_badges";
-    mp_chat_view(0, &hud);
+    chat_view(0, &hud);
     CHECK(badges[MPUI_COMPUTER] == computers && view->score_pages == 1);
     hidden_option = NULL;
     clock_ms = 8000;
     board_slots = 16;
     GREF(int, 0x80180) = 1;
-    mp_chat_view(0, &hud);
+    chat_view(0, &hud);
     CHECK(view->score_pages == 2);
     view->page_turn = 1;
     MpBoard board = {0};
@@ -595,7 +655,7 @@ static void chat_test(void) {
     clock_ms += 4000;
     CHECK(mp_score_read(0, &board) && board.page == 0);
     board_slots = 0;
-    mp_chat_view(0, &hud);
+    chat_view(0, &hud);
     CHECK(hud_shown[0]);
     /* A full-height view at 4:3 and an expanded 16:9 picture. Exercise the largest roster
      * and long player text with the HUD's box, text and atlas bounds checks still enabled. */
@@ -606,7 +666,7 @@ static void chat_test(void) {
         GREF(int, camera + 0x244) = view_w - 1;
         GREF(int, camera + 0x24C) = view_h - 1;
         board_slots = 16;
-        mp_chat_view(0, &hud);
+        chat_view(0, &hud);
         CHECK(view->views == 1 && !hud_shown[0]);
         board_slots = 0;
         openrac_online.lines = 1;
@@ -614,13 +674,13 @@ static void chat_test(void) {
         memset(openrac_online.history[0].text, 'w', 128);
         openrac_online.history[0].text[128] = 0;
         view->levels[0] = .55f;
-        mp_chat_view(0, &hud);
+        chat_view(0, &hud);
         CHECK(hud_shown[0]);
         view->editor[0].open = 1;
         strcpy(view->editor[0].text, "Łódź");
         for (int type = 0; type < 6; ++type) {
             openrac_online.input = type;
-            mp_chat_view(0, &hud);
+            chat_view(0, &hud);
         }
         CHECK(!hud_shown[0]);
         view->editor[0].open = 0;
@@ -637,7 +697,7 @@ static void chat_test(void) {
     }
     view->waiting = 1;
     const int prior_speakers = speakers;
-    mp_chat_view(0, &hud);
+    chat_view(0, &hud);
     CHECK(waiting_rows == 1 && speakers == prior_speakers + 5);
     CHECK(GREF(int, HUD_FONT) == 7 && openrac_guest_sp == sizeof ram);
 }
@@ -668,6 +728,7 @@ static void team_marks_test(void) {
     const gaddr camera = OPENRAC_LDATA(39, PING_VIEW);
     GREF(int, camera + 0x248) = 224;
     GREF(int, camera + 0x24C) = 447;
+    split_canvas = (Rac3SplitCanvas){.player = 1, .width = 512, .height = 224, .scale = 1};
     memset(&openrac_online.hud, 0, sizeof openrac_online.hud);
     openrac_online.hud.visible = 1;
     for (int team = 0; team < 8; ++team) {
@@ -713,6 +774,7 @@ int main(void) {
     GREF(int, view + 0x24C) = 447;
     CHECK(mp_ping_camera(&camera) && camera.width == 512 && camera.height == 448);
     trace_test(camera);
+    split_test();
     hud_test(camera);
     chat_test();
     team_marks_test();

@@ -727,7 +727,10 @@ release. Subsequent checks run every 30 seconds without pausing play.
 
 Each digest uses keyed BLAKE2b with output size 16, keyed with the nonce.
 The first ten challenge bytes after the opcode prefix both messages, then
-the loaded map byte. Game fields retain their little-endian representation.
+the map byte. That byte is the map's number with one player on the console, 40
+through 49: a console with two players runs the split-screen program 50 through
+55 and hashes that number less 10. The sampled fields of both programs of a map
+are the same. Game fields retain their little-endian representation.
 
 * Shared digest appends the fix byte (bit 0 enables simulation fixes, bit 1
   enables the input delay fix), settings bytes 17C..17D, 180..19D and 19F
@@ -986,6 +989,8 @@ assignment. A departure retires queued traffic before that index can be reused.
 The optional final SLOTS capacity takes precedence over the requested size or
 LIST row. Without it the port bounds the listed size by the host's advert.
 CREATE and JOIN include one or two local players. Capacity counts gameplay slots.
+On PAL a console with two players neither hosts nor joins Metropolis and Blackwater
+City: the port has no program of levels 54 and 55 there.
 Find Game lists candidates and joins the selected code.
 
 **Match state.** An inline JOINED slot or extended SLOTS identifies a server

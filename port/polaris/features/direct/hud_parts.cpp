@@ -84,6 +84,31 @@ std::vector<std::pair<float, float>> part_extents(std::vector<HudPart>& parts) {
     return extent;
 }
 
+// The box of an element in clip space.
+struct PartBox {
+    float left = std::numeric_limits<float>::max();
+    float right = std::numeric_limits<float>::lowest();
+    float top = std::numeric_limits<float>::max();
+    float bottom = std::numeric_limits<float>::lowest();
+};
+
+// Returns the box of each part's element, by the element's root.
+std::vector<PartBox> part_boxes(std::vector<HudPart>& parts) {
+    std::vector<PartBox> boxes(parts.size());
+
+    // Grow each element's box by its parts.
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        PartBox& e = boxes[static_cast<std::size_t>(part_root(parts, static_cast<int>(i)))];
+
+        e.left = std::min(e.left, parts[i].left);
+        e.right = std::max(e.right, parts[i].right);
+        e.top = std::min(e.top, parts[i].top);
+        e.bottom = std::max(e.bottom, parts[i].bottom);
+    }
+
+    return boxes;
+}
+
 // Returns the frame's triangles drawn since vertex `since` (not those of off-screen targets),
 // newest draw first, each its own element.
 std::vector<HudPart> hud_triangles(
@@ -423,26 +448,28 @@ void move_hud_side(
 }
 
 void move_hud_items(
-    std::span<const std::uint32_t> first, std::vector<DirectVertex>& vertices, float distance
+    std::span<const std::uint32_t> first,
+    std::vector<DirectVertex>& vertices,
+    const HudItemsMove& move
 ) {
     std::vector<HudPart> items = placed_items(first, vertices);
 
     join_overlapping(items);
-    const std::vector<std::pair<float, float>> extent = part_extents(items);
+    const std::vector<PartBox> boxes = part_boxes(items);
 
     // Move each item by its element's place.
     for (std::size_t i = 0; i < items.size(); ++i) {
-        const auto& e = extent[static_cast<std::size_t>(part_root(items, static_cast<int>(i)))];
-        const float mid = (e.first + e.second) / 2.0f;
-
-        // An element whose middle is in the middle third stays.
-        if (std::abs(mid) < kHudMiddle) {
-            continue;
-        }
+        const PartBox& e = boxes[static_cast<std::size_t>(part_root(items, static_cast<int>(i)))];
+        const float x = (e.left + e.right) / 2.0f - move.middle[0];
+        const float y = (e.top + e.bottom) / 2.0f - move.middle[1];
+        // An element whose middle is in the middle third stays, each way by itself.
+        const float across = std::abs(x) < move.band[0] ? 0.0f : std::copysign(move.across, x);
+        const float down = std::abs(y) < move.band[1] ? 0.0f : std::copysign(move.down, y);
 
         // The item's vertices move whole to its side.
         for (std::uint32_t k = first[i]; k < first[i] + 6 && k < vertices.size(); ++k) {
-            vertices[k].x += mid < 0.0f ? -distance : distance;
+            vertices[k].x += across;
+            vertices[k].y += down;
         }
     }
 }

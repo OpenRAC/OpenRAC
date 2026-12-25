@@ -705,7 +705,10 @@ impl Action {
         // The Mods tab's Enhanced graphics (enhanced.rs): with `enhanced_rendering = 1` in the
         // version's settings file the game takes the probe bakes made from the player's levels. Off,
         // nothing is added. On Android too. It needs Vulkan, so an OpenGL pick gives way to it.
-        if self.kind == Kind::Play {
+        // Online play refuses it as it refuses mods, so an online session starts without it.
+        if online {
+            env.push(("OPENRAC_ENHANCED".to_string(), "0".to_string()));
+        } else if self.kind == Kind::Play {
             if let (Some(v), Ok(data)) = (ctx.version, fill("{data}")) {
                 if crate::enhanced::supported(&v.game, &v.name) {
                     let file = crate::differences::settings_file(&crate::saves::data_home(), &v.game, &v.name);
@@ -1412,6 +1415,13 @@ mod tests {
         let plan = play.plan(&Context { platform: Platform::Android, ..ctx(&installed) }).unwrap();
         let probes = crate::enhanced::probes_dir(&data, "pal").display().to_string();
         assert!(plan.args.ends_with(&["--probes".to_string(), probes]), "{:?}", plan.args);
+        assert!(!plan.env.iter().any(|(k, _)| k == "OPENRAC_ENHANCED"));
+        // Online play leaves it off, whatever the setting says.
+        let mut stock = play.clone();
+        stock.id = "play".into();
+        let plan = stock.plan(&Context { option: Some("online"), ..ctx(&installed) }).unwrap();
+        assert!(plan.env.contains(&("OPENRAC_ENHANCED".to_string(), "0".to_string())), "{:?}", plan.env);
+        assert!(!plan.args.iter().any(|a| a == "--probes"), "{:?}", plan.args);
         // It needs Vulkan: an OpenGL pick gives way to it.
         assert_eq!(on(Platform::Windows), None);
         assert_eq!(on(Platform::Android).as_deref(), Some("vulkan"));

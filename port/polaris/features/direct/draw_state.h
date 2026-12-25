@@ -149,9 +149,9 @@ enum class TextureCombine : std::uint8_t {
 };
 
 // A rectangle of the target's 2D pixels, both ends inclusive (the picture's 512 x 448, or an
-// off-screen target's 512 square).
+// off-screen target's 512 square). A split-screen view's may lie past the picture's sides.
 struct PixelRect {
-    std::uint32_t x0 = 0, x1 = 511, y0 = 0, y1 = 447;  // Left, right, top and bottom.
+    std::int32_t x0 = 0, x1 = 511, y0 = 0, y1 = 447;  // Left, right, top and bottom.
 
     bool operator==(const PixelRect&) const = default;
 };

@@ -57,11 +57,17 @@ static const struct map_tables integrity_maps[] = {
 };
 // clang-format on
 
+/* A map's level with one player here is 40 to 49, and ten more with two (50 to 55). */
+#define FIRST_SPLIT_LEVEL 50
+#define SPLIT_LEVELS 10
+
 /* func_L39_0063FDA8 and func_L39_006729B0 read 25 descriptors of 0x80 bytes.
  * Only append the named scalar fields, in guest (little-endian) representation.
  * Each pass covers the rules and every weapon. The server rotates through five
  * interleaved groups of class IDs and the corresponding regional damage globals.
  * 10 + 2 + 33 + 25 * 25 + 30 * 4 fits 800 even on the largest map.
+ * The tables are those of `map`, the loaded program. The map byte is the number the program has
+ * with one player here: consoles with one and with two players must agree in one match.
  * A custom map adds its own proof (mp_map_store.h), so players with other files do not agree. */
 static void integrity_hash(uint8_t reply[32], const uint8_t challenge[42], int map, gaddr gs) {
     const struct map_tables* tables = &integrity_maps[map - 40];
@@ -69,7 +75,8 @@ static void integrity_hash(uint8_t reply[32], const uint8_t challenge[42], int m
     uint8_t data[800 + RAC3_MAP_PROOF];
 
     memcpy(data, challenge, 10);
-    data[10] = (uint8_t)map;
+    /* The split-screen program of a map holds the same sampled data. */
+    data[10] = (uint8_t)(map >= FIRST_SPLIT_LEVEL ? map - SPLIT_LEVELS : map);
     data[11] = (uint8_t)rac3_mp_fix_flags();
     memcpy(data + 12, G(gs + 0x17C), 2);
     memcpy(data + 14, G(gs + 0x180), 30);

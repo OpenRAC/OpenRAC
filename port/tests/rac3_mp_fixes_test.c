@@ -36,6 +36,11 @@ const char* openrac_env_string(const char* name) {
     return NULL;
 }
 
+/* Which maps two players can share is the lobby's to know. */
+void rac3_mp_ui_hold_second_player(gaddr screen) {
+    (void)screen;
+}
+
 /* The independent fair-play test exercises the observation after enqueue. */
 void mp_fairplay_fire(uint32_t player, int weapon, uint32_t stamp) {
     (void)player;

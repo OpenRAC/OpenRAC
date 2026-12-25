@@ -334,26 +334,70 @@ static void write_sample(const struct sample* s, int64_t now) {
     mp_net_srv_u8(s->credit);
 }
 
-/* Keep the same ages, context and flags used by automatic observations. */
+/* Returns how many of `t`'s samples are from the last minute. `flagged` gets how many of those
+ * failed a check. */
+static unsigned recent_samples(const struct track* t, int64_t now, unsigned* flagged) {
+    unsigned n = 0;
+
+    *flagged = 0;
+
+    /* The newest sample is just before `next`. */
+    while (n < t->count) {
+        const struct sample* s = &t->ring[(t->next + HISTORY - n - 1) % HISTORY];
+
+        /* All samples before this one are older still. */
+        if (now - s->ms > 60000) {
+            break;
+        }
+
+        *flagged += s->flags != 0;
+        n++;
+    }
+
+    return n;
+}
+
+/* Keep the same ages, context and flags used by automatic observations. The message has room for
+ * one seat: of a console's two, the one with the most failed checks, then the most samples. */
 void mp_fairplay_evidence(int32_t session) {
     const int64_t now = mp_net_host_ms();
-    for (int slot = 0; slot < SLOTS; ++slot) {
-        const struct track* t = &tracks[slot];
-        if (t->session != session || !room.started || !dme.fair_generation) {
+    int best = -1;
+    unsigned best_count = 0, best_flagged = 0;
+
+    /* Without a match there is nothing to tell. */
+    for (int slot = 0; slot < SLOTS && room.started && dme.fair_generation; ++slot) {
+        /* Another console's seat. */
+        if (tracks[slot].session != session) {
             continue;
         }
-        unsigned n = 0;
-        while (n < t->count && now - t->ring[(t->next + HISTORY - n - 1) % HISTORY].ms <= 60000) {
-            n++;
+
+        unsigned flagged;
+        const unsigned count = recent_samples(&tracks[slot], now, &flagged);
+
+        /* The first seat stands unless the second one shows more. */
+        if (best < 0 || flagged > best_flagged || (flagged == best_flagged && count > best_count)) {
+            best = slot;
+            best_count = count;
+            best_flagged = flagged;
         }
+    }
+
+    /* The player was seen in this match. */
+    if (best >= 0) {
+        const struct track* t = &tracks[best];
+
         mp_net_srv_i32((int32_t)dme.fair_generation);
-        mp_net_srv_u8(slot);
-        mp_net_srv_u8((int)n);
-        for (; n > 0; --n) {
+        mp_net_srv_u8(best);
+        mp_net_srv_u8((int)best_count);
+
+        /* Oldest first. */
+        for (unsigned n = best_count; n > 0; --n) {
             write_sample(&t->ring[(t->next + HISTORY - n) % HISTORY], now);
         }
+
         return;
     }
+
     mp_net_srv_i32(0);
     mp_net_srv_u8(0);
     mp_net_srv_u8(0);

@@ -986,6 +986,16 @@ static void fill_game(openrac_front_game* out, const listed_game* game) {
     rac3_front_copy(out->host, sizeof out->host, game->host);
     rac3_front_write_map_name(out->map_name, sizeof out->map_name, out->map, policy->custom);
     rac3_front_copy(out->mode_name, sizeof out->mode_name, rac3_front_mode_name(out->mode, 0));
+
+    /* Of the reasons against joining, this one is this console's alone. */
+    if (mp_net_map_seats(out->map) < rac3_front_seats()) {
+        out->flags |= OPENRAC_FRONT_GAME_REFUSED;
+        reason = "Two players cannot share the screen on this map.";
+    } else if (policy->custom != 0 && rac3_front_seats() > 1) {
+        out->flags |= OPENRAC_FRONT_GAME_REFUSED;
+        reason = "Custom maps are for one player on each console.";
+    }
+
     rac3_front_copy(out->reason, sizeof out->reason, reason != NULL ? openrac_say(reason) : "");
     describe_rules(out->rules, sizeof out->rules, &game->ad);
 
@@ -1166,7 +1176,6 @@ static void follow_room(void) {
 /* Fills the players of the game's room, a row for each seat. */
 static void fill_seats(openrac_front_state* state) {
     int count = 0;
-    int32_t before = 0;
     int seats_here = 0;
 
     for (int slot = 0; slot < rac3_room_width() && slot < RAC3_ROOM_MAX; slot++) {
@@ -1179,7 +1188,8 @@ static void fill_seats(openrac_front_state* state) {
         openrac_front_person* person = &g_people[count++];
         const live_player* live = live_by_session(player->session);
         const char* hex = live != NULL ? live->hex : "";
-        const int second = player->session == before;
+        /* Its slot need not be the one after the first's. */
+        const int second = rac3_room_slot_local(slot) == 1;
         char name[33];
 
         copy_player(name, sizeof name, player->name, sizeof player->name);
@@ -1235,7 +1245,6 @@ static void fill_seats(openrac_front_state* state) {
         const member* seat = mp_net_room_member(player->session);
 
         person->flags |= seat != NULL && seat->away ? OPENRAC_FRONT_AWAY : 0u;
-        before = player->session;
     }
 
     state->people = g_people;
@@ -1243,6 +1252,8 @@ static void fill_seats(openrac_front_state* state) {
     state->match.can_ready = seats_here > 0;
 }
 
+/* Lists the skins to choose from. Both players on a console play with the account of the first,
+ * so both may wear what that account has. */
 static void fill_skins(openrac_front_state* state) {
     static char names[32][32];
     static const char* pointers[32];

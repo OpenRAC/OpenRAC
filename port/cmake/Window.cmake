@@ -111,6 +111,8 @@ openrac_add_test(controls SOURCES tests/controls_test.cpp game/common/controls_s
                           INCLUDES . game/common LIBS openrac_platform)
 # Which gamepad plays on which port (platform/input.h).
 openrac_add_test(input_ports SOURCES tests/input_ports_test.cpp INCLUDES . LIBS openrac_platform)
+# Two players sharing the screen, each with their own controller or keyboard (platform/input.h).
+openrac_add_test(input_two_players INCLUDES . LIBS openrac_platform)
 # The game's motor commands as a gamepad plays them (platform/rumble.h).
 openrac_add_test(rumble SOURCES tests/rumble_test.cpp INCLUDES . LIBS openrac_platform)
 # Start+Select opens the menu, which the game never sees (platform/menu_chord.h).

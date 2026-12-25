@@ -1118,6 +1118,40 @@ void openrac_game_set_motors(int port, int small_motor, int large_motor) {
     });
 }
 
+void openrac_game_local_players(int count) {
+    c_boundary::call("openrac_game_local_players", [&] {
+#ifdef OPENRAC_FRONTEND
+        // Only the window has controllers to share out.
+        if (g_window) {
+            frontend::set_local_players(count);
+        }
+#endif
+        (void)count;
+    });
+}
+
+int openrac_game_player_input(int port, char* name, int size) {
+    // The name is empty even when the window's answer stops at an exception.
+    put_option_text("", name, size);
+
+    return c_boundary::call("openrac_game_player_input", 0, [&]() -> int {
+#ifdef OPENRAC_FRONTEND
+        // Only the window has players with something to play on.
+        if (g_window) {
+            std::string controller;
+            const int input = frontend::player_input(port, controller);
+
+            put_option_text(controller, name, size);
+            return input;
+        }
+#endif
+        (void)port;
+        (void)name;
+        (void)size;
+        return 0;
+    });
+}
+
 int openrac_game_pad(int port, uint16_t* buttons, uint8_t analog[4]) {
     return c_boundary::call("openrac_game_pad", 0, [&]() -> int {
 #ifdef OPENRAC_FRONTEND

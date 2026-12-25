@@ -26,9 +26,11 @@
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
+#include "openrac/mp_ui.h"
 #include "openrac/ui.h"
 #include "rac3_version.h"
 #include "save_marks.h"
+#include "split_view.h"
 #include "textures.h"
 #include "ui2d.h"
 #include "ui_adapter.h"
@@ -322,8 +324,54 @@ MP_HUD(mp_func_L39_0059CB38, mp_func_L39_0059CD28, mp_func_L39_0059C910)
  * width to its own places. */
 static int match_side(void) {
     float width, height;
+    Rac3SplitCanvas view;
+
+    /* A split-screen view has its own width, whatever the HUD's setting. */
+    if (rac3_split_canvas(&view)) {
+        return (int)view.side;
+    }
 
     return mp_hud_size(&width, &height) ? (int)mp_hud_side(width) : 0;
+}
+
+/* How far down the lines at a view's bottom go: 0 but in a split-screen view taller than the game's.
+ */
+static float match_down(void) {
+    Rac3SplitCanvas view;
+
+    return rac3_split_canvas(&view) ? view.down : 0.0f;
+}
+
+/* Draws a map's HUD screens through `game`: a view's, or once over both views of a split screen,
+ * where each player gets the match's part at the edge of their own view. */
+static int draw_screens(int view, int (*game)(int)) {
+    int result = 0;
+
+    /* The split screen's own frame, left out, ends here. */
+    rac3_ui2d_split_frame(0);
+
+    if (!rac3_split_over()) {
+        rac3_split_part(RAC3_SPLIT_HUD);
+        openrac_ui_place_begin(match_side());
+        result = game(view);
+        openrac_ui_place_end();
+        return result;
+    }
+
+    /* The same screens, in each of the two views. */
+    for (int player = 0; player < 2; ++player) {
+        /* The chat's writing page takes the whole view. */
+        if (openrac_online.match && openrac_online.hud.visible
+            && openrac_online.hud.editor[player].open) {
+            continue;
+        }
+
+        rac3_split_over_view(player);
+        result = game(view);
+    }
+
+    rac3_split_over_view(-1);
+    return result;
 }
 
 /* The group of elements in a GUI page's slot (frontbin's func_003E60C8 draws them in turn). */
@@ -367,8 +415,11 @@ static void centre_captures(gaddr page) {
  * (mp_map_moby_position.c), which kept the timer and the score it covers from their side. */
 static void draw_element(gaddr element, gaddr page, void (*game)(int, int)) {
     enum {
+        SLOT_PANELS = 0x00,
         SLOT_HEALTH = 0x07,
+        SLOT_TIMER = 0x16,
         SLOT_MAP = 0x17,
+        SLOT_SCORES = 0x18,
         SLOT_MATCH = 0x19
     };
 
@@ -377,8 +428,32 @@ static void draw_element(gaddr element, gaddr page, void (*game)(int, int)) {
     }
 
     /* A group's own parts are drawn through here too, and keep the hold. */
-    const int middle =
-        element == page_slot(page, SLOT_HEALTH) || element == page_slot(page, SLOT_MAP);
+    const int health = element == page_slot(page, SLOT_HEALTH);
+    Rac3SplitCanvas view;
+    /* A split-screen view's scoreboard stays one table, in the middle. */
+    const int scores = element == page_slot(page, SLOT_SCORES) && rac3_split_canvas(&view);
+    const int middle = scores || element == page_slot(page, SLOT_MAP);
+
+    /* The panels the game puts beside two players' views have no place in the port's. */
+    if (rac3_split_over() && element == page_slot(page, SLOT_PANELS)) {
+        return;
+    }
+
+    /* The health still goes up to the edge of a tall split-screen view. */
+    if (health) {
+        openrac_ui_place_hold_across(1);
+    }
+
+    /* The clock's place on the whole screen is in one player's view alone. */
+    const int timer = rac3_split_over() && element == page_slot(page, SLOT_TIMER);
+
+    if (timer) {
+        rac3_split_over_timer(1);
+    }
+
+    if (scores) {
+        rac3_split_scoreboard(1);
+    }
 
     if (middle) {
         openrac_ui_place_hold(1);
@@ -388,6 +463,18 @@ static void draw_element(gaddr element, gaddr page, void (*game)(int, int)) {
 
     if (middle) {
         openrac_ui_place_hold(0);
+    }
+
+    if (scores) {
+        rac3_split_scoreboard(0);
+    }
+
+    if (timer) {
+        rac3_split_over_timer(0);
+    }
+
+    if (health) {
+        openrac_ui_place_hold_across(0);
     }
 }
 
@@ -401,9 +488,9 @@ static void draw_element(gaddr element, gaddr page, void (*game)(int, int)) {
             return 0;                                                                              \
         }                                                                                          \
         const int kills = lost ? mp_panel_feed_raise(MP_PANEL_LOST_LINES) : 0;                     \
-        rac3_ui2d_text_shift((float)-match_side());                                                \
+        rac3_ui2d_text_shift((float)-match_side(), match_down());                                  \
         const int result = name##__game();                                                         \
-        rac3_ui2d_text_shift(0);                                                                   \
+        rac3_ui2d_text_shift(0, 0);                                                                \
         if (lost) {                                                                                \
             mp_panel_feed_raise(kills);                                                            \
         }                                                                                          \
@@ -415,11 +502,7 @@ static void draw_element(gaddr element, gaddr page, void (*game)(int, int)) {
 )                                                                                                  \
     MP_HUD(mp_func_L##m##_##sprite, mp_func_L##m##_##gradient, mp_func_L##m##_##tex0)              \
     int mp_func_L##m##_##screens(int view) {                                                       \
-        rac3_ui2d_split_screens();                                                                 \
-        openrac_ui_place_begin(match_side());                                                      \
-        const int result = mp_func_L##m##_##screens##__game(view);                                 \
-        openrac_ui_place_end();                                                                    \
-        return result;                                                                             \
+        return draw_screens(view, mp_func_L##m##_##screens##__game);                               \
     }                                                                                              \
     void mp_func_L##m##_##element(int item, int page) {                                            \
         draw_element((gaddr)item, (gaddr)page, mp_func_L##m##_##element##__game);                  \

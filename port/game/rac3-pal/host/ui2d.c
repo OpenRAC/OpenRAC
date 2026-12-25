@@ -67,6 +67,7 @@
 #include "openrac/ui.h"
 #include "rac3_screen.h"
 #include "scope_sides.h"
+#include "split_view.h"
 #include "textures.h"
 #include "ui_adapter.h"
 
@@ -139,11 +140,12 @@ void rac3_ui2d_hud_size(const Rac3Ui2d* u, int tex, int* tw, int* th) {
     *th = 1 << GREF(uint8_t, image + 7u);
 }
 
-/* How far right the maps' prints move (rac3_ui2d_text_shift). */
-static float text_shift;
+/* How far right and down the maps' prints move (rac3_ui2d_text_shift). */
+static float text_shift, text_drop;
 
-void rac3_ui2d_text_shift(float x) {
+void rac3_ui2d_text_shift(float x, float y) {
     text_shift = x;
+    text_drop = y;
 }
 
 /* The picture that slides, in the game's 2D pixels (rac3_ui2d_slide): 0 wide for none. */
@@ -161,64 +163,28 @@ static int is_slide(int x, int w) {
            && fabsf((float)w - slide_width) <= 1.0f;
 }
 
-/* The width of the picture the split screen's frame is laid out on, in the game's 2D pixels. */
-#define SPLIT_WIDTH 512.0f
+/* Whether the split screen's own frame is being drawn (rac3_ui2d_split_frame). */
+static int split_frame;
 
-/* What of the split screen's frame is being drawn (rac3_ui2d_split_panels, _screens). */
-static enum {
-    SPLIT_NONE,
-    SPLIT_PANELS,
-    SPLIT_PATTERNS
-} split_part;
-
-void rac3_ui2d_split_panels(int on) {
-    split_part = on ? SPLIT_PANELS : SPLIT_NONE;
-}
-
-void rac3_ui2d_split_screens(void) {
-    /* The screens of one player's view, and of a match without a split screen, have no panels. */
-    if (split_part != SPLIT_NONE) {
-        split_part = SPLIT_PATTERNS;
-    }
-}
-
-/* The width the picture gained on each side, in the game's 2D pixels: 0 at 4:3, where the frame
- * stays the game's. */
-static float split_panel_side(void) {
-    return (openrac_game_picture_wider() - 1.0f) * SPLIT_WIDTH * 0.5f;
-}
-
-/* Moves a quad of the split screen's frame out to its side: `x` and `y` are its corners in the
- * game's 2D pixels, `side` split_panel_side's. The upper player's panel is right of its view and
- * goes right, the lower one's left; one across the whole width reaches both edges. */
-static void split_panel_place(float x[4], const float y[4], float side) {
-    const float left = fminf(fminf(x[0], x[1]), fminf(x[2], x[3]));
-    const float right = fmaxf(fmaxf(x[0], x[1]), fmaxf(x[2], x[3]));
-    /* The game's boxes stop a pixel short of what they cover. */
-    const int across = left <= 1.0f && right >= SPLIT_WIDTH - 2.0f;
-    const float middle = (float)GREF(int16_t, rac3_ui_frame() + 0x152u) * 0.5f;
-    const int upper = (y[0] + y[1] + y[2] + y[3]) * 0.25f < middle;
-
-    /* The ends of a line across go out both ways, every corner of a panel one way. */
-    for (int i = 0; i < 4; ++i) {
-        const int out = across ? x[i] > SPLIT_WIDTH * 0.5f : upper;
-
-        x[i] += out ? side : -side;
-    }
+void rac3_ui2d_split_frame(int on) {
+    split_frame = on;
 }
 
 int rac3_ui2d_draw_quad(openrac_ui_quad* quad) {
-    /* The HUD's screens place their own quads. */
-    if (split_part == SPLIT_PANELS) {
-        split_panel_place(quad->x, quad->y, split_panel_side());
-    }
-
-    return openrac_ui_draw_quad(quad);
+    /* Left out: the port's views leave no room round them. */
+    return split_frame ? 1 : openrac_ui_draw_quad(quad);
 }
 
 /* Whether a glyph lies outside the chip's used window, whose sides go out with a line that is moved
  * into a wide picture's margin. */
 static int glyph_outside(int x0, int y0, int x1, int y1) {
+    Rac3SplitCanvas view;
+
+    /* A split-screen view reaches past the screen, and the layer cuts what it draws to the view. */
+    if (rac3_split_canvas(&view)) {
+        return 0;
+    }
+
     const int moved = (int)(text_shift * 16.0f);
     const int left = 0x7000 + (moved < 0 ? moved : 0);
     const int right = 0x9000 + (moved > 0 ? moved : 0);
@@ -545,6 +511,25 @@ static float s_cut[4];
 static void record_scissor(gaddr cursor, int x0, int x1, int y0, int y1) {
     const int w = GREF(int16_t, rac3_ui_frame() + 0x150u) - 1;
     const int h = GREF(int16_t, rac3_ui_frame() + 0x152u) - 1;
+
+    Rac3SplitCanvas view;
+
+    /* A split-screen view reaches past what the game cuts it to: a cut that stops there is open on
+     * that side. The layer cuts everything to the view itself. */
+    if (rac3_split_canvas(&view)) {
+        const float open = 4096.0f;
+        const float cut[4] =
+            {(float)x0 <= view.cut[0] ? -open : (float)x0,
+             (float)y0 <= view.cut[1] ? -open : (float)y0,
+             (float)(x1 + 1) >= view.cut[2] ? open : (float)(x1 + 1),
+             (float)(y1 + 1) >= view.cut[3] ? open : (float)(y1 + 1)};
+
+        rac3_ui_adapter_install();
+        anchor_at(cursor);
+        memcpy(s_cut, cut, sizeof(s_cut));
+        openrac_ui_scissor(cut);
+        return;
+    }
 
     x0 = x0 < 0 ? 0 : x0;
     y0 = y0 < 0 ? 0 : y0;
@@ -1200,6 +1185,56 @@ static int scope_quarter(const openrac_game_ui_rect* quarter, gaddr cursor, uint
     return drawn;
 }
 
+/* The width of the scope's lens for its height: the game's whole screen, 512 by 448. */
+#define SCOPE_SHAPE (512.0f / 448.0f)
+
+/* Draws a quarter of the scope in a split-screen view, which has another shape than the screen: the
+ * lens keeps its own in the middle of the view, and its outer edge goes on to the view's edges. `w`
+ * and `h` are the game's: they run from the outer corner in. False when the window does not draw
+ * it. */
+static int scope_view_quarter(
+    const Rac3SplitCanvas* view,
+    gaddr cursor,
+    int w,
+    int h,
+    const int texels[4],
+    uint32_t rgba,
+    unsigned long long tex0
+) {
+    float left, right;
+
+    rac3_view_sides(&left, &right);
+
+    /* The view's half and the lens's, in the canvas's pixels. */
+    const float half_w = (right - left) * 0.5f / view->scale;
+    const float half_h = view->height * 0.5f + view->down;
+    const float lens_h = fminf(half_h, half_w / SCOPE_SHAPE);
+    const float lens_w = lens_h * SCOPE_SHAPE;
+    const int from_x = w > 0 ? -1 : 1, from_y = h > 0 ? -1 : 1;
+    const int x = (int)(view->width * 0.5f), y = (int)(view->height * 0.5f);
+    const int lens_x = x + from_x * (int)lens_w, lens_y = y + from_y * (int)lens_h;
+    const int edge_x = x + from_x * (int)(half_w + 1.0f),
+              edge_y = y + from_y * (int)(half_h + 1.0f);
+    const int u = texels[0], v = texels[1], uw = texels[2], vh = texels[3];
+    openrac_game_ui_rect q;
+
+    anchor_at(cursor);
+    textured_rect(&q, lens_x, lens_y, x - lens_x, y - lens_y, u, v, uw, vh, rgba, tex0);
+    int drawn = send_textured(&q, cursor, 0);
+
+    /* Beside the lens, the texels of its side edge. */
+    textured_rect(&q, edge_x, lens_y, lens_x - edge_x, y - lens_y, u, v, 0, vh, rgba, tex0);
+    drawn = drawn && send_textured(&q, cursor, 0);
+
+    /* Above or below it, those of its corner, where a tall view goes on. */
+    if (half_h - lens_h > 1.0f) {
+        textured_rect(&q, edge_x, edge_y, x - edge_x, lens_y - edge_y, u, v, 0, 0, rgba, tex0);
+        drawn = drawn && send_textured(&q, cursor, 0);
+    }
+
+    return drawn;
+}
+
 /* The lines of the buffer the scope reads the frame from: PAL's shows its 448 lines on 512. */
 #ifdef RAC3_NTSC
 #define SCOPE_LINES 448.0f
@@ -1227,6 +1262,14 @@ static int scope_quad(
     if (((tex0 >> 20) & 0x3Fu) >= 0x13u) {
         const uint32_t how = g_scope_quarters++ < 4 ? 0u : OPENRAC_UI_MASK;
         openrac_game_ui_rect q;
+        Rac3SplitCanvas view;
+
+        /* One of two players' views draws the first four only. */
+        if (rac3_split_canvas(&view)) {
+            const int texels[4] = {u, v, uw, vh};
+
+            return scope_view_quarter(&view, cursor, w, h, texels, rgba, tex0);
+        }
 
         textured_rect(&q, x, y, w, h, u, v, uw, vh, rgba, tex0);
         return scope_quarter(&q, cursor, how);
@@ -1843,6 +1886,35 @@ void func_0038B310(int y0, int y1, int x0, int x1, unsigned long long c) {
     }
 }
 
+/* Whether a box covers the whole canvas of the split-screen view being drawn. */
+static int split_covered(int x0, int y0, int x1, int y1) {
+    Rac3SplitCanvas view;
+
+    return rac3_split_canvas(&view) && x0 <= 0 && y0 <= 0 && (float)x1 >= view.width
+           && (float)y1 >= view.height;
+}
+
+/* Fills the whole window with `rgba`, or in a split screen the view being drawn: one player's flash
+ * or fade is not the other's. */
+static void fill_all(uint32_t rgba, int blend) {
+    float left, right;
+    Rac3SplitCanvas view;
+
+    /* Outside a view the whole window is filled, past the picture's sides too. */
+    if (!rac3_split_canvas(&view)) {
+        openrac_frame_fill(NULL, rgba, blend | OPENRAC_PICTURE_WHOLE);
+        return;
+    }
+
+    /* The view's height is its canvas's with what lies above and below it. */
+    const float half = (view.height * 0.5f + view.down) * view.scale;
+
+    rac3_view_sides(&left, &right);
+    const float rect[4] = {left, view.middle_y - half, right, view.middle_y + half};
+
+    openrac_frame_fill(rect, rgba, blend);
+}
+
 /* A flat box over the whole screen, drawn after the game set ALPHA_1 to add, subtract or darken
  * (rac3_flat_box_blend), such as the Nitro blast's flash (grey 0x80 added at alpha 0x80). It is
  * drawn as a fill of the whole window with that blend, so the picture gets brighter as on the
@@ -1859,12 +1931,12 @@ static int blended_box(gaddr cursor, int y0, int y1, int x0, int x1, unsigned lo
     const int h = GREF(int16_t, rac3_ui_frame() + 0x152u);
 
     /* Only a box over the whole screen is a fill. */
-    if (x0 > 0 || y0 > 0 || x1 < w || y1 < h) {
+    if (!split_covered(x0, y0, x1, y1) && (x0 > 0 || y0 > 0 || x1 < w || y1 < h)) {
         return 0;
     }
 
     anchor_at(cursor);
-    openrac_frame_fill(NULL, (uint32_t)c, blend | OPENRAC_PICTURE_WHOLE);
+    fill_all((uint32_t)c, blend);
 
     return 1;
 }
@@ -1905,7 +1977,7 @@ static int darken(gaddr cursor, gaddr packet, int r, int g, int b, int a) {
     const uint32_t rgba = ((uint32_t)r & 0xFFu) | (((uint32_t)g & 0xFFu) << 8)
                           | (((uint32_t)b & 0xFFu) << 16) | (((uint32_t)a & 0xFFu) << 24);
     anchor_at(cursor);
-    openrac_frame_fill(NULL, rgba, OPENRAC_BLEND_MIX | OPENRAC_PICTURE_WHOLE);
+    fill_all(rgba, OPENRAC_BLEND_MIX);
 
     return 1;
 }
@@ -3113,8 +3185,10 @@ static int port_labels;
              mp_func_L##m##_##team_colour,                                                         \
              mp_func_L##m##_##flat_box_one};                                                       \
         port_labels = 1;                                                                           \
+        rac3_split_part(RAC3_SPLIT_PANELS);                                                        \
         mp_ping_view(m, local, &hud);                                                              \
         mp_chat_view(local, &hud);                                                                 \
+        rac3_split_part(RAC3_SPLIT_HUD);                                                           \
         port_labels = 0;                                                                           \
     }                                                                                              \
     int mp_func_L##m##_##scissor(int x0, int x1, int y0, int y1) {                                 \
@@ -3143,6 +3217,7 @@ static int port_labels;
         float a11                                                                                  \
     ) {                                                                                            \
         a0 += text_shift;                                                                          \
+        a1 += text_drop;                                                                           \
         note_text(a0, a1, (gaddr)a5, a6);                                                          \
         const gaddr cursor = MP_MAP_CURSOR;                                                        \
         const Print p = print_begin(cursor, &kMpMenuFonts);                                        \
@@ -3169,6 +3244,7 @@ static int port_labels;
         float a11                                                                                  \
     ) {                                                                                            \
         a0 += text_shift;                                                                          \
+        a1 += text_drop;                                                                           \
         note_text(a0, a1, (gaddr)a5, a6);                                                          \
         const gaddr cursor = MP_MAP_CURSOR;                                                        \
         const Print p = print_begin(cursor, &kMpMenuFonts);                                        \

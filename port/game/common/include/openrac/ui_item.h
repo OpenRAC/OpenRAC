@@ -45,6 +45,9 @@ typedef struct openrac_game_ui_image {
 /* The quad's alpha alone replaces the target's; its colour is not drawn (a mask for what is drawn
  * after by the target's alpha: openrac_frame_zoom). */
 #define OPENRAC_UI_MASK 64u
+/* The quad belongs to one view of a split screen (`view`), which may reach past the screen's sides
+ * in a wider picture: it is cut to the view, and placed within it. */
+#define OPENRAC_UI_VIEW 128u
 
 /* A quad of the 2D layer: four corners in strip order (0-1-2, 1-2-3) in the game's screen pixels,
  * from the top left of the screen the game draws its 2D in (`screen_width` x `screen_height`: 512 x
@@ -65,6 +68,10 @@ typedef struct openrac_game_ui_item {
      * wider picture). 0: drawn where it is. */
     float side;
     uint32_t place;
+    /* With OPENRAC_UI_VIEW: the view's x0, y0, x1, y1 in the screen's pixels. An element of a
+     * placement then goes out from the view's middle third, `side` across and `down` up or down. */
+    float view[4];
+    float down;
 } openrac_game_ui_item;
 
 #ifdef __cplusplus

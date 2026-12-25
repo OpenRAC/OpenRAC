@@ -223,9 +223,17 @@ static const struct {
  * array of the remote players' 0x4DC0-byte structs (D_00315040 in map 40; slot s at + s * 0x4DC0, the
  * game's eight end where the next table of the program begins), then the program's own per-slot
  * tables (SLOT_A..D; the same instructions name other addresses in each program): level 39 and the
- * maps 40-53 (the split-screen 54 and 55 are never online). */
+ * maps 40-53, and on NTSC-U 54 and 55. PAL's disc has no split-screen programs of maps 44 and 45
+ * the port can load. */
 #define PROGRAM_FIRST 39
+#ifdef RAC3_NTSC
+#define PROGRAM_LAST 55
+#else
 #define PROGRAM_LAST 53
+#endif
+
+/* The split-screen program of a map has its later data this much higher than the map's own. */
+#define SPLIT_SHIFT 0x11000u
 
 #define PROG_TABLES 7 /* the IN_PROG tables, in WIDE_TABLES order */
 
@@ -367,6 +375,28 @@ static const struct {
       RAC3_LADDR(53, 0x003B29E0u),
       RAC3_LADDR(53, 0x002493C0u),
       RAC3_LADDR(53, 0x00276000u)}},
+#ifdef RAC3_NTSC
+    /* 54 and 55, from the rows of 44 and 45. As in every NTSC-U row, the remote players' structs
+     * are unknown. */
+    {RAC3_LADDR(44, 0x00249320u),
+     RAC3_LADDR(44, 0x0034F160u) + SPLIT_SHIFT,
+     {0,
+      RAC3_LADDR(44, 0x002410F8u),
+      RAC3_LADDR(44, 0x002496C0u),
+      RAC3_LADDR(44, 0x00290078u) + SPLIT_SHIFT,
+      RAC3_LADDR(44, 0x003A1760u) + SPLIT_SHIFT,
+      RAC3_LADDR(44, 0x00249440u),
+      RAC3_LADDR(44, 0x00265040u) + SPLIT_SHIFT}},
+    {RAC3_LADDR(45, 0x002492A0u),
+     RAC3_LADDR(45, 0x0034F120u) + SPLIT_SHIFT,
+     {0,
+      RAC3_LADDR(45, 0x002410F8u),
+      RAC3_LADDR(45, 0x00249658u),
+      RAC3_LADDR(45, 0x00290038u) + SPLIT_SHIFT,
+      RAC3_LADDR(45, 0x003A19A0u) + SPLIT_SHIFT,
+      RAC3_LADDR(45, 0x002493C0u),
+      RAC3_LADDR(45, 0x00265000u) + SPLIT_SHIFT}},
+#endif
 };
 
 /* Active walk width, from WIDE_GAME through rac3_mp_wide_limit(). */

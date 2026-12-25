@@ -131,7 +131,7 @@ int mp_invite_answer(uint64_t id, int accept) {
         mp_net_srv_i32((int32_t)id);
 
         if (accept) {
-            mp_net_srv_u8(mp_net_local_players());
+            mp_net_srv_u8(mp_net_ask_players());
         }
 
         mp_net_srv_end();
@@ -155,7 +155,7 @@ int mp_friend_join(int32_t session) {
             begin_join(1);
             mp_net_srv_begin(PACKET_INVITE, 3);
             mp_net_srv_i32(session);
-            mp_net_srv_u8(mp_net_local_players());
+            mp_net_srv_u8(mp_net_ask_players());
             mp_net_srv_end();
             return 1;
         }
@@ -426,7 +426,8 @@ static int best_match(int locals) {
         const int mode = (game->ad.field3 >> 11) & 3;
 
         if (mode > 2 || (match.mode >= 0 && match.mode != mode) || game->max > mp_net_max_players()
-            || seats < locals || game->ad.status >= 2 || p->custom != 0
+            || seats < locals || locals > mp_net_map_seats(mp_net_advert_map(&game->ad))
+            || game->ad.status >= 2 || p->custom != 0
             || (p->revision && !mp_filters_open(p, game->max))) {
             continue;
         }

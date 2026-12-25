@@ -871,6 +871,71 @@ void test_hud_placement_takes_its_scissor_along() {
     CHECK(painter.draws()[1].state.scissor.x0 == 20 && painter.draws()[1].state.scissor.x1 == 99);
 }
 
+// An item of a split-screen view is cut to the view, past the screen's sides too, and goes out from
+// the view's own middle third, up and down as well as across; its own box moves with it.
+void test_split_view_placement() {
+    TexturePool textures;
+    UiPainter painter(textures);
+    FrameRecording r;
+
+    // The left view of a wider picture, 356 by 448, whose canvas is 170 by 112 around (78, 224).
+    const auto viewed = [](const std::array<float, 4>& rect, std::uint32_t place) {
+        UiItem item = placed_item(rect, place, place != 0 ? 93.0f : 0.0f);
+        constexpr float kView[4] = {-100.0f, 0.0f, 256.0f, 448.0f};
+
+        item.flags |= kUiItemView;
+        item.down = place != 0 ? 168.0f : 0.0f;
+        std::copy(std::begin(kView), std::end(kView), item.view);
+
+        return item;
+    };
+
+    // The canvas's top left, its middle, its right edge at mid height, and one cut to its own box.
+    r.ui_items =
+        {viewed({-7.0f, 168.0f, 3.0f, 178.0f}, 1),
+         viewed({73.0f, 219.0f, 83.0f, 229.0f}, 1),
+         viewed({153.0f, 219.0f, 163.0f, 229.0f}, 1),
+         viewed({73.0f, 260.0f, 93.0f, 280.0f}, 2)};
+    r.ui_items[3].flags |= kUiItemClip;
+    constexpr float kBox[4] = {78.0f, 265.0f, 512.0f, 270.0f};
+
+    std::copy(std::begin(kBox), std::end(kBox), r.ui_items[3].clip);
+    std::vector<FrameSplice> splices;
+
+    // Each item becomes a command of its own.
+    for (std::uint32_t i = 0; i < r.ui_items.size(); ++i) {
+        FrameCommand command;
+
+        command.op = FrameOp::UiItem;
+        command.index = i;
+        r.commands.push_back(command);
+        splices.push_back({0, i});
+    }
+
+    painter.run(r, splices);
+    CHECK(painter.vertices().size() == 24 && painter.draws().size() == 1);
+
+    // The vertices are only read when all the items' are there.
+    if (painter.vertices().size() != 24 || painter.draws().size() != 1) {
+        return;
+    }
+
+    const auto at = [&](std::size_t vertex, float x, float y) {
+        const DirectVertex& v = painter.vertices()[vertex];
+
+        return near(v.x, x / 256.0f - 1.0f) && near(v.y, 1.0f - y / 224.0f);
+    };
+
+    CHECK(at(0, -100.0f, 0.0f));
+    CHECK(at(6, 73.0f, 219.0f));
+    CHECK(at(12, 246.0f, 219.0f));
+    // Cut on the left, above and below, then moved down only.
+    CHECK(at(18, 78.0f, 433.0f) && at(22, 93.0f, 438.0f));
+    const PixelRect& cut = painter.draws()[0].state.scissor;
+
+    CHECK(cut.x0 == -100 && cut.x1 == 255 && cut.y0 == 0 && cut.y1 == 447);
+}
+
 // Checks that the text frame drawn by `painter` became one fan around the middle, from the bars'
 // outer edges.
 void check_the_fan(const UiPainter& painter) {
@@ -1185,6 +1250,7 @@ int main() {
     test_flat_item_to_the_edges();
     test_recorded_native_hud_placement();
     test_hud_placement_takes_its_scissor_along();
+    test_split_view_placement();
     test_text_frame_corners_are_round();
     test_recorded_depth_fill_takes_a_quads_depth();
     test_recorded_panel_scissor();

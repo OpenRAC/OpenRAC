@@ -48,6 +48,7 @@ enum setting_id {
     MARKERS,
     BADGES,
     SPEAKERS,
+    BESIDE,
     PHRASE_HEADING,
     PHRASE_FIRST,
     WHEEL_HEADING = PHRASE_FIRST + MESSAGES,
@@ -256,6 +257,13 @@ static const preference options[] = {
     ),
     [SPEAKERS] = SWITCH(
         DISPLAY, "game_voice_overlay", "SHOW SPEAKERS", "Show who is speaking during a game.", 1
+    ),
+    [BESIDE] = SWITCH(
+        DISPLAY,
+        "game_split_screen",
+        "SIDE BY SIDE SPLIT SCREEN",
+        "Put two players' views side by side, not one above the other.",
+        0
     )
 };
 

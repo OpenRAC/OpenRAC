@@ -1578,6 +1578,10 @@
       "is": "0024BE04",
       "why": "the same instruction of the same code: func_L39_00589538 (NTSC-U func_L39_005883C8) +0x9C, 5 of 5 places agree"
     },
+    "L39:00481AC0": {
+      "is": "00481B80",
+      "why": "view_layout_table (Veldin's 0x002C5070) as mp/release_names.json carries it"
+    },
     "L39:00575CC8": {
       "is": "00574F88",
       "why": "the level program's entry (its ELF header: PAL 0x00575CC8, NTSC-U 0x00574F88)"

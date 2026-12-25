@@ -96,6 +96,8 @@ struct UiItem {
     // The HUD's placement (openrac_game_ui_item::side, ::place): 0 none.
     float side = 0.0f;
     std::uint32_t place = 0;  // The HUD's place; 0 none.
+    float view[4] = {};       // With kUiItemView: the split-screen view it belongs to.
+    float down = 0.0f;        // With kUiItemView: how far its place goes up or down.
 };
 
 // UiItem::flags: a glyph (drawn from its distance field), flat (no image), shaded between the
@@ -108,5 +110,9 @@ inline constexpr std::uint32_t kUiItemClip = 8;
 inline constexpr std::uint32_t kUiItemNearest = 16;
 inline constexpr std::uint32_t kUiItemRepeat = 32;
 inline constexpr std::uint32_t kUiItemMask = 64;
+
+// UiItem::flags: part of one view of a split screen (`view`), which may reach past the screen's
+// sides: cut to the view and placed within it.
+inline constexpr std::uint32_t kUiItemView = 128;
 
 }  // namespace openrac::renderer

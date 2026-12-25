@@ -152,7 +152,7 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
      "the probe baker's Embree uses at most this instruction set (sse2, sse4.2, avx, avx2, avx512); the baker pin tests set sse2"},
     {Var::Enhanced, "OPENRAC_ENHANCED",
      Kind::Flag, Truth::One, "on when OPENRAC_PROBE_GI names a bake",
-     "enhanced rendering: 1 turns it on, any other value off"},
+     "enhanced rendering: 1 turns it on, any other value off; it wins over the setting"},
     {Var::FocusedPacing, "OPENRAC_FOCUSED_PACING",
      Kind::Flag, Truth::Set, "off",
      "frames paced as a focused window's in the background too (no hold to the tick)"},

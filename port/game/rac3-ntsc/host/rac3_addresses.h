@@ -650,6 +650,8 @@
 #define RAC3_LADDR_39_0x00352D00u 0x00352E00u
 /* the same instruction of the same code: func_L39_0067A4E0 (NTSC-U func_L39_00677AE8) +0x14, 1 of 1 places agree */
 #define RAC3_LADDR_39_0x00352D10u 0x00352E10u
+/* view_layout_table (Veldin's 0x002C5070) as mp/release_names.json carries it */
+#define RAC3_LADDR_39_0x00481AC0u 0x00481B80u
 /* the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree */
 #define RAC3_LADDR_39_0x004840A0u 0x00484160u
 /* the level program's entry (its ELF header: PAL 0x00575CC8, NTSC-U 0x00574F88) */

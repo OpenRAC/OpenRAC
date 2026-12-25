@@ -1094,7 +1094,10 @@ static void send_card(int input, int visible) {
 
 /* BuildViewMatrices leaves the actual eye and left axis here even for a spectator.
  * func_L39_00575CC8 looks up each character through the wide players table. Never
- * follow a character pointer while the next program is replacing the overlay. */
+ * follow a character pointer while the next program is replacing the overlay.
+ *
+ * Voices have a place only with one player on this console. In a split screen the rows hold the
+ * view drawn last, and no direction is right for both players, so they sound the same for both. */
 static void voice_tick(void) {
     struct openrac_voice_scene* view = &openrac_online.voice;
     if (!room.in) {
@@ -1109,7 +1112,8 @@ static void voice_tick(void) {
     view->admitted = view->lobby || (room.in && room.host == roster.host && roster.host != 0);
     view->spatial = 0;
     if (view->admitted && view->revision && view->mode == 1 && openrac_online.match && !room.loading
-        && dme.heroes_ready && openrac_game_option("game_voice", 0)) {
+        && dme.heroes_ready && mp_net_local_players() == 1
+        && openrac_game_option("game_voice", 0)) {
         const gaddr rows = OPENRAC_LDATA(39, RAC3_LADDR(39, 0x0024DE20u));
         if (rows >= 0x20u && rows <= GUEST_RAM_SIZE - 0x30u) {
             memcpy(view->eye, G(rows - 0x20u), sizeof view->eye);

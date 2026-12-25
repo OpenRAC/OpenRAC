@@ -20,7 +20,7 @@ program's ([docs/port/SETTINGS.md](../../docs/port/SETTINGS.md)).
 | `clock.h` | a monotonic clock and `FramePacer`, which holds the loop to the rate it is given (the games run at 60 Hz) |
 | `pad.h` | `Pad`: one DualShock 2 as the game's pad library reports it, and the 32-byte read buffer; stick shaping |
 | `input.h` | `Input`: the keyboard, the mouse and SDL's gamepads into the two pad ports, rumble, gyro aiming |
-| `players.h` | which controller is which player: the two pad ports and what reads into each |
+| `players.h` | which controller is which player: the two pad ports and what reads into each, and who keeps what while two share the screen |
 | `bindings.h` | what the player bound each of the pad's controls to, by the names the settings file and the launcher use |
 | `controls_file.h` | one controls file as text, `key = value` a line ([docs/port/CONTROLS.md](../../docs/port/CONTROLS.md)) |
 | `shortcut_keys.h` | a shortcut's keys as the controls file writes them |
@@ -121,6 +121,8 @@ settings ([docs/port/SETTINGS.md](../../docs/port/SETTINGS.md),
 - `show_folder`: what the desktop is given to open a folder.
 - `controls`: the controls files and the store that layers them.
 - `input_ports`: which gamepad plays on which port.
+- `input_two_players`: two players sharing the screen each keep their own controller, keyboard or
+  touch screen, rumble, taps and menu chord.
 - `input_gyro`: gyro aiming as the input reads it from SDL's virtual gamepads.
 - `rumble`: the game's motor commands as a gamepad plays them.
 - `menu_chord`: Start and Select open the menu, which the game never sees.

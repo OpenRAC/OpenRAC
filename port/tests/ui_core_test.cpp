@@ -196,6 +196,69 @@ void test_scissor_screen() {
     openrac_ui_set_adapter(nullptr);
 }
 
+// What is drawn in a split-screen view goes to the view's place at its scale, with its scissor, and
+// out towards the view's edges with a placement; a cover of the canvas covers the view.
+void test_split_view() {
+    // The left view of a picture wider than the screen: a canvas of 340 by 224 at half size.
+    const openrac_ui_split_view view{
+        {-100.0f, 0.0f, 256.0f, 448.0f}, {-92.0f, 112.0f, 248.0f, 336.0f}, 0.5f, 93.0f, 168.0f
+    };
+    openrac_ui_quad quad = flat_quad();
+
+    // One corner 40 pixels right of the canvas's middle, which is (78, 224), and 20 under it.
+    const auto put = [&](float x0, float y0, float x1, float y1) {
+        quad.x[0] = quad.x[2] = x0;
+        quad.x[1] = quad.x[3] = x1;
+        quad.y[0] = quad.y[1] = y0;
+        quad.y[2] = quad.y[3] = y1;
+        CHECK(openrac_ui_draw_quad(&quad) == 1);
+        return g_recorder.items.back();
+    };
+
+    openrac_ui_view(&view);
+    CHECK(g_recorder.full_scissor);
+    openrac_game_ui_item item = put(118.0f, 244.0f, 128.0f, 254.0f);
+
+    CHECK((item.flags & OPENRAC_UI_VIEW) != 0 && (item.flags & OPENRAC_UI_CLIP) == 0);
+    CHECK(item.x[0] == 98.0f && item.y[0] == 234.0f && item.x[1] == 103.0f);
+    CHECK(item.view[0] == view.rect[0] && item.view[3] == view.rect[3]);
+    CHECK(item.place == 0 && item.side == 0.0f && item.down == 0.0f);
+
+    // The scissor is the item's, scaled with it, and the recorder's stays off.
+    const float cut[4] = {118.0f, 244.0f, 120.0f, 246.0f};
+
+    openrac_ui_scissor(cut);
+    CHECK(g_recorder.full_scissor);
+    item = put(118.0f, 244.0f, 128.0f, 254.0f);
+    CHECK((item.flags & OPENRAC_UI_CLIP) != 0 && item.clip[0] == 98.0f && item.clip[3] == 235.0f);
+    openrac_ui_scissor(nullptr);
+
+    // A cover, half a pixel short as the games' are.
+    item = put(-92.5f, 111.5f, 247.5f, 335.5f);
+    CHECK(item.x[0] == -100.0f && item.x[3] == 256.0f && item.y[0] == 0.0f && item.y[3] == 448.0f);
+
+    // A placement goes out by the view's own way, held across only down, held not at all.
+    openrac_ui_place_begin(0);
+    item = put(-92.0f, 112.0f, -82.0f, 122.0f);
+    CHECK(item.place != 0 && item.side == 93.0f && item.down == 168.0f);
+    openrac_ui_place_hold_across(1);
+    const std::uint32_t place = item.place;
+
+    item = put(-92.0f, 112.0f, -82.0f, 122.0f);
+    CHECK(item.place != 0 && item.place != place && item.side == 0.0f && item.down == 168.0f);
+    openrac_ui_place_hold_across(0);
+    openrac_ui_place_hold(1);
+    item = put(-92.0f, 112.0f, -82.0f, 122.0f);
+    CHECK(item.place == 0 && item.side == 0.0f && item.down == 0.0f);
+    openrac_ui_place_hold(0);
+    openrac_ui_place_end();
+
+    // The whole screen again.
+    openrac_ui_view(nullptr);
+    item = put(118.0f, 244.0f, 128.0f, 254.0f);
+    CHECK((item.flags & OPENRAC_UI_VIEW) == 0 && item.x[0] == 118.0f);
+}
+
 }  // namespace
 
 // The recorder's C entry points the core calls, standing in for the frontend's.
@@ -238,6 +301,7 @@ int main() {
     test_recorder_failure_is_returned();
     test_full_scissor();
     test_scissor_screen();
+    test_split_view();
 
     return openrac::test::result();
 }

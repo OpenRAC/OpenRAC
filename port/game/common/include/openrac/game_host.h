@@ -292,6 +292,10 @@ struct openrac_match_hud {
     const char* trouble; /* The same in the menus too, NULL while nothing is wrong. */
     struct openrac_chat_editor editor[2];
     struct openrac_chat_hit hit[2][OPENRAC_CHAT_ACTIONS];
+    /* Two players' views stand side by side, not one above the other. */
+    int beside;
+    /* Where each view's page is drawn: left, top, right, bottom in parts of the 4:3 picture. */
+    float page[2][4];
     int pages;
     char keys[4][45][4]; /* Each disc key as one UTF-8 character. */
     uint16_t glyphs[256];
@@ -1612,6 +1616,23 @@ int openrac_game_pad(int port, uint16_t* buttons, uint8_t analog[4]);
 /* The game's DualShock 2 motor values: small on (nonzero) or off, large speed 0..255. Sent by the
  * pad library replacements each time the game reads the pad; the window plays them. */
 void openrac_game_set_motors(int port, int small_motor, int large_motor);
+
+/* How many players share the screen now: 1 (as at the start) or 2; any other count is held to
+ * those. A game with split screen says it each frame, or when it changes: the same count again
+ * costs nothing. Say 2 from the moment the second player joins until they leave, through menus and
+ * loading too, and 1 before leaving for a program that does not say it.
+ *
+ * While it is 2 each player keeps what they play with: no controller changes ports, one that
+ * leaves comes back to its player, and with the default settings the keyboard is player 2's while
+ * they have no controller (docs/port/CONTROLS.md, section 5). */
+void openrac_game_local_players(int count);
+
+/* What `port`'s player (0 or 1) plays with now, for the game's menus: 0 nothing, 1 a controller, 2
+ * the keyboard, 3 the touch screen. The controller's name goes to `name`, UTF-8, cut to `size`
+ * bytes with its end, and an empty text for the others; `name` may be null. 0 without a window.
+ * Player 2's keyboard counts only while openrac_game_local_players has said 2, unless the player
+ * chose it. */
+int openrac_game_player_input(int port, char* name, int size);
 
 /* The game's own text entry is up (an on-screen keyboard): nonzero, the player's keyboard types
  * into it (each frame it is up), and no longer presses the pad; zero, it is the pad's again. Off

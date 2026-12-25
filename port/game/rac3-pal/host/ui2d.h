@@ -33,26 +33,20 @@ Rac3Ui2d rac3_ui2d_mp_level(void);
 int rac3_ui2d_screen_x(int sixteenths);
 /* Returns a y position (12.4) on the chip's screen, with the game's offset. */
 int rac3_ui2d_screen_y(int sixteenths);
-/* Moves what a map prints from here on `x` pixels right (the lines of a match's HUD go out to a wide
- * picture's side); 0 ends it. */
-void rac3_ui2d_text_shift(float x);
+/* Moves what a map prints from here on `x` pixels right and `y` down (the lines of a match's HUD go
+ * out to a wide picture's side, and down in a tall split-screen view). 0, 0 ends it. */
+void rac3_ui2d_text_shift(float x, float y);
 /* A picture that slides slowly, from `left` and `width` wide in the game's 2D pixels: the game cuts
  * both to whole pixels, so it would move by a pixel at a time and change its width. Until a call
  * with a width of 0, the turned quad the game puts there is drawn at its own place. */
 void rac3_ui2d_slide(float left, float width);
-/* Draws `quad` through the shared 2D layer, in its place: the split screen's panels go out to the
- * sides of a wider picture (rac3_ui2d_split_panels). Every quad of rac3's 2D host code goes through
- * here. Returns what openrac_ui_draw_quad does. */
+/* Draws `quad` through the shared 2D layer. Every quad of rac3's 2D host code goes through here.
+ * Returns openrac_ui_draw_quad's result. */
 int rac3_ui2d_draw_quad(openrac_ui_quad* quad);
-/* Whether what follows is the split screen's own frame, drawn over both views once the whole screen
- * is laid out again: the panel beside each view and the line between the views. In a picture wider
- * than the game's, the upper player's panel then goes to the picture's right edge, the lower one's
- * to its left edge, and the line reaches both. The views widen to meet them (mp_maps.c). */
-void rac3_ui2d_split_panels(int on);
-/* The HUD's screens follow, with a placement of their own (openrac_ui_place_begin). They draw the
- * panels' patterns too, as records of the older kind, which no placement moves: those still go out
- * with the panels until the next rac3_ui2d_split_panels. */
-void rac3_ui2d_split_screens(void);
+/* Whether what follows is the split screen's own frame, which the game draws over both views once
+ * the whole screen is laid out again: two black corners and a line between the views it had. The
+ * port's views fill the picture (split_view.h), so it is left out, up to the HUD's screens. */
+void rac3_ui2d_split_frame(int on);
 /* A HUD texture's size in texels. */
 void rac3_ui2d_hud_size(const Rac3Ui2d* u, int tex, int* tw, int* th);
 /* The game sets `reg` of its graphics chip to `value` on the level's list: a page that draws with

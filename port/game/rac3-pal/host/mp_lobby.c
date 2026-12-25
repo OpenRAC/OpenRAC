@@ -9,6 +9,8 @@
  * Owns `lobby`, the table of replies the lobby knows (`lobby_replies`), and the game's CREATE page
  * (the players spinner). The city list is mp_cities.c, the stats requests are mp_stats.c. */
 
+#include "mp_front.h"
+#include "mp_front_live.h"
 #include "mp_front_parts.h"
 #include "mp_net_internal.h"
 #include "mp_rooms.h"
@@ -387,6 +389,10 @@ static int32_t net_host_max_players(int32_t game) {
 #define SPINNER_VALUE 0x64u /* a spinner's value, then its smallest at +0x6C */
 #define SPINNER_STEP 0x74u  /* its step; the players spinner counts from 2 by 1 */
 
+/* Metropolis, the first of two maps the port has no split-screen program of on PAL's disc (levels
+ * 54 and 55). The other is Blackwater City. */
+#define PAL_WHOLE_SCREEN_MAP 4
+
 static gaddr create_locals;
 static gaddr create_players; /* the page's players spinner, from its constructor */
 static int create_seats;     /* the players here of a game the front end makes, 0 none */
@@ -410,13 +416,46 @@ create_screen_addr mp_func_L39_00699838(create_screen_addr screen) {
     return r;
 }
 
+static int admitted_players = 1; /* the players here the last request to enter a game named */
+
 /* func_L39_006D34D8 writes net+12 only after JOIN succeeds. At request time
- * func_L39_006A3AB0 has set the split flag. CREATE still has widget 6's count. */
+ * func_L39_006A3AB0 has set the split flag, in the game's own screens alone: the front end keeps
+ * the player's choice itself. CREATE still has widget 6's count. */
 int mp_net_local_players(void) {
+    /* Outside a room, whichever menus are up know. */
+    if (!room.in && rac3_front_shown()) {
+        return rac3_front_seats();
+    }
+    /* The game's own menus keep the split flag. */
     if (!room.in) {
         return GREF(uint8_t, NET_BLOCK + 0xAA) ? 2 : 1;
     }
     return GREF(int32_t, NET_BLOCK + 12) == 2 ? 2 : 1;
+}
+
+int mp_net_ask_players(void) {
+    admitted_players = mp_net_local_players();
+
+    return admitted_players;
+}
+
+int mp_net_admitted_players(void) {
+    return admitted_players;
+}
+
+int mp_net_map_seats(int map) {
+    /* The other discs have a split-screen program of every map that needs one. */
+#ifdef RAC3_PAL
+    return map == PAL_WHOLE_SCREEN_MAP || map == PAL_WHOLE_SCREEN_MAP + 1 ? 1 : 2;
+#else
+    (void)map;
+
+    return 2;
+#endif
+}
+
+int mp_net_advert_map(const game_advert* ad) {
+    return (int)((uint32_t)ad->field3 >> 3 & 31) - 1;
 }
 
 /* The optional trailing bytes count players, not connections. func_L39_006D34D8
@@ -430,6 +469,9 @@ void mp_net_admission(int op, const char* label) {
     } else if (op == PARTY_CREATE && !mp_match_creating() && create_locals) {
         locals = GREF(int32_t, create_locals + SPINNER_VALUE) == 2 ? 2 : 1;
     }
+
+    admitted_players = locals;
+
     if (srv.locked && srv.unlocking < 0) {
         srv.unlocking = 0;
     }
@@ -1707,7 +1749,8 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             lobby.join_capacity = g->max;
             lobby.join_revision = g->policy.revision;
             lobby.own = g->ad; /* A successor needs the same listing as the original host. */
-            if (!g->policy.revision && g->players + mp_net_local_players() > g->max) {
+            if ((!g->policy.revision && g->players + mp_net_local_players() > g->max)
+                || mp_net_local_players() > mp_net_map_seats(mp_net_advert_map(&g->ad))) {
                 mp_net_lobby_reply_join(M_GAME_NOT_FOUND, world);
                 return;
             }

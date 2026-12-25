@@ -101,6 +101,9 @@ int rac3_room_team_play(void);
 int rac3_room_countdown(void);
 /* Returns the DME client that holds settings slot `slot`, -1 when the slot is empty. */
 int rac3_room_slot_client(int slot);
+/* Returns which of its console's players slot `slot` is, 0 the first or 1 the second; 0 when the
+ * slot is empty. */
+int rac3_room_slot_local(int slot);
 /* The player in a specific GameSettings slot, including a console's guest. */
 const rac3_room_player* rac3_room_player_at(int slot);
 /* Returns the primary player of client `client`, NULL when there is none. */

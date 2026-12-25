@@ -19,10 +19,14 @@
 // so it is the same from one run to the next; two of one model without serials are told apart
 // by the order they were connected in ("<guid>#2"). SDL's instance numbers, new each time a
 // controller connects, are never kept.
+//
+// While two players share the screen (Input::set_local_players), Seats takes assign()'s place: each
+// keeps what they play with, however long it lies idle and whoever else comes or goes.
 
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <span>
 #include <string>
 #include <string_view>
@@ -73,6 +77,90 @@ struct Assignment {
 // Assigns the controllers: first the players that name a connected controller's id get it, then
 // the players that say "auto" take the first ones left, in the players' order.
 Assignment assign(const Players& players, std::span<const std::string> connected);
+
+// The controllers connected now, as Seats takes them: those pressed so far first, one that came
+// back to its place among them (Seats::keeps()), then the others, each in the order they came.
+struct Controllers {
+    std::span<const std::string> ids;  // each controller's id
+    std::size_t pressed = 0;           // how many of them, from the first, have been pressed
+};
+
+// Who plays with what while two players share the screen.
+//
+// assign() works out each player from the controllers there are, so one that leaves moves the next
+// player up. Seats remembers: "auto" is then the controller the player had, or a free one while
+// that is gone. One that nobody has pressed holds a place only until another is pressed (a dock's
+// or a keyboard's device that SDL lists as a gamepad).
+//
+// With the default settings the keyboard is also player 2's, while they have no controller that
+// was pressed; and a new controller goes first to a player 2 who has none when player 1 plays on
+// the keyboard or the touch screen.
+class Seats {
+public:
+    // Nobody has a place yet.
+    Seats() = default;
+    // Each player's place is what `now` gives them of `controllers`.
+    Seats(const Assignment& now, const Controllers& controllers);
+
+    // What each player reads now, from their settings and their places, which it brings up to date.
+    // A controller or a keyboard a player names comes before any place.
+    Assignment assign(const Players& players, const Controllers& controllers);
+
+    // Whether controller `id` has a place of its own: a player pressed it, and it has not been
+    // replaced since.
+    [[nodiscard]] bool keeps(std::string_view id) const;
+
+    // Frees the first place held by a controller nobody has pressed, for one that was just pressed
+    // and is no player's; the next assign() gives it away.
+    void give_way();
+
+    // Player 1 plays on the touch screen, `now` being what each reads: with the default settings
+    // their controller is player 2's from the next assign() on, unless player 2 has or had one
+    // that was pressed. Returns whether it moved.
+    bool play_on_screen(const Players& players, const Assignment& now);
+
+    // Player 1 plays on the keyboard as the second joins, `now` being what each reads: with the
+    // default settings the only controller is then player 2's from the next assign() on. Returns
+    // whether it moved.
+    bool play_on_keyboard(const Players& players, const Assignment& now);
+
+private:
+    // A player's place.
+    struct Seat {
+        std::string id;     // The controller's id, empty for none.
+        bool sure = false;  // It was pressed, so it stays the player's while it is gone.
+    };
+
+    // The player the keyboard falls back to, `now` giving the controllers; -1 for none.
+    [[nodiscard]] int fallback_keyboard(
+        const Players& players, const Assignment& now, const Controllers& controllers
+    ) const;
+    // Notes what each player reads now. A controller nobody has pressed does not take the place of
+    // one that was.
+    void keep(const Assignment& now, const Controllers& controllers);
+
+    std::array<Seat, kPlayers> m_seats;  // each player's place
+    int m_keyboard = -1;                 // the player who had the keyboard last, -1 for none
+    bool m_on_screen = false;            // player 1 plays on the touch screen, not a controller
+};
+
+// A controller seen since the program started, and where it was plugged in.
+struct SeenController {
+    std::string model;  // its GUID, with its serial number where SDL has one
+    std::string path;   // SDL's path of the device (the system's own name for its place)
+    std::string id;     // the id it had
+};
+
+// The id a controller of `model` at `path` had before it left, from `seen`: two of one model that
+// both leave get their own ids back in any order, where the system names the place each is plugged
+// in. Empty when it is new, the id is one of `taken`, or the path is empty or a number the system
+// gives the next one to come (Linux's /dev, Windows' XInput).
+std::string returning_id(
+    std::string_view model,
+    std::string_view path,
+    std::span<const SeenController> seen,
+    std::span<const std::string> taken
+);
 
 // The id of a controller of model `guid` (SDL's GUID as text) with serial number `serial` (empty
 // when SDL has none), not one of `taken` (the connected controllers' ids).

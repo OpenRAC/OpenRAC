@@ -61,11 +61,33 @@ PixelRect native_clip(
     }
 
     return {
-        static_cast<std::uint32_t>(std::floor(x0)),
-        static_cast<std::uint32_t>(std::ceil(x1)) - 1,
-        static_cast<std::uint32_t>(std::floor(y0)),
-        static_cast<std::uint32_t>(std::ceil(y1)) - 1
+        static_cast<std::int32_t>(std::floor(x0)),
+        static_cast<std::int32_t>(std::ceil(x1)) - 1,
+        static_cast<std::int32_t>(std::floor(y0)),
+        static_cast<std::int32_t>(std::ceil(y1)) - 1
     };
+}
+
+// Returns a split-screen view's rectangle in the target's pixels. Unlike native_clip it keeps what
+// lies past the sides of the screen: a wider picture shows it.
+PixelRect view_clip(std::span<const float, 4> rect, float sx, float sy, float width, float height) {
+    // Rounded to the nearest pixel: two views that meet do not both draw the line between them.
+    const auto edge = [](float v, float scale, float least, float most) {
+        const float at = v * scale;
+
+        // A view farther out than any picture, or no number at all, is held at the bound.
+        return static_cast<std::int32_t>(
+            std::lround(std::isfinite(at) ? std::clamp(at, least, most) : least)
+        );
+    };
+    const PixelRect clip{
+        edge(rect[0], sx, -4.0f * width, 5.0f * width),
+        edge(rect[2], sx, -4.0f * width, 5.0f * width) - 1,
+        edge(rect[1], sy, 0.0f, height),
+        edge(rect[3], sy, 0.0f, height) - 1
+    };
+
+    return clip.x1 < clip.x0 || clip.y1 < clip.y0 ? PixelRect{1, 0, 1, 0} : clip;
 }
 
 // The point `part` of the way from `a` to `b` along a quad's edge.
@@ -105,6 +127,35 @@ bool cut_sides(DirectVertex (&corners)[4], float left, float right) {
         corners[row] = between(a, b, (std::clamp(x0, left, right) - x0) / (x1 - x0));
         corners[row + 1] = between(a, b, (std::clamp(x1, left, right) - x0) / (x1 - x0));
     }
+
+    return true;
+}
+
+// Cuts an upright quad to what lies between `top` and `bottom` in clip space (up is positive).
+// Returns whether anything is left of it.
+bool cut_ends(DirectVertex (&corners)[4], float top, float bottom) {
+    // On its side the quad's rows are its columns; cutting from low to high.
+    DirectVertex turned[4] = {corners[0], corners[2], corners[1], corners[3]};
+
+    // The cut works on x.
+    for (DirectVertex& v : turned) {
+        std::swap(v.x, v.y);
+    }
+
+    // Nothing is left of a quad wholly above or below.
+    if (!cut_sides(turned, bottom, top)) {
+        return false;
+    }
+
+    // Turned back.
+    for (DirectVertex& v : turned) {
+        std::swap(v.x, v.y);
+    }
+
+    corners[0] = turned[0];
+    corners[1] = turned[2];
+    corners[2] = turned[1];
+    corners[3] = turned[3];
 
     return true;
 }
@@ -476,9 +527,9 @@ void UiPainter::draw_last_frame() {
     s.depth_write = false;
     s.scissor =
         {0,
-         static_cast<std::uint32_t>(m_config.screen_width - 1),
+         static_cast<std::int32_t>(m_config.screen_width - 1),
          0,
-         static_cast<std::uint32_t>(m_config.screen_height - 1)};
+         static_cast<std::int32_t>(m_config.screen_height - 1)};
     m_draws.push_back({s, static_cast<std::uint32_t>(m_vertices.size()), 0});
     DirectVertex corners[4]{};
 
@@ -577,7 +628,7 @@ void UiPainter::hud_side(const HudMove& side) {
 
 void UiPainter::place_items() {
     // No placement, or one that moves nothing, leaves the items where they are.
-    if (m_place != 0 && m_place_move != 0.0f) {
+    if (m_place != 0 && (m_place_move.across != 0.0f || m_place_move.down != 0.0f)) {
         move_hud_items(m_place_first, m_vertices, m_place_move);
     }
 
@@ -1060,11 +1111,11 @@ PixelRect UiPainter::quad_scissor(const Quad& quad) const {
     // 416-line draw buffer cut at 0-415 is 0-447 of the 448-line picture, where 448 / 416 rounded
     // toward zero (the EE's mode, which the renderer runs in), times 416, came to 447.99997 and cut
     // the picture's last line (Going Commando's cutscene bars stopped a line short of the bottom).
-    const auto scale = [](std::uint32_t v, float screen, float size, float end) {
+    const auto scale = [](std::int32_t v, float screen, float size, float end) {
         const float edge = static_cast<float>(v) + end;
         const float r = (is_screen_size(size) ? edge * screen / size : edge) - end;
 
-        return static_cast<std::uint32_t>(std::max(r, 0.0f));
+        return static_cast<std::int32_t>(std::max(r, 0.0f));
     };
 
     return {
@@ -1265,6 +1316,17 @@ void UiPainter::paint_item(const UiItem& item, std::span<const UiImage> images) 
 
     item_corners(item, image, corners);
 
+    // Nothing of the item is inside its box.
+    if (!cut_item(item, s, corners)) {
+        return;
+    }
+
+    start_draw(s);
+
+    append_item(item, corners);
+}
+
+bool UiPainter::cut_item(const UiItem& item, DirectState& s, DirectVertex (&corners)[4]) const {
     // An item of a HUD placement may go out to the side (place_items), and what it is cut to goes
     // with it: Up Your Arsenal's texts are cut to their own box, and left behind in the picture's
     // middle the box cut off the text that had moved out of it. So the item is cut here, where the
@@ -1272,30 +1334,40 @@ void UiPainter::paint_item(const UiItem& item, std::span<const UiImage> images) 
     const bool upright = corners[0].x == corners[2].x && corners[1].x == corners[3].x
                          && corners[0].x != corners[1].x;
 
-    // An upright item of a placement that moves out is cut at its own box.
-    if (item.place != 0 && item.side != 0.0f && m_panel == 0 && upright) {
-        const std::uint32_t last = static_cast<std::uint32_t>(m_config.screen_width) - 1;
-        const float scale = 2.0f / static_cast<float>(m_config.screen_width);
-
-        // A box the whole screen wide cuts nothing.
-        if (s.scissor.x0 > 0 || s.scissor.x1 < last) {
-            // Nothing of the item is inside its box.
-            if (!cut_sides(
-                    corners,
-                    static_cast<float>(s.scissor.x0) * scale - 1.0f,
-                    static_cast<float>(s.scissor.x1 + 1) * scale - 1.0f
-                )) {
-                return;
-            }
-
-            s.scissor.x0 = 0;
-            s.scissor.x1 = last;
-        }
+    // Only an upright item on the screen can be cut by its corners.
+    if (m_panel != 0 || !upright) {
+        return true;
     }
 
-    start_draw(s);
+    // A split-screen view's item: its draw is cut to the view alone (item_scissor).
+    if ((item.flags & kUiItemView) != 0) {
+        const float sx = 2.0f / std::max(item.screen_width, 1.0f);
+        const float sy = 2.0f / std::max(item.screen_height, 1.0f);
 
-    append_item(item, corners);
+        return (item.flags & kUiItemClip) == 0
+               || (corners[0].y != corners[2].y
+                   && cut_sides(corners, item.clip[0] * sx - 1.0f, item.clip[2] * sx - 1.0f)
+                   && cut_ends(corners, 1.0f - item.clip[1] * sy, 1.0f - item.clip[3] * sy));
+    }
+
+    const std::int32_t last = static_cast<std::int32_t>(m_config.screen_width) - 1;
+
+    // One that stays, or whose box is the whole screen wide, needs no cut.
+    if (item.place == 0 || item.side == 0.0f || (s.scissor.x0 <= 0 && s.scissor.x1 >= last)) {
+        return true;
+    }
+
+    const float scale = 2.0f / static_cast<float>(m_config.screen_width);
+    const bool left = cut_sides(
+        corners,
+        static_cast<float>(s.scissor.x0) * scale - 1.0f,
+        static_cast<float>(s.scissor.x1 + 1) * scale - 1.0f
+    );
+
+    s.scissor.x0 = 0;
+    s.scissor.x1 = last;
+
+    return left;
 }
 
 DirectState UiPainter::item_state(const UiItem& item, const UiImage* image) {
@@ -1359,6 +1431,17 @@ DirectState UiPainter::item_state(const UiItem& item, const UiImage* image) {
 }
 
 PixelRect UiPainter::item_scissor(const UiItem& item) const {
+    // A split-screen view's item is cut to its view; its own clip moves with it (cut_item).
+    if ((item.flags & kUiItemView) != 0 && m_panel == 0) {
+        return view_clip(
+            item.view,
+            target_width() / std::max(item.screen_width, 1.0f),
+            target_height() / std::max(item.screen_height, 1.0f),
+            target_width(),
+            target_height()
+        );
+    }
+
     // An item with its own clip has it as its scissor; else the recorder's, else the whole target.
     if ((item.flags & kUiItemClip) == 0) {
         return m_scissor.value_or(whole_target());
@@ -1381,12 +1464,36 @@ PixelRect UiPainter::item_scissor(const UiItem& item) const {
     return clip;
 }
 
+HudItemsMove UiPainter::item_move(const UiItem& item) {
+    const float sx = 2.0f / std::max(item.screen_width, 1.0f);
+    const float sy = 2.0f / std::max(item.screen_height, 1.0f);
+    HudItemsMove move;
+
+    move.across = item.side * sx;
+
+    // In a split-screen view everything is measured from the view's middle, and the middle third is
+    // that of the part the game laid its 2D out in: the view without the way out on each side.
+    if ((item.flags & kUiItemView) != 0) {
+        const float half_width = (item.view[2] - item.view[0]) * 0.5f;
+        const float half_height = (item.view[3] - item.view[1]) * 0.5f;
+
+        // Clip space goes up, the screen's lines go down.
+        move.down = item.down * sy;
+        move.middle[0] = (item.view[0] + half_width) * sx - 1.0f;
+        move.middle[1] = 1.0f - (item.view[1] + half_height) * sy;
+        move.band[0] *= std::max(half_width - item.side, 0.0f) * sx;
+        move.band[1] *= std::max(half_height - item.down, 0.0f) * sy;
+    }
+
+    return move;
+}
+
 void UiPainter::append_item(const UiItem& item, const DirectVertex (&corners)[4]) {
     // A new place ends the last one: its items are moved before the new one starts.
     if (item.place != m_place) {
         place_items();
         m_place = item.place;
-        m_place_move = item.side * 2.0f / std::max(item.screen_width, 1.0f);
+        m_place_move = item_move(item);
     }
 
     // On screen, each item of a place is noted for place_items().
@@ -1612,9 +1719,9 @@ float UiPainter::target_height() const {
 PixelRect UiPainter::whole_target() const {
     return {
         0,
-        static_cast<std::uint32_t>(target_width()) - 1,
+        static_cast<std::int32_t>(target_width()) - 1,
         0,
-        static_cast<std::uint32_t>(target_height()) - 1
+        static_cast<std::int32_t>(target_height()) - 1
     };
 }
 

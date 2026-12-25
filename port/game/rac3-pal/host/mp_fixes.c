@@ -1825,6 +1825,8 @@ void mp_func_L39_0059A660(int profile, int local) {
 /* Runs the local setup's update (each frame: it gives each local player with a profile theirs),
  * with every local player without a profile until it does. */
 void mp_func_L39_006AE3D8(gaddr screen) {
+    rac3_mp_ui_hold_second_player(screen);
+
     /* The local setup gives the profiles again: each local player starts with none. */
     for (int k = 0; k < LOCAL_PLAYERS; k++) {
         g_local_profile[k] = -1;

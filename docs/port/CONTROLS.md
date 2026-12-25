@@ -199,6 +199,40 @@ SDL has one (`<guid>-<serial>`); two of one model without serials are told
 apart by the order they connected in (`<guid>#2`). SDL's instance numbers,
 new each time, are never kept.
 
+While one person plays, another controller pressed after player 1's has been
+left alone for two seconds becomes player 1's.
+
+### Two players on one screen
+
+A game with split screen says when a second player is in play
+(`openrac_game_local_players`). From then until they leave, each player keeps
+what they play with:
+
+- Nobody's controller changes hands, however long it is left alone.
+- A controller that disconnects comes back to the player who had it. The other
+  player keeps theirs. A new controller goes to the player who has none.
+- If player 1 plays on the only controller, the keyboard is player 2's, with the keys of section 3;
+  the mouse is not used. It stays theirs until a second controller is
+  connected and pressed, which is then player 2's.
+- If player 1 plays on the keyboard and mouse when the second player joins,
+  they keep them, and the only controller is player 2's.
+- With no controller, the keyboard and mouse are player 1's. The first
+  controller connected is then player 2's.
+- On a phone or tablet with one controller and no keyboard, the first touch on
+  the on-screen pad makes player 1 the one on the screen, and the controller
+  player 2's.
+- A device that says it is a controller but is never pressed (some docks and
+  keyboards) gives its place to one that is.
+
+The keyboard and the touch screen are shared out this way with the default
+settings above. Any other `player1` or `player2` line is followed as written:
+`player1 = keyboard` and `player2 = auto` give player 1 the keyboard and mouse
+and player 2 the controller.
+
+Two controllers of one model that have no serial number and are both gone at
+once cannot always be told apart when they come back: Windows names the place
+most are connected at, and elsewhere the first one back is player 1's.
+
 ## 6. The Controls tab
 
 The menu's Controls tab (on a desktop; F13 opens the menu there) and, on a touch

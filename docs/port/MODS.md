@@ -704,7 +704,9 @@ switch and settings are keys of the game's settings file
 on, Play adds `--probes <data>/probes/<version>`,
 and the page runs and follows the `probe-bake` action that bakes the probes
 from the player's own levels. Purist mode does not turn it off: it is not a
-mod. The Rust side is `core/src/enhanced.rs`.
+mod. Online play does: the launcher's Online play starts without it, and Up
+Your Arsenal's login refuses it with the same message as a mod. The Rust side
+is `core/src/enhanced.rs`.
 
 **A save says when mods are in it.** The port writes a small file beside a
 save when a mod changed its game, `<card>/<save folder>/save<N>.bin.mods`:

@@ -379,6 +379,13 @@ void set_mod_motors(const void* owner, int port, bool small_motor, std::uint8_t 
 // Forgets the motor values of mod `owner` (null: every mod's).
 void drop_mod_motors(const void* owner);
 
+// How many players share the screen now (openrac_game_local_players): two keep what they play with
+// (platform::Input::set_local_players).
+void set_local_players(int count);
+// What `port`'s player plays with now, numbered as openrac_game_player_input answers, and in
+// `name` their controller's name, empty for another input. 0 (nothing) while no window is open.
+int player_input(int port, std::string& name);
+
 // With the player's responsive_controls setting, reads the pads again before the game's next tick
 // runs (the end of program::end_game_tick, after its wait): the tick reads the sticks and buttons
 // as they are when it starts, not as they were when the last tick ended. Nothing else of the input

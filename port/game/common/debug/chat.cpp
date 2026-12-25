@@ -886,16 +886,20 @@ bool hud_pointer(const SDL_Event& e) {
     if (touch && !down) {
         return false;
     }
-    if (!views || !(p.x >= 0 && p.x < 1 && p.y >= 0 && p.y < 1)) {
+    // Two players' views reach past the 4:3 picture's sides.
+    const bool inside = views == 2 || (p.x >= 0 && p.x < 1);
+    if (!views || !inside || !(p.y >= 0 && p.y < 1)) {
         return false;
     }
-    const int local = views == 2 && p.y >= 0.5f ? 1 : 0;
+    const int local = views == 2 && (openrac_online.hud.beside ? p.x : p.y) >= 0.5f ? 1 : 0;
     auto& c = editor(local);
     auto& hold = source(local).press;
     const int action = action_at(local, p);
-    const float view_y = p.y * static_cast<float>(views) - static_cast<float>(local);
-    if (!c.open && action < 0 && paged_board() && p.x >= 0.15f && p.x < 0.88f && view_y >= 0.20f
-        && view_y < 0.85f) {
+    const float* const page = openrac_online.hud.page[local];
+    const float view_x = (p.x - page[0]) / (page[2] - page[0]);
+    const float view_y = (p.y - page[1]) / (page[3] - page[1]);
+    if (!c.open && action < 0 && paged_board() && view_x >= 0.15f && view_x < 0.88f
+        && view_y >= 0.20f && view_y < 0.85f) {
         if (wheel != 0) {
             openrac_online.hud.page_turn = wheel < 0 ? 1 : -1;
             return true;

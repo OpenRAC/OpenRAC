@@ -100,6 +100,16 @@ void rac3_mp_ui_press(int event);
 /* The host's START, from the front end. Returns 0 when the room refuses it. */
 int rac3_mp_ui_start(void);
 
+/* Returns 0 while this console plays online with two players and the second has nothing to play
+ * with yet, 1 otherwise. */
+int rac3_mp_ui_pads_ready(void);
+
+/* mp_maps.c: says how many players share the screen this frame. */
+void rac3_local_players_want(int count);
+
+/* mp_maps.c: tells the window how many share it. Called before the first pad is read. */
+void rac3_local_players_say(void);
+
 /* Returns whether a message waits to be shown (mp_ui_notices.c). */
 int rac3_mp_ui_message_waits(void);
 

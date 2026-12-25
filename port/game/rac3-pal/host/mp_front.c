@@ -586,10 +586,13 @@ int rac3_front_event(gaddr pad, int event) {
         return 0;
     }
 
-    if (pad == GREF(gaddr, ACTIVE_PAD)) {
-        g_input.events = 1;
-        g_input.held = (GREF(uint32_t, pad + PAD_HELD) & PAD_L2) != 0 ? PRESS_L2 : 0;
+    /* The menus follow the first player's pad alone. */
+    if (pad != GREF(gaddr, ACTIVE_PAD)) {
+        return 1;
     }
+
+    g_input.events = 1;
+    g_input.held = (GREF(uint32_t, pad + PAD_HELD) & PAD_L2) != 0 ? PRESS_L2 : 0;
 
     if (event > 0 && event < (int)(sizeof EVENT_PRESSES / sizeof EVENT_PRESSES[0])) {
         g_input.pad |= EVENT_PRESSES[event];

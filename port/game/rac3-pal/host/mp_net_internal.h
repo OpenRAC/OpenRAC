@@ -194,6 +194,9 @@ enum {
 /* Shows `text`, a server's, in a message once the lobby can show one. It is dropped when the
  * session with that server ends before. */
 void rac3_mp_ui_notice(const char* text);
+/* Before the local setup's update: keeps its `screen` to one player on a map the port has no split-screen program of:
+ * takes the press that would join another, and says why. */
+void rac3_mp_ui_hold_second_player(gaddr screen);
 
 /* The same for the game's own text number `text`, with the line `detail` under it if there is
  * one. */
@@ -923,7 +926,18 @@ void mp_net_party_gone(void);
 /* Effective wire capacity and the state advertised by the elected host. */
 int mp_net_max_players(void);
 int mp_net_width(void);
+/* Returns how many players on this console play, 1 or 2: in a room its own count, before it the
+ * count the player chose. */
 int mp_net_local_players(void);
+/* The same for a request to enter a game, which keeps the count, and the count kept: the server
+ * holds that many seats, whatever the player chooses meanwhile. */
+int mp_net_ask_players(void);
+int mp_net_admitted_players(void);
+/* Returns how many players of this console fit on the map `map` (0 to 9, any other: 2): the port
+ * has no split-screen program of two of PAL's maps. */
+int mp_net_map_seats(int map);
+/* Returns the map an advert names, 0 to 9, or -1 when it names none. */
+int mp_net_advert_map(const game_advert* ad);
 void mp_net_party_frame(void);
 void mp_net_loading(int active);
 void mp_net_party_clock_ready(void);

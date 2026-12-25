@@ -21,6 +21,8 @@
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/mp_badges.h"
+#include "split_view.h"
+#include "ui_adapter.h"
 
 #define HUD_FONT RAC3_MADDR(0x00241470u)
 #define GOLD MP_PANEL_NORMAL
@@ -36,7 +38,12 @@ typedef struct {
     struct openrac_chat_hit* hits;
     int local, views;
     float w, h, scale;
-    float side; /* how far the HUD's sides lie outside the view (mp_hud_side) */
+    float side;         /* how far the HUD's sides lie outside the view (mp_hud_side) */
+    float beside_match; /* where the lists at the right start: the side, or by the match's HUD */
+    float corner_x, corner_y; /* the view's top left in the picture */
+    float middle_x, middle_y; /* its middle there */
+    float shrink;             /* how many of the picture's pixels one of its own takes */
+    float screen_w, screen_h; /* the picture's size */
 } View;
 
 static int setting(const char* name, int initial, int lo, int hi) {
@@ -103,14 +110,30 @@ static void strip(const View* v, float x, float y, float w, float h, unsigned co
     );
 }
 
-/* Publish the same geometry SDL will test. Player two's y is relative to
- * their half until this point, as it is for every draw in func_L39_00588CE0. */
+/* A place in the view, in parts of the 4:3 picture SDL's pointer is given in. */
+static float picture_x(const View* v, float x) {
+    return (v->middle_x + (x - v->w * 0.5f) * v->shrink) / v->screen_w;
+}
+
+static float picture_y(const View* v, float y) {
+    return (v->middle_y + (y - v->h * 0.5f) * v->shrink) / v->screen_h;
+}
+
+/* The GUI's own panels have the height of the game's view, in the middle of a taller one. */
+static float panel_h(const View* v, float part) {
+    return part * (v->views == 2 ? 224 : v->h);
+}
+
+static float panel_y(const View* v, float part) {
+    return v->h / 2 + panel_h(v, part - 0.5f);
+}
+
+/* Publish the same geometry SDL will test. */
 static void hit(const View* v, int action, float x, float y, float w, float h) {
-    const float height = v->views * v->h;
-    v->hits[action] = (struct openrac_chat_hit){x / v->w,
-                                                (y + v->local * v->h) / height,
-                                                w / (2 * v->w),
-                                                h / (2 * height)};
+    v->hits[action] = (struct openrac_chat_hit){picture_x(v, x),
+                                                picture_y(v, y),
+                                                w * v->shrink / (2 * v->screen_w),
+                                                h * v->shrink / (2 * v->screen_h)};
 }
 
 static void button(
@@ -143,7 +166,7 @@ static float line_print(
 
 /* Glyphs take full picture coordinates. Map text and boxes use the current view's origin. */
 static void badge(const View* v, int id, float x, float y, float size, uint32_t ink) {
-    openrac_mp_badge(id, x, y + v->local * v->h, size, ink);
+    openrac_mp_badge(id, x + v->corner_x, y + v->corner_y, size, ink);
 }
 
 static void team_badge(const View* v, int team, float x, float y, float size, uint32_t ink) {
@@ -524,7 +547,7 @@ static void roster(const View* v) {
         if ((unsigned)player->team < 8) {
             title_colour = (unsigned)v->game->team(player->team);
         }
-        const float cy = v->h * .22f;
+        const float cy = panel_y(v, .22f);
         team_badge(v, player->team, v->w * .43f, cy, 20 * v->scale, title_colour);
         card_badges(v, &player->card, v->w * .46f, cy, 20 * v->scale, v->w * .16f, GOLD);
     } else {
@@ -548,23 +571,23 @@ static void roster(const View* v) {
         hit(v,
             actions[i],
             MP_PANEL_X * v->w,
-            mp_panel_highlight_y(i, v->views) * v->h,
+            panel_y(v, mp_panel_highlight_y(i, v->views)),
             MP_PANEL_W * v->w,
-            mp_panel_highlight_h(v->views) * v->h);
+            panel_h(v, mp_panel_highlight_h(v->views)));
     }
     if (openrac_online.count > 1) {
         hit(v,
             OPENRAC_CHAT_OLDER,
             0.31f * v->w,
-            mp_panel_title_y() * v->h,
+            panel_y(v, mp_panel_title_y()),
             0.1f * v->w,
-            mp_panel_highlight_h(v->views) * v->h);
+            panel_h(v, mp_panel_highlight_h(v->views)));
         hit(v,
             OPENRAC_CHAT_NEWER,
             0.69f * v->w,
-            mp_panel_title_y() * v->h,
+            panel_y(v, mp_panel_title_y()),
             0.1f * v->w,
-            mp_panel_highlight_h(v->views) * v->h);
+            panel_h(v, mp_panel_highlight_h(v->views)));
     }
     if (mp_panel_players(v->local, title, title_colour, texts, colours, c->choice)) {
         return;
@@ -572,20 +595,24 @@ static void roster(const View* v) {
 
     /* No GUI to reach: the same places in the network-error box's frame. */
     mp_panel_box(
-        v->game, (int)(v->h * 0.37f), (int)(v->h * 0.632f), (int)(v->w * 0.27f), (int)(v->w * 0.73f)
+        v->game,
+        (int)panel_y(v, 0.37f),
+        (int)panel_y(v, 0.632f),
+        (int)(v->w * 0.27f),
+        (int)(v->w * 0.73f)
     );
     hud_label(
-        v, title, v->w / 2, mp_panel_title_y() * v->h, v->w * 0.42f, v->scale, title_colour, 1
+        v, title, v->w / 2, panel_y(v, mp_panel_title_y()), v->w * 0.42f, v->scale, title_colour, 1
     );
     for (int i = 0; i < MP_PANEL_ROWS; ++i) {
-        const float y = mp_panel_row_y(i) * v->h;
+        const float y = panel_y(v, mp_panel_row_y(i));
         if (i == c->choice) {
             strip(
                 v,
                 MP_PANEL_X * v->w,
-                mp_panel_highlight_y(i, v->views) * v->h,
+                panel_y(v, mp_panel_highlight_y(i, v->views)),
                 MP_PANEL_W * v->w,
-                mp_panel_highlight_h(v->views) * v->h,
+                panel_h(v, mp_panel_highlight_h(v->views)),
                 FOCUS
             );
         }
@@ -604,10 +631,11 @@ static void draft_selection(const View* v, const char* draft, float y, float pit
     const float width = *draft ? (float)v->game->width((int)str, (int)strlen(draft), scale) : 0;
     const float used = fminf(width, v->w * 0.76f);
     const float left = (v->w - used) * 0.5f;
-    const float height = v->h * v->views;
-    c->edit_y = (v->local * v->h + y) / height;
-    c->edit_half_h = pitch * 0.5f / height;
-    c->edit_x[0] = left / v->w;
+    float places[129];
+    c->edit_y = picture_y(v, y);
+    c->edit_half_h = pitch * 0.5f * v->shrink / v->screen_h;
+    places[0] = left;
+    c->edit_x[0] = picture_x(v, left);
     char prefix[129], encoded[129];
     for (int at = 1; c->text[at - 1] && width > 0; ++at) {
         if (((unsigned char)c->text[at] & 0xC0) == 0x80) {
@@ -619,10 +647,11 @@ static void draft_selection(const View* v, const char* draft, float y, float pit
         const int n = (int)strlen(encoded);
         memcpy(G(str), encoded, (size_t)n + 1);
         const float x = n ? (float)v->game->width((int)str, n, scale) : 0;
-        c->edit_x[at] = (left + x * used / width) / v->w;
+        places[at] = left + x * used / width;
+        c->edit_x[at] = picture_x(v, places[at]);
     }
     if (width > 0 && c->caret >= 0 && c->caret <= 128 && c->anchor >= 0 && c->anchor <= 128) {
-        const float x = c->edit_x[c->caret] * v->w, anchor = c->edit_x[c->anchor] * v->w;
+        const float x = places[c->caret], anchor = places[c->anchor];
         if (x != anchor) {
             strip(v, (x + anchor) * 0.5f, y, fabsf(x - anchor), pitch - 2, FOCUS);
         }
@@ -746,7 +775,7 @@ static void level_bar(const View* v, float x, float y, float width, float level,
 static void radio(const View* v) {
     const struct openrac_match_hud* hud = &openrac_online.hud;
     const float s = v->scale;
-    const float x = v->w * 0.66f + v->side;
+    const float x = v->w * 0.66f + v->beside_match;
     const float w = v->w * 0.31f;
     float y = v->h * 0.29f;
     const float pitch = 20 * s;
@@ -960,7 +989,7 @@ static void notice(const View* v) {
         return;
     }
     const int split = v->views == 2;
-    const float cx = v->w * 0.815f + v->side, cy = v->h * 0.47f;
+    const float cx = v->w * 0.815f + v->beside_match, cy = v->h * 0.47f;
     const float hx = v->w * 0.15f, line = split ? 11 : 14;
     const float scale = split ? 0.55f : 0.72f;
     char text[129], lines[4][129];
@@ -1008,7 +1037,8 @@ static float feed_bottom(const View* v) {
     int kills, departures;
     mp_panel_feed(&kills, &departures);
     if (v->views == 2) {
-        return 162 - 12 * (float)(kills + departures);
+        /* The lines stand at the bottom of a view taller than the game's (hud.c). */
+        return v->h - 62 - 12 * (float)(kills + departures);
     }
     /* The network-error box starts at y 329. The departures stand above it then (hud.c). */
     if (mp_panel_lost_connection()) {
@@ -1036,7 +1066,20 @@ void mp_chat_view(int local, const MpHud* game) {
         return;
     }
     v.side = mp_hud_side(v.w);
-    hud->views = v.views = v.h < 300 ? 2 : 1;
+    Rac3SplitCanvas split;
+    hud->views = v.views = rac3_split_canvas(&split) ? 2 : 1;
+    rac3_ui_screen(&v.screen_w, &v.screen_h);
+    rac3_ui_view_corner(&v.corner_x, &v.corner_y);
+    /* A split screen's match HUD stands higher than the lists, at the same edge. */
+    v.beside_match = v.views == 2 ? v.side - split.match + v.w * 0.03f : v.side;
+    v.shrink = v.views == 2 ? split.scale : 1;
+    v.middle_x = v.views == 2 ? split.middle_x : v.w / 2;
+    v.middle_y = v.views == 2 ? split.middle_y : v.h / 2;
+    hud->beside = v.views == 2 && split.beside;
+    hud->page[local][0] = picture_x(&v, 0);
+    hud->page[local][1] = picture_y(&v, 0);
+    hud->page[local][2] = picture_x(&v, v.w);
+    hud->page[local][3] = picture_y(&v, v.h);
     v.scale = v.views == 2 ? 0.75f : 1.0f;
     if (v.edit->sound) {
         mp_panel_sound(v.edit->sound);

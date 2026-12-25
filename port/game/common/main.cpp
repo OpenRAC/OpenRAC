@@ -599,6 +599,11 @@ void load_mods() {
         host.overrides.emplace_back(map.id, map.name);
     }
 
+    // Enhanced graphics is a mod to online play too: a login asks the player to turn it off.
+    if (renderer::enhanced_rendering_enabled()) {
+        host.overrides.emplace_back("enhanced-graphics", "Enhanced graphics");
+    }
+
     host.loaded_level = openrac_game_loaded_overlay;
     host.pad_hook = &openrac_game_pad_report_hook;
     host.scripts = openrac_game_script_binding();  // generated (sdk/tools/gen_binding.py), or none
@@ -1190,7 +1195,8 @@ void load_settings() {
 // the light probes that exist only with it.
 void choose_enhanced_rendering() {
     // Purist mode disables game modifications. The renderer and texture packs stay independent.
-    if (settings::get().enhanced_rendering) {
+    // The launcher's Online play sets OPENRAC_ENHANCED=0, which wins over the setting.
+    if (settings::get().enhanced_rendering && env::value(env::Var::Enhanced).value_or("").empty()) {
         renderer::set_enhanced_rendering(true);
     }
 

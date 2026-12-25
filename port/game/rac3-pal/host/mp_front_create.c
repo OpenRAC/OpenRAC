@@ -13,6 +13,7 @@
 #include "mp_net_internal.h"
 #include "mp_text.h"
 #include "mpui/words.h"
+#include "openrac/game_host.h"
 
 #define COUNT(list) ((int)(sizeof(list) / sizeof((list)[0])))
 
@@ -209,6 +210,16 @@ static void start(void) {
     );
 }
 
+/* Returns what the row of the players on this screen says under it. */
+static const char* seats_help(void) {
+    /* The keyboard counts too, while nobody else has it. */
+    return openrac_say(
+        g_new.seats == 2 && openrac_game_player_input(1, NULL, 0) == 0
+            ? "Connect a second controller."
+            : "Two players share the screen, each with a controller."
+    );
+}
+
 /* Returns the most players a game here can have. */
 static int most_players(void) {
     const int most = mp_net_max_players();
@@ -373,7 +384,7 @@ static void list_rules(void) {
             OPENRAC_FRONT_OPTION_CHOICE,
             PAGE_RULES,
             openrac_say("Players on this screen"),
-            openrac_say("Two players share the screen, each with a controller."));
+            seats_help());
     snprintf(option->value, sizeof option->value, "%d", g_new.seats);
     option =
         add(NEW_PASSWORD,
@@ -606,7 +617,10 @@ void rac3_front_create_step(int id, int by) {
 
     switch (id) {
         case NEW_MAP:
-            step_map(by);
+            /* A map two players here cannot play together is passed over. */
+            do {
+                step_map(by < 0 ? -1 : 1);
+            } while (mp_net_map_seats(g_new.map) < g_new.seats);
 
             /* A map without bases to besiege is played for the flag. */
             if (g_new.mode == FRONT_SIEGE && !has_siege(g_new.map)) {
@@ -693,6 +707,24 @@ int rac3_front_seats(void) {
 
 void rac3_front_seats_step(void) {
     start();
+
+    /* The server has been told how many come. */
+    if (room.in || rac3_front_waits()) {
+        return;
+    }
+    /* The second player would not fit on the map chosen so far. */
+    if (g_new.seats == 1 && mp_net_map_seats(g_new.map) < 2) {
+        /* The player sees the map here, and chooses another. */
+        if (openrac_front_screen() == OPENRAC_FRONT_CREATE) {
+            rac3_front_tell("CREATE GAME", "Two players cannot share the screen on this map.");
+            return;
+        }
+
+        /* In the list of games the map of a new one is not shown: the next that fits is taken. */
+        g_new.seats = 2;
+        rac3_front_create_step(NEW_MAP, 1);
+        return;
+    }
 
     g_new.seats = g_new.seats == 2 ? 1 : 2;
 }

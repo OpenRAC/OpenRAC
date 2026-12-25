@@ -7,9 +7,11 @@
 // and the keyboard can be chosen (players.h). A gamepad counts from its first
 // press, ahead of those not pressed yet (a dock's or a keyboard's device that SDL
 // also lists as one), and one pressed while port 0's has been left alone for two
-// seconds takes port 0 (the player picked up another controller). Gamepad buttons
-// are read by position, so the bottom face button is Cross on any controller
-// unless the player binds it otherwise.
+// seconds takes port 0 (the player picked up another controller). While two
+// players share the screen (set_local_players()) no port changes hands that way:
+// each keeps what they play with. Gamepad buttons are read by position, so the
+// bottom face button is Cross on any controller unless the player binds it
+// otherwise.
 //
 // Default keyboard (by key position, whatever the layout):
 //
@@ -71,6 +73,15 @@ struct Device {
     std::string id;    // stable from one run to the next (players.h)
     std::string name;  // SDL's name for it ("DualSense Wireless Controller")
     int player = -1;   // the player it is, 0 or 1; -1 none
+};
+
+// What a player plays with now, as a game's menus show it (Input::player_input()); numbered as
+// openrac_game_player_input() answers (openrac/game_host.h).
+enum class PlayerInput : std::uint8_t {
+    None,        // nothing: a controller has to be connected
+    Controller,  // the player's controller (Input::controller())
+    Keyboard,    // the keyboard, with the mouse for player 1
+    Touch        // the touch screen
 };
 
 // Apply the port's default keyboard table to a pad: `keys` is indexed by SDL scancode, as
@@ -220,6 +231,23 @@ public:
     // The players' choice of controllers, as set_players() last gave it.
     [[nodiscard]] const Players& players() const { return m_players; }
 
+    // How many players share the screen now, held to 1..kPadPorts; one at first. With two, each
+    // keeps what they play with (players.h's Seats): no controller changes ports, one that leaves
+    // comes back to its player, player 2 has the keyboard while they have no controller, and what
+    // player 2 presses does not change which device player 1 uses. The same count again does
+    // nothing, so a game may say it every frame.
+    void set_local_players(int count);
+
+    // The players sharing the screen, as set_local_players() last gave them.
+    [[nodiscard]] int local_players() const { return m_local_players; }
+
+    // What `port`'s player plays with now; None for a port the game does not have.
+    [[nodiscard]] PlayerInput player_input(int port) const;
+
+    // The controller `port` reads, null for none or for a port the game does not have. It is good
+    // until the next event.
+    [[nodiscard]] const Device* controller(int port) const;
+
     // The controllers connected, in the order they were, with the player each is.
     [[nodiscard]] const std::vector<Device>& devices() const { return m_devices; }
 
@@ -339,6 +367,32 @@ private:
 
     // Works out again which controller each player reads, and the devices' players.
     void assign_players();
+    // The connected controllers' ids, in the order of m_devices.
+    [[nodiscard]] std::vector<std::string> controller_ids() const;
+    // The id of the gamepad `g` that has just connected (SDL's id `which`), noted in m_seen.
+    std::string new_controller_id(std::uint32_t which, SDL_Gamepad* g);  // SDL_JoystickID
+    // Each port's gamepad now, null for none.
+    [[nodiscard]] std::array<SDL_Gamepad*, kPadPorts> port_gamepads() const;
+    // After assign_players() gave a port another gamepad than it had (`was`, port_gamepads()): what
+    // is held on that gamepad reads as let go until it is, as it was not pressed for this player.
+    void hold_back_moved(const std::array<SDL_Gamepad*, kPadPorts>& was);
+    // Puts the controllers the players had while two played first, in the players' order, so one
+    // player going on alone reads the same one.
+    void order_by_player();
+    // Whether the gamepad with SDL's id `which` speaks for player 1: any does while one plays.
+    [[nodiscard]] bool plays_first(std::uint32_t which) const;  // SDL_JoystickID
+    // Whether two play and the keyboard is player 2's: neither it nor the mouse is player 1's then.
+    [[nodiscard]] bool second_has_keyboard() const;
+    // Whether there is a keyboard to play on: SDL lists one, or a key was pressed (Android lists
+    // none).
+    [[nodiscard]] bool keyboard_there() const;
+    // While two play: a press on the on-screen pad gives player 1's gamepad to a player 2 who has
+    // nothing to play with (Seats::play_on_screen()).
+    void follow_touch();
+    // Starts `port`'s sticks and what is held back afresh, if `g` is another gamepad than it read.
+    void take_port(int port, SDL_Gamepad* g);
+    // Holds back the keys and the mouse's buttons held now, from the pads and from the mods.
+    void hold_back_keyboard_mouse();
 
     // Works out again which gyro is read (set_gyro_options), its sensors on and the others off.
     void choose_gyro();
@@ -424,12 +478,16 @@ private:
     bool m_vibrator_tried = false;             // the vibrator was looked for already
     // The gamepads in port order: first those used so far (the first m_used), then the others in
     // the order they came. A gamepad pressed takes port 0 when port 0's has been left alone for
-    // kHandOverNs (or was never used).
+    // kHandOverNs (or was never used). While two play, m_seats says whose each is instead.
     std::vector<Connected> m_gamepads;                        // as m_devices, index for index
     std::size_t m_used = 0;                                   // gamepads pressed so far
     std::vector<Device> m_devices;                            // the controllers, for the menus
     Players m_players = default_players();                    // the players' choices
     Assignment m_assignment = assign(default_players(), {});  // who reads what now
+    int m_local_players = 1;                                  // the players sharing the screen
+    Seats m_seats;                                            // who keeps what while two play
+    std::vector<SeenController> m_seen;                       // the controllers seen, by place
+    bool m_key_seen = false;                                  // a key was pressed to play with
     bool m_devices_changed = true;                            // for take_devices_changed()
     // The capture: under way, what each controller held when it began (or since, until let go),
     // and what was pressed.

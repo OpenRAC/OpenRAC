@@ -642,7 +642,7 @@ gpu::Rect DirectRenderer::scissor_of(const DirectState& s, const RenderTarget& t
         // The draw is cut at the screen's own sides, not at a panel's narrower scissor.
         const bool screen_wide =
             s.scissor.x0 <= 0
-            && s.scissor.x1 + 1 >= static_cast<std::uint32_t>(m_config.screen_width);
+            && s.scissor.x1 + 1 >= static_cast<std::int32_t>(m_config.screen_width);
 
         // The HUD at the target's sides (RenderTarget::wide_2d): the television's whole width is
         // the target's whole width.

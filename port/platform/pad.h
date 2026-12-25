@@ -108,6 +108,9 @@ struct Pad {
     // Camera turn speed from right stick sensitivity above 100%. 1 = normal.
     float camera_speed = 1.0f;
 
+    // The same buttons, sticks and pressures.
+    bool operator==(const Pad&) const = default;
+
     // Whether `button` is held now.
     [[nodiscard]] bool held(Button button) const {
         return (buttons & static_cast<std::uint16_t>(button)) == 0;

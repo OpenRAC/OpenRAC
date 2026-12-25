@@ -69,7 +69,10 @@ typedef struct {
 } PingMarker;
 
 typedef struct {
-    float eye[3], forward[3], left[3], up[3], tx, ty, width, height, side, top;
+    float eye[3], forward[3], left[3], up[3], tx, ty, width, height;
+    float side, out;          /* How far the HUD, and the world, go on past the view's sides. */
+    float corner_x, corner_y; /* The view's top left in the picture. */
+    int split;                /* One of two players' views. */
 } PingCamera;
 
 /* The collision function is the loaded map's bounded wrapper. */

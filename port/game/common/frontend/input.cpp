@@ -68,9 +68,14 @@ void publish_button_device(bool keyboard_mouse) {
     if (SDL_JoystickID* pads = SDL_GetGamepads(&count)) {
         // The first controller connected decides the labels.
         if (count > 0) {
+            // While two play, each may hold another make: the labels are for player 1's.
+            SDL_Gamepad* const first = g->input.local_players() > 1 ? g->input.gamepad(0) : nullptr;
+            const SDL_GamepadType type =
+                first != nullptr ? SDL_GetGamepadType(first) : SDL_GetGamepadTypeForID(pads[0]);
+
             // The make SDL reports picks the button names.
             // NOLINTNEXTLINE(clang-diagnostic-switch-enum): the default is every other make
-            switch (SDL_GetGamepadTypeForID(pads[0])) {
+            switch (type) {
                 // Sony's pads: the shapes.
                 case SDL_GAMEPAD_TYPE_PS3:
                 case SDL_GAMEPAD_TYPE_PS4:
@@ -706,6 +711,38 @@ void set_motors(int port, bool small, std::uint8_t large) {
     if (g) {
         g->input.set_motors(port, {small, large});
     }
+}
+
+void set_local_players(int count) {
+    // With no window open nobody plays.
+    if (g) {
+        g->input.set_local_players(count);
+    }
+}
+
+int player_input(int port, std::string& name) {
+    name.clear();
+
+    // With no window open nobody plays.
+    if (!g) {
+        return 0;
+    }
+
+    const platform::PlayerInput input = g->input.player_input(port);
+
+    // Only a controller has a name of its own.
+    if (const platform::Device* pad = g->input.controller(port);
+        pad != nullptr && input == platform::PlayerInput::Controller) {
+        name = pad->name;
+    }
+
+    // A scripted second player (OPENRAC_PRESS2) counts as one with a controller.
+    if (port == 1 && input == platform::PlayerInput::None && env_string(env::Var::Press2)) {
+        return static_cast<int>(platform::PlayerInput::Controller);
+    }
+
+    // PlayerInput is numbered as the contract is.
+    return static_cast<int>(input);
 }
 
 void set_typing(bool on) {
