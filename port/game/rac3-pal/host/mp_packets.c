@@ -402,8 +402,8 @@ static void login_ready(net_link* link, int32_t account, const char* name) {
     }
 
     if (link == &hub || net_login.direct || (net_login.hubless && lobby.login_waiting)) {
-        snprintf(net_login.name, sizeof net_login.name, "%s", name);
-        snprintf(lobby.name, sizeof lobby.name, "%s", name);
+        mp_text_label(net_login.name, sizeof net_login.name, name);
+        mp_text_label(lobby.name, sizeof lobby.name, name);
         net_login.account = account;
         net_login.tried_ms = 0;
         if (lobby.login_waiting) {

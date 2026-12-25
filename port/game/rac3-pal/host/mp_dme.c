@@ -11,6 +11,7 @@
  * the net objects (DME's replicated state) are mp_netobj.c. */
 
 #include "mp_net_internal.h"
+#include "mp_text.h"
 #include "mp_validate.h"
 #include "openrac/game_host.h"
 
@@ -1276,6 +1277,7 @@ static void repair_names(gaddr data, int len) {
             snprintf(name, 16, "%.12s%s", net_login.name, local ? " 2" : "");
         }
         name[15] = 0;
+        mp_text_name(name, 16, name, net_login.name);
     }
     char* clan = (char*)G(payload + (join ? 0x50 : 0x17));
     if (!memcmp(clan, "(nul", 4)) {

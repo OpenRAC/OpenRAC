@@ -45,15 +45,17 @@ inline bool in_mp_ring(std::int32_t id) {
 }
 
 // The weapon keys pressed in tick `t` (at tick `tick`), with `held` in the player's hand (0 for
-// none: between weapons, with a flag, in a vehicle): asks `equip(id)` for the weapon they name,
-// which returns whether the player has it and took it. The wheel goes on round the ring past
-// weapons the player lacks. With nothing in hand the keys take nothing.
+// none: with a flag, in a vehicle) and `last` the weapon held last, which the wheel goes back to
+// from the wrench: asks `equip(id)` for the weapon they name, which returns whether the player has
+// it and took it. The wheel goes on round the ring past weapons the player lacks. With nothing in
+// hand the keys take nothing.
 template <class Equip>
 void mp_weapon_keys(
     kbm::WeaponKeys& keys,
     const kbm::Bindings& binds,
     const kbm::TickInput& t,
     std::int32_t held,
+    std::int32_t last,
     std::uint32_t tick,
     Equip equip
 ) {
@@ -84,6 +86,12 @@ void mp_weapon_keys(
                  );
     }
 
+    // From the wrench the wheel first takes the last weapon out again.
+    if (!number && step != 0 && !in_mp_ring(base) && in_mp_ring(mp_base(last))
+        && !keys.asking(base, tick)) {
+        item = mp_base(last);
+    }
+
     // The wheel steps on past weapons the player lacks, once round the ring at most.
     for (int tries = 0; tries < kbm::kQuickSelectSlots; ++tries) {
         // The weapon taken: the keys note it.
@@ -99,8 +107,8 @@ void mp_weapon_keys(
 
         item = kbm::cycle_item(kMpRing, item, step);
 
-        // Round to the one in hand: nothing else to take.
-        if (item == base) {
+        // Round to the one in hand: nothing else to take, unless he is on his way to another.
+        if (item == base && !keys.asking(base, tick)) {
             return;
         }
     }

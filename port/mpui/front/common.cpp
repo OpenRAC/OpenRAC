@@ -529,6 +529,8 @@ OptionsResult draw_options(
         return at < shown.size() && shown[at]->kind == OPENRAC_FRONT_OPTION_HEADING;
     };
     spec.empty = say("Nothing to set here now");
+    // The options shown change with the mode, under the arrow that is being pressed.
+    spec.steady = true;
     const auto send = [&front, step](const openrac_front_option& option, int value, float share) {
         openrac_front_command command{};
         command.kind = step;
@@ -754,20 +756,30 @@ std::string place_text(Front& front, std::string_view where, float width) {
 void draw_map_photo(Front& front, const Area& area, std::string_view map, std::string_view mode) {
     Painter& paint = front.paint();
     draw_framed_picture(front, area, front.state().map_picture);
-    const Area band{area.x + 1.0f, area.bottom() - 24.0f, area.w - 2.0f, 23.0f};
-    paint.fill_down(band, theme::kScrim.with_alpha(0.0f), theme::kScrim.with_alpha(0.85f));
-    Area line = band.inset(7.0f, 0.0f);
+    constexpr float kHigh = 23.0f;
+    constexpr float kBetween = 10.0f;  // The least space between two names on one line.
+    const float room = area.w - 16.0f;
+    const bool together =
+        paint.width(map, kNameText) + paint.width(mode, kBodyText) + kBetween <= room;
+    Area band{area.x + 1.0f, area.bottom() - 1.0f - kHigh, area.w - 2.0f, kHigh};
 
-    // Two long names stand one over the other.
-    if (paint.width(map, kNameText) + paint.width(mode, kBodyText) + theme::kPad > line.w) {
-        paint.text(line, mode, kBodyText, theme::kGold);
-        line.y -= 17.0f;
-        paint.text(line, map, kNameText, theme::kBright);
+    // Two long names take a line each.
+    if (!together) {
+        band.y -= kHigh - 6.0f;
+        band.h += kHigh - 6.0f;
+    }
+
+    paint.fill_down(band, theme::kScrim.with_alpha(0.0f), theme::kScrim.with_alpha(0.85f));
+    Area words = band.inset(7.0f, 0.0f);
+
+    if (!together) {
+        paint.text(words.cut_top(kHigh - 3.0f), map, kNameText, theme::kBright);
+        paint.text(words, mode, kBodyText, theme::kGold);
         return;
     }
 
-    paint.text(line, map, kNameText, theme::kBright);
-    paint.text(line, mode, kBodyText, theme::kGold, Align::RIGHT);
+    paint.text(words, map, kNameText, theme::kBright);
+    paint.text(words, mode, kBodyText, theme::kGold, Align::RIGHT);
 }
 
 void draw_framed_picture(Front& front, const Area& area, int picture) {

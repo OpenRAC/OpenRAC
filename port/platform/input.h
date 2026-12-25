@@ -464,6 +464,8 @@ private:
     // Keys held back from the mods' table (m_km) until let go, as m_key_latch holds them back from
     // the pad: hold_back_held() fills both.
     std::array<bool, kKeyCount> m_mod_key_latch{};
+    // The mouse's buttons held back alike, a bit each: a click that gives the window back its focus.
+    std::uint32_t m_mouse_latch = 0;
     bool m_scripted = false;  // set_scripted
     std::uint32_t m_mouse_went_down = 0;
     float m_dx = 0.0f, m_dy = 0.0f, m_wheel_x = 0.0f, m_wheel_y = 0.0f;

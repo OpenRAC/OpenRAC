@@ -76,6 +76,8 @@ struct ListSpec {
     // Returns whether a row is a heading, which the selection steps over. Unset: none is.
     std::function<bool(int)> heading;
     std::string_view empty;  // Shown in the middle of a list with no rows.
+    // Keeps the scroll bar's place free without one, so the rows' right side never moves.
+    bool steady = false;
 };
 
 // One command of the bar at the bottom of a screen.

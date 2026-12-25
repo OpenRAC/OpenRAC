@@ -1431,13 +1431,25 @@ static int fix_pad_delay(int map, int pad, int delay, int (*game)(int, int)) {
 #define CAMERA_YAW_STEP 0x54u      /* a float: below full tilt, times |x| */
 #define CAMERA_PITCH_STEP 0x6Cu    /* a float: the pitch rate's step, times |y| */
 
+#define CAMERA_FLAGS 0xE0u   /* the body's flags, 16 bits */
+#define CAMERA_NO_PULL 0x20u /* no pull towards the target while a stick is moved */
+
 /* How many times larger the three steps are made: the ease-in takes a third of the ticks. */
 #define CAMERA_EASE 3.0f
+
+/* Puts the body's own no-pull flag, from its `flags` before the steer, back into the body `b`. */
+static void restore_pull(gaddr b, uint16_t flags) {
+    const uint16_t now = GREF(uint16_t, b + CAMERA_FLAGS);
+
+    GREF(uint16_t, b + CAMERA_FLAGS) =
+        (uint16_t)((now & ~CAMERA_NO_PULL) | (flags & CAMERA_NO_PULL));
+}
 
 /* Runs the camera's steer by the right stick (`body` is the camera's body, `pad` the player's pad,
  * `mode` the camera mode, `dt` the frame's scale) with its three steps made three times as large,
  * put back after it. Before the steer, the first local player's camera is offered to the mouse's
- * hook (mouse_cameras.h). */
+ * hook (mouse_cameras.h). While that player aims with the mouse, the steer leaves out the pull that
+ * keeps a walking player's view on a target: it would move the view against the hand. */
 static int fix_camera_steer(
     int map,
     int body,
@@ -1452,15 +1464,26 @@ static int fix_camera_steer(
     static const unsigned char* fix;
     const gaddr b = (gaddr)body;
 
-    /* The first local player's camera (its pad, the keyboard and mouse's): the mouse turns it
-     * first, as in single player (mouse_cameras.h). */
-    if (b != 0 && g_touch_player != 0 && (gaddr)pad == GREF(gaddr, g_touch_player + PLAYER_PAD)) {
-        openrac_rac3_mp_steer(b, mode);
+    /* No body: the game's own steer. */
+    if (b == 0) {
+        return game(body, pad, pos, target, up, mode, dt);
     }
 
-    /* No body, or the fix off: the game's own steer. */
-    if (b == 0 || !game_fix_on(&fix, "fix_mp_camera_ease")) {
-        return game(body, pad, pos, target, up, mode, dt);
+    const uint16_t flags = GREF(uint16_t, b + CAMERA_FLAGS);
+
+    /* The first local player's camera (its pad, the keyboard and mouse's): the mouse turns it
+     * first, as in single player (mouse_cameras.h). */
+    if (g_touch_player != 0 && (gaddr)pad == GREF(gaddr, g_touch_player + PLAYER_PAD)
+        && openrac_rac3_mp_steer(b, mode)) {
+        GREF(uint16_t, b + CAMERA_FLAGS) = flags | CAMERA_NO_PULL;
+    }
+
+    /* The fix off: the game's own steps. */
+    if (!game_fix_on(&fix, "fix_mp_camera_ease")) {
+        const int result = game(body, pad, pos, target, up, mode, dt);
+
+        restore_pull(b, flags);
+        return result;
     }
 
     const float yaw_full = GREF(float, b + CAMERA_YAW_STEP_FULL);
@@ -1475,6 +1498,7 @@ static int fix_camera_steer(
     GREF(float, b + CAMERA_YAW_STEP_FULL) = yaw_full;
     GREF(float, b + CAMERA_YAW_STEP) = yaw;
     GREF(float, b + CAMERA_PITCH_STEP) = pitch;
+    restore_pull(b, flags);
     fixed(FIX_CAMERA_EASE, map);
 
     return result;
@@ -1923,7 +1947,11 @@ void mp_func_L39_006AE3D8(gaddr screen) {
  * the gadget only when the player owns it and says whether it did; Horizon's playerEquipWeapon
  * calls it the same way (online play keeps working). Each map's copy, by the map's number. */
 #define PLAYER_GADGET_BOX 0x1A40u /* the player's gadget box */
-#define PLAYER_HELD 0x18D0u       /* the gadget in the player's hand, 0 for none (Horizon's) */
+#define PLAYER_HELD 0x478u        /* the gadget in the player's hand, the wrench too */
+#define PLAYER_LAST_WEAPON 0x18D0u /* the weapon held last, 0 for none (Horizon's) */
+#define PLAYER_CAMERA 0x2530u      /* the player's camera entry */
+#define CAMERA_FOV 0x424u          /* a camera entry's field of view, in radians */
+#define FULL_FOV 1.11002934f       /* the field of view the game's sticks count as no zoom */
 
 /* Collects each map's copy of the gadget equip by id, indexed by the map's number. */
 #undef MP_FIX
@@ -1951,5 +1979,43 @@ int openrac_rac3_mp_equip(int gadget) {
 
 /* Returns the gadget the first local player holds, 0 for none or when there is no local player. */
 int openrac_rac3_mp_held(void) {
-    return g_touch_player != 0 ? GREF(int32_t, g_touch_player + PLAYER_HELD) : 0;
+    /* No local player. */
+    if (g_touch_player == 0) {
+        return 0;
+    }
+
+    const int held = GREF(int32_t, g_touch_player + PLAYER_HELD);
+
+    /* Between two weapons the hand is empty: the last one stands for it. */
+    return held > 0 ? held : openrac_rac3_mp_last_weapon();
+}
+
+int openrac_rac3_mp_last_weapon(void) {
+    return g_touch_player != 0 ? GREF(int32_t, g_touch_player + PLAYER_LAST_WEAPON) : 0;
+}
+
+float openrac_rac3_mp_zoom(void) {
+    const gaddr camera = g_touch_player != 0 ? GREF(gaddr, g_touch_player + PLAYER_CAMERA) : 0;
+
+    /* No local player, or no camera yet. */
+    if (camera == 0) {
+        return 1.0f;
+    }
+
+    const float zoom = GREF(float, camera + CAMERA_FOV) / FULL_FOV;
+
+    /* Only a view zoomed in slows the mouse; a value out of range is no field of view. */
+    return zoom > 0.05f && zoom < 1.0f ? zoom : 1.0f;
+}
+
+/* Level 39's bytes [local player], set while that player is dead: the map screen's and the
+ * scoreboard's, whichever the match shows then (func_L39_005DC248 and func_L39_005DEF78). A fall
+ * leaves the hit points as they were. */
+#define DEAD_ON_MAP RAC3_LADDR(39, 0x0024C410u)
+#define DEAD_ON_SCORES RAC3_LADDR(39, 0x0024C4E8u)
+
+int openrac_rac3_mp_dead(void) {
+    return g_touch_player != 0
+           && (GREF(uint8_t, OPENRAC_LDATA(39, DEAD_ON_MAP)) != 0
+               || GREF(uint8_t, OPENRAC_LDATA(39, DEAD_ON_SCORES)) != 0);
 }

@@ -331,7 +331,7 @@ void draw_staging(Front& front, Area body) {
             ui.focus(make_id("room entry"));
             ui.edit("room entry");
         } else {
-            front.show(Popup::CHAT);
+            show_chat(front);
         }
     }
 

@@ -69,7 +69,14 @@ void mp_panel_sound(int id);
 /* The map's kill lines (func_L39_0066FC08) and departure lines (func_L39_006702A0) up now. */
 void mp_panel_feed(int* kills, int* departures);
 
+/* Sets how many kill lines the departure lines stand above. Returns the number it replaced. */
+int mp_panel_feed_raise(int lines);
+
 /* Nonzero while the game's lost-connection box (text 0x1280) is up. */
 int mp_panel_lost_connection(void);
+
+/* The kill lines' places that keep the departure lines above that box (y 329 to 410): 15 units
+ * each, up from y 390. */
+#define MP_PANEL_LOST_LINES 6
 
 #endif /* OPENRAC_RAC3_MP_HUD_PANEL_H */

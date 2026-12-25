@@ -5,6 +5,8 @@
 #ifndef OPENRAC_RAC3_MP_FRONT_PARTS_H
 #define OPENRAC_RAC3_MP_FRONT_PARTS_H
 
+#include <stdint.h>
+
 #include "mpui/front/contract.h"
 
 #ifdef __cplusplus
@@ -22,6 +24,10 @@ enum rac3_front_ladder {
     RAC3_RANK_PLAYER_STAT = 100,
     RAC3_RANK_CLAN_STAT = 200
 };
+
+/* Returns the game's code of each Latin-1 character, 0 for one its fonts do not have. A code past
+ * 255 is a two-byte letter. Only while the lobby is loaded. */
+const uint16_t* rac3_front_letters(void);
 
 /* Publish this account's cached facts, overall standing and selected ladder. */
 void rac3_front_fill_records(openrac_front_state* state);

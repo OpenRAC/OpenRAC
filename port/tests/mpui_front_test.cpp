@@ -712,6 +712,50 @@ void test_talking_leaves_the_chat() {
     CHECK(session.front.memory().chat_scroll == 0.0f);
 }
 
+// At 4:3 the chat is a popup: with a keyboard the chat key opens it ready to type in.
+void test_the_chat_key_starts_typing() {
+    for (const int stage : {OPENRAC_FRONT_STAGE_ROOM, OPENRAC_FRONT_STAGE_RESULTS}) {
+        Session session(kNarrowWidth);
+        session.world.state.stage = stage;
+        session.world.state.can_chat = 1;
+        session.frame();
+        Input input;
+        input.device = Device::KEYBOARD;
+        input.has_keyboard = true;
+        input.presses = input.held = PRESS_CHAT;
+        session.frame(input);
+        input.presses = input.held = 0;
+        session.frame(input);
+        CHECK(session.front.editing());
+        input.typed = "hi";
+        session.frame(input);
+        CHECK(session.front.memory().draft == "hi");
+    }
+
+    // A pad opens it to choose from.
+    Session session(kNarrowWidth);
+    session.world.state.stage = OPENRAC_FRONT_STAGE_ROOM;
+    session.world.state.can_chat = 1;
+    session.frame();
+    session.press(PRESS_CHAT);
+    CHECK(!session.front.editing());
+}
+
+// The map's name and the mode's never lie over each other.
+void test_a_maps_two_names() {
+    Session session(kNarrowWidth);
+    put(session.world.state.create_map, "Bakisi Isles");
+    put(session.world.state.create_mode, "Capture the Flag");
+    session.frame();
+    session.front.open(OPENRAC_FRONT_CREATE);
+    session.frame();
+    const auto& lines = session.canvas.lines;
+    const auto map = std::ranges::find(lines, "Bakisi Isles", &Recorder::Line::text);
+    const auto mode = std::ranges::find(lines, "Capture the Flag", &Recorder::Line::text);
+    CHECK(map != lines.end() && mode != lines.end());
+    CHECK(map->at.x + map->wide <= mode->at.x || std::abs(map->at.y - mode->at.y) > 10.0f);
+}
+
 // Opens the card of the person `n` of the room.
 void open_card(Session& session, std::size_t n) {
     session.world.state.stage = OPENRAC_FRONT_STAGE_ROOM;
@@ -2240,6 +2284,8 @@ int main() {
     test_the_talk_button_turns_voice_on();
     test_the_keyboards_keys();
     test_talking_leaves_the_chat();
+    test_the_chat_key_starts_typing();
+    test_a_maps_two_names();
     test_a_long_version_keeps_its_label();
     test_an_admins_powers();
     test_an_admins_act_has_a_reason();

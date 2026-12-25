@@ -947,13 +947,14 @@ def carry(args: argparse.Namespace, source: Path) -> int:
         for k, v in sorted(level_addresses.items()))
     put("host/rac3_addresses.h", head + body + "\n#endif /* OPENRAC_RAC3_ADDRESSES_H */\n")
 
-    # Literal addresses outside RAC3_ADDR() whose global NTSC-U has elsewhere: the shared C reads
-    # PAL's there on NTSC-U too. Listed, and printed, for whoever wrote them to wrap.
+    # Literal addresses outside RAC3_ADDR() and RAC3_LADDR() whose global NTSC-U has
+    # elsewhere: the shared C reads PAL's there on NTSC-U too. Listed, and printed, for whoever wrote them to wrap.
     report["unwrapped"] = {}
     for path in host_files():
         if path.suffix == ".cpp" or path.name == "pal60_words.h":
             continue  # the profile holds each disc's table (kPal, kUs); the words are PAL's alone
-        text = ADDR.sub("", re.sub(r'"(?:[^"\\\n]|\\.)*"', '""', strip_comments(path.read_text(encoding="utf-8"))))
+        text = re.sub(r'"(?:[^"\\\n]|\\.)*"', '""', strip_comments(path.read_text(encoding="utf-8")))
+        text = LADDR.sub("", ADDR.sub("", text))
         for m in LITERAL.finditer(text):
             pal = int(m.group(1), 16)
             new = names.data.get(f"D_{pal:08X}")

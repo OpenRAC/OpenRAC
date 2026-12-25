@@ -10,6 +10,7 @@
 
 #include "mp_chat_feed.h"
 #include "mp_net_internal.h"
+#include "mp_text.h"
 #include "openrac/game_host.h"
 
 struct net_room_state room;
@@ -625,6 +626,7 @@ static void on_list(reader* r, int extended) {
         if (!member_label(r, g.host, sizeof g.host)) {
             return;
         }
+        mp_text_label(g.host, sizeof g.host, g.host);
         g.players = mp_net_rd_u8(r);
         g.max = mp_net_rd_u8(r);
         mp_net_rd_text(r, description, sizeof description);

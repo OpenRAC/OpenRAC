@@ -138,6 +138,12 @@ const char* openrac_transport_certificate(const openrac_transport* stream) {
     return stream->plain ? NULL : "leaf";
 }
 
+/* The disc's table of two-byte letters, with one of them. */
+const uint16_t* rac3_front_letters(void) {
+    static const uint16_t letters[256] = {[0xE9] = 0x8011};
+    return letters;
+}
+
 static char peer_key[65];
 
 void openrac_transport_expect_key(openrac_transport* stream, const char* key) {
@@ -1541,6 +1547,13 @@ static void logins(void) {
     assert(!srv.chat && !srv.state_relay && !openrac_online.extended);
     hub_logout();
 
+    /* An accented profile name goes to the server in plain letters. */
+    memcpy(request + 0x26, "J\x80\x11r\x80", 6);
+    mp_net_lobby_request(1, 7, request, sizeof request);
+    assert(!strcmp(net_login.requested, "Jer"));
+    hub_logout();
+    memcpy(request + 0x26, "Nick\0", 6);
+
     signer = 1;
     assert(mp_net_srv_open("Nick"));
     offer(&srv, FEATURE_KEYS);
@@ -2149,6 +2162,12 @@ static void staging_edits(void) {
     stage.results = 1;
     rac3_room_frame();
     assert(rac3_room_phase() == RAC3_ROOM_RESULTS);
+
+    /* A slot whose name the host sent empty gets its player's. */
+    memset(G(at(GS_NAME, 1)), 0, RAC3_ROOM_NAME);
+    rac3_room_frame();
+    assert(GREF(char, at(GS_NAME, 1)) != 0);
+    assert(!strcmp((const char*)G(at(GS_NAME, 1)), stage.players[1][0].p.name));
     GREF(int16_t, at(GS_STATE, 0)) = STATE_JOINED;
     rac3_room_frame();
     assert(!stage.results && rac3_room_phase() == RAC3_ROOM_STAGING);
@@ -3926,9 +3945,11 @@ static void match_test(void) {
     assert(!mp_invite_answer(1, 1));
     mp_match_packet((reader){note, sizeof note});
     assert(mp_invite_answer(1, 1));
-    const uint8_t grant[] = {4, 0, 6, 'A', 'B', 'C', 'D', 'E', 'F', 0,  1, 'B', 2, 8,  0, 0, 0,
-                             0, 0, 0, 0,   2,   9,   0,   0,   31,  63, 0, 40,  0, 80, 0, 0};
+    const uint8_t grant[] = {4,   0,   6,   'A', 'B', 'C', 'D', 'E', 'F', 0, 9,  'K', 'e', 'y',
+                             ' ', '#', 'A', 'B', 'C', 'D', 2,   8,   0,   0, 0,  0,   0,   0,
+                             0,   2,   9,   0,   0,   31,  63,  0,   40,  0, 80, 0,   0};
     mp_match_packet((reader){grant, sizeof grant});
+    assert(!strcmp(match.game.host, "Player #ABCD"));
     assert(
         !strcmp(lobby.join_code, "ABCDEF") && lobby.join_capacity == 8 && lobby.join_revision == 2
     );

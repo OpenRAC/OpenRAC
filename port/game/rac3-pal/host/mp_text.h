@@ -12,6 +12,19 @@
  * existing name. The hub owns the full directory and Unicode comparison. */
 int mp_text_name_allowed(const char* name, const char* taken);
 
+/* Copies a server's label for the screen. "Key #ABCD", an account without a name, reads
+ * "Player #ABCD". `out` may be `label`. */
+void mp_text_label(char* out, size_t size, const char* label);
+/* Copies a player's name in the game's bytes. A code below 32 draws a button icon or worse, so
+ * `fallback` replaces a name that has one. Half a two-byte letter at the end is left out. `out` may
+ * be `name`. */
+void mp_text_name(char* out, size_t size, const char* name, const char* fallback);
+/* Copies a name in the game's bytes, at most `length` of them, as UTF-8. `glyphs` is the game's code
+ * of each Latin-1 character. A name that is UTF-8 already stays as it is. */
+void mp_text_utf8(char* out, size_t size, const char* name, size_t length, const uint16_t* glyphs);
+/* The same in plain ASCII: a letter with an accent loses it, one with no plain form is left out. */
+void mp_text_plain(char* out, size_t size, const char* name, size_t length, const uint16_t* glyphs);
+
 /* A strict bounded decoder. Returns the cleaned scalar count or zero for an invalid/empty line. */
 int mp_text_clean(char out[129], const uint8_t* bytes, size_t length, int filter);
 /* Whether `text` is valid UTF-8 without control characters and says something. */

@@ -69,6 +69,8 @@ enum class Action : int {
     MenuLeft,
     MenuRight,
     MenuCircle,
+    MenuPagePrev,
+    MenuPageNext,
     Count,
 };
 // How many actions there are, for the tables indexed by Action.
@@ -130,6 +132,8 @@ inline constexpr std::array<ActionInfo, kActionCount> kActions = {{
     {"menu_left", "ArrowLeft", Group::Menu},
     {"menu_right", "ArrowRight", Group::Menu},
     {"menu_circle", "KeyE", Group::Menu},
+    {"menu_page_prev", "PageUp", Group::Menu},
+    {"menu_page_next", "PageDown", Group::Menu},
 }};
 
 // How many binds one action may have (assumed: the launcher's two columns).
@@ -1064,6 +1068,8 @@ inline std::uint16_t menu_buttons(ActionSet held, bool map_screen) {
     b |= press_if(holds(held, Action::Crouch), kR1);  // next slot, next planet
     b |= press_if(holds(held, Action::FirstPerson), kL1);
     b |= press_if(holds(held, Action::Map), kSelect);  // closes the pause menu
+    b |= press_if(holds(held, Action::MenuPagePrev), kL2);  // the page or tab before
+    b |= press_if(holds(held, Action::MenuPageNext), kR2);  // the page or tab after
 
     return b;
 }
@@ -1203,8 +1209,9 @@ inline std::string move_label(const Bindings& b) {
     return openrac::keys::move_label(names);
 }
 
-// Actions held when the game changes where it is stay out until they are let go: Escape that
-// paused does not also go back in the menu it opened, Space that confirmed does not jump.
+// Actions held when the game changes where it is stay out until they are let go: Escape that paused
+// does not also go back in the menu it opened, Space that confirmed does not jump. The movement keys
+// count at once back in play.
 struct Latch {
     // The actions held back until let go.
     ActionSet blocked = 0;
@@ -1219,8 +1226,13 @@ struct Latch {
     ActionSet filter(Context now, ActionSet held) {
         // The first tick, or a change of where the game is, starts a new block.
         if (first || now != last) {
+            // A movement key held through a pause goes on moving: it starts nothing by itself.
+            constexpr ActionSet kMoves = bit(Action::MoveForward) | bit(Action::MoveBack)
+                                         | bit(Action::MoveLeft) | bit(Action::MoveRight)
+                                         | bit(Action::Walk);
+
             // The first tick has no tick before it, so nothing is held back.
-            blocked = first ? 0 : held & before;
+            blocked = first ? 0 : held & before & (now == Context::Play ? ~kMoves : ~ActionSet{0});
             last = now;
             first = false;
         }

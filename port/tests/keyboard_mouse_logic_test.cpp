@@ -648,6 +648,8 @@ void test_play_title_and_menu_buttons() {
         CHECK(buttons_of(c, {Action::Map}) == kbm::kSelect);
         CHECK(buttons_of(c, {Action::Crouch, Action::FirstPerson}) == (kbm::kR1 | kbm::kL1));
         CHECK(buttons_of(c, {Action::MenuCircle}) == kbm::kCircle);
+        CHECK(buttons_of(c, {Action::MenuPagePrev}) == kbm::kL2);
+        CHECK(buttons_of(c, {Action::MenuPageNext}) == kbm::kR2);
     }
 }
 
@@ -1206,6 +1208,8 @@ void test_prompts() {
     CHECK(menu[0] == Action::MenuConfirm);
     CHECK(menu[2] == Action::MenuBack);
     CHECK(menu[3] == Action::MenuCircle);
+    CHECK(menu[5] == Action::MenuPagePrev);
+    CHECK(menu[7] == Action::MenuPageNext);
     // On the map confirm travels (Circle) and Space turns the page (Cross).
     const auto map = kbm::prompt_actions(Context::Menu, -1, true);
 

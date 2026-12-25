@@ -17,6 +17,7 @@
 #include "mp/game_protos.h"
 #include "mp_backdrop.h"
 #include "mp_front_live.h"
+#include "mp_front_parts.h"
 #include "mp_menus.h"
 #include "mpui/edit.h"
 #include "openrac/frame.h"
@@ -44,21 +45,8 @@
 /* A font's kerning list ends well before this many pairs. */
 #define KERNING_MOST 64
 
-/* Returns the game's code of the Unicode character `code`, 0 when its fonts do not have it. */
-static unsigned game_code(uint32_t code) {
+const uint16_t* rac3_front_letters(void) {
     static uint16_t latin[256];
-
-    if (code > 32 && code < 127) {
-        return code;
-    }
-
-    if (code == UNICODE_CAPITAL_OE || code == UNICODE_OE) {
-        return code == UNICODE_OE ? GAME_OE : GAME_CAPITAL_OE;
-    }
-
-    if (code < 0xA1 || code > 0xFF) {
-        return 0;
-    }
 
     /* The alphabet the lobby's own keyboard types with (func_L39_006DA090), read once. */
     if (latin[0] == 0) {
@@ -72,7 +60,22 @@ static unsigned game_code(uint32_t code) {
         }
     }
 
-    return latin[code];
+    return latin;
+}
+
+/* Returns the game's code of the Unicode character `code`, 0 when its fonts do not have it. */
+static unsigned game_code(uint32_t code) {
+    if (code > 32 && code < 127) {
+        return code;
+    }
+    if (code == UNICODE_CAPITAL_OE || code == UNICODE_OE) {
+        return code == UNICODE_OE ? GAME_OE : GAME_CAPITAL_OE;
+    }
+    if (code < 0xA1 || code > 0xFF) {
+        return 0;
+    }
+
+    return rac3_front_letters()[code];
 }
 
 /* Returns the place of `code` in `font`'s glyph table, 0 for none. */

@@ -9,6 +9,7 @@
  * Owns `lobby`, the table of replies the lobby knows (`lobby_replies`), and the game's CREATE page
  * (the players spinner). The city list is mp_cities.c, the stats requests are mp_stats.c. */
 
+#include "mp_front_parts.h"
 #include "mp_net_internal.h"
 #include "mp_rooms.h"
 #include "mp_rules.h"
@@ -1340,17 +1341,21 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
                 mp_net_lobby_reply_login(M_LOGIN_FAILED);
                 return;
             }
-            memcpy(net_login.requested, req + 0x26, 16);
-            net_login.requested[16] = 0;
-            for (char* c = net_login.requested; *c; ++c) {
-                if (*c < 0x20 || *c > 0x7E) {
-                    *c = '_';
-                }
-            }
-            if (!net_login.requested[0]) {
-                snprintf(net_login.requested, sizeof net_login.requested, "Player");
-            }
+            char typed[17] = {0};
+            memcpy(typed, req + 0x26, 16);
+            mp_text_name(typed, sizeof typed, typed, NULL);
 
+            /* The server takes plain letters. A name with none of them is as good as empty. */
+            mp_text_plain(
+                net_login.requested,
+                sizeof net_login.requested,
+                typed,
+                sizeof typed,
+                rac3_front_letters()
+            );
+            mp_text_name(
+                net_login.requested, sizeof net_login.requested, net_login.requested, NULL
+            );
             mp_rules_forget_answer();
             snprintf(lobby.name, sizeof lobby.name, "%s", net_login.requested);
             snprintf(net_login.name, sizeof net_login.name, "%s", lobby.name);

@@ -160,7 +160,7 @@ impl Match {
                 .chain(roster.clan.iter().flat_map(|c| &c.members))
                 .find(|p| p.root == root)
                 .map(|p| p.name.clone())
-                .unwrap_or_else(|| format!("Key #{}", root[..4].to_ascii_uppercase()));
+                .unwrap_or_else(|| format!("Player #{}", root[..4].to_ascii_uppercase()));
             let mut entry = lists
                 .players
                 .iter()

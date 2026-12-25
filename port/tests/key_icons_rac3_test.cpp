@@ -11,6 +11,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -91,6 +92,11 @@ void draw_tab(std::vector<std::uint8_t>& m, std::uint32_t image, int u, bool let
             // The letter: a stroke down column 12, its edge on column 13.
             if (letter && face && y >= 4 && y < 12 && (x == 12 || x == 13)) {
                 e = x == 12 ? kWhite : kEdge;
+            }
+
+            // The disc's border has texels of the face's entry at two corners.
+            if ((x == 27 && y == 1) || (x == 4 && y == 15)) {
+                e = kFace;
             }
 
             texel(m, image, u + x, kTabV + y, e);
@@ -358,6 +364,139 @@ void paint_and_put_back() {
     CHECK(!sc::unpainted(256, 128, plain.data(), game, cells));
 }
 
+// A key's letters come from the game's letters image: a pack's edit of it is on the key, and the
+// dump's atlas holds the port's own glyphs alone.
+void a_pack_edits_the_letters() {
+    std::vector<std::uint8_t> m = memory();
+    kbm3::KeyIcons icons;
+    kp::Labels labels;
+
+    labels[kp::L1] = "KeyE";
+    icons.update(openrac::Memory(m.data()), kTable, labels);
+    std::vector<std::uint8_t> game;
+    std::vector<sc::Found> cells;
+    const std::vector<std::uint8_t> painted = decoded(m, 0, 5);
+
+    CHECK(sc::unpainted(256, 128, painted.data(), game, cells));
+    const auto found = std::find_if(cells.begin(), cells.end(), [](const sc::Found& c) {
+        return c.glyphs.size() == 2;
+    });
+
+    CHECK(found != cells.end());
+    const sc::Found& key = *found;
+
+    // The letters' image is the narrower font's, in the letters' own palette, as the game has it.
+    CHECK(key.font != nullptr && key.font->rgba == decoded(memory(), 1, 0));
+    CHECK(key.glyphs[1].font == 4 && key.glyphs[1].aw == 0);
+    // The atlas: a texel a font texel, a whole cell a square, and a sign this font's keys take from
+    // the port.
+    CHECK(key.shown != nullptr && key.shown->width == 224 && key.shown->height == 64);
+    CHECK(key.shown->pixels[(static_cast<std::size_t>(7 * 224) + 4) * 4 + 3] == 0x80);
+
+    const auto drawn = [&](const sc::PackPictures& pack) {
+        std::vector<std::uint8_t> cell(key.blank.size() / 3 * 4, 0x80);
+
+        // The blank key's colours.
+        for (std::size_t i = 0; i < key.blank.size() / 3; ++i) {
+            std::copy_n(&key.blank[i * 3], 3, &cell[i * 4]);
+        }
+
+        sc::draw_glyphs(key, pack, key.w * key.scale, key.h * key.scale, cell.data());
+        return cell;
+    };
+    // The pack's edit: E's cell filled, the rest of the image clear.
+    sc::Picture font{256, 128, std::vector<std::uint8_t>(key.font->rgba.size(), 0)};
+    const sc::FontGlyph& e = key.font->glyphs[4];
+
+    CHECK(e.fx == 64 && e.fy == 0 && e.fw == 10 && e.fh == 11);
+
+    // Each texel of E's cell.
+    for (int i = 0; i < e.fw * e.fh; ++i) {
+        const int at = (e.fy + i / e.fw) * 256 + e.fx + i % e.fw;
+
+        std::fill_n(&font.pixels[static_cast<std::size_t>(at) * 4], 4, std::uint8_t{0x80});
+    }
+
+    const std::vector<std::uint8_t> before = drawn({});
+    const std::vector<std::uint8_t> after = drawn({.font = &font});
+
+    // The key's middle is inside the L the made-up E is, and clear there: the edit fills it.
+    const std::size_t middle =
+        static_cast<std::size_t>((key.h / 2 * key.w * key.scale + key.w / 2) * key.scale) * 4;
+
+    CHECK(before[middle] < 0x40 && after[middle] >= 0x78);
+    icons.update(openrac::Memory(m.data()), kTable, {});
+    CHECK(m == memory());
+}
+
+// Where the letters of `key` start and end, across and down, in its sharp picture's pixels: where
+// it is not as the picture without them, but for their grey edge.
+struct InkBox {
+    int left = 1 << 20, right = 0, top = 1 << 20, bottom = 0;
+};
+
+// Returns the box of the white texels of `key`.
+InkBox ink_box(const sc::Found& key) {
+    const int w = key.w * key.scale;
+    InkBox out;
+
+    // Each pixel of the sharp picture.
+    for (int i = 0; i < w * key.h * key.scale; ++i) {
+        // Over half of the letters' white (0x80), which nothing else on the key comes near.
+        if (key.sharp[static_cast<std::size_t>(i) * 3] > 0x60) {
+            out.left = std::min(out.left, i % w);
+            out.right = std::max(out.right, i % w + 1);
+            out.top = std::min(out.top, i / w);
+            out.bottom = std::max(out.bottom, i / w + 1);
+        }
+    }
+
+    return out;
+}
+
+// A key keeps the tab's border, and a sign that has no line of its own is on the key's middle.
+void border_and_middle() {
+    // A dash and a space bar, whose ink is not on its cell's middle, and the arrow of Enter.
+    for (const char* label : {"Minus", "Space", "Enter"}) {
+        std::vector<std::uint8_t> m = memory();
+        kbm3::KeyIcons icons;
+        kp::Labels labels;
+
+        labels[kp::kCross] = label;
+        icons.update(openrac::Memory(m.data()), kTable, labels);
+        std::vector<std::uint8_t> game;
+        std::vector<sc::Found> cells;
+        const std::vector<std::uint8_t> painted = decoded(m, 0, 5);
+
+        CHECK(sc::unpainted(256, 128, painted.data(), game, cells));
+        const auto key = std::find_if(cells.begin(), cells.end(), [](const sc::Found& c) {
+            return !c.sharp.empty();
+        });
+
+        CHECK(key != cells.end());
+
+        // The rest needs the key.
+        if (key == cells.end()) {
+            return;
+        }
+
+        const int w = key->w * key->scale;
+        const int h = key->h * key->scale;
+        const InkBox ink = ink_box(*key);
+
+        // The same margins each side, to the sharp pixel the glyphs start on.
+        CHECK(std::abs(ink.left - (w - ink.right)) <= 1);
+        CHECK(std::abs(ink.top - (h - ink.bottom)) <= 1);
+
+        // The left end of the middle row is the border's grey, the middle is the face's.
+        const auto grey = [&](int x) {
+            return key->blank[static_cast<std::size_t>(h / 2 * w + x) * 3];
+        };
+
+        CHECK(grey(0) == 0x10 + kBorder * 8 && grey(w / 2) == 0x10 + kFace * 8);
+    }
+}
+
 // With clear space for the round buttons only, as in the disc's first font, the sticks' keys go over
 // the game's sticks: their glyphs stay, and the renderer has their sharp pictures.
 void sticks_over_their_own() {
@@ -486,6 +625,8 @@ void no_fonts() {
 
 int main() {
     paint_and_put_back();
+    a_pack_edits_the_letters();
+    border_and_middle();
     sticks_over_their_own();
     no_room();
     fonts_loaded_late();

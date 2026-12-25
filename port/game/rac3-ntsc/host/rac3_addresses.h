@@ -372,6 +372,24 @@
 #define RAC3_LADDR_1_0x001D64F4u 0x001D64F4u
 /* the same instruction of the same code: func_L01_003424B0 (NTSC-U func_L01_00341C10) +0x8, 46 of 46 places agree */
 #define RAC3_LADDR_1_0x001D6694u 0x001D6694u
+/* the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001D855C) */
+#define RAC3_LADDR_1_0x001D855Cu 0x001D858Cu
+/* the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001D8560) */
+#define RAC3_LADDR_1_0x001D8560u 0x001D8590u
+/* the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001D86E8) */
+#define RAC3_LADDR_1_0x001D86E8u 0x001D8718u
+/* the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001D86EC) */
+#define RAC3_LADDR_1_0x001D86ECu 0x001D871Cu
+/* the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001D8838) */
+#define RAC3_LADDR_1_0x001D8838u 0x001D8868u
+/* the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001D883C) */
+#define RAC3_LADDR_1_0x001D883Cu 0x001D886Cu
+/* the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001D8844) */
+#define RAC3_LADDR_1_0x001D8844u 0x001D8874u
+/* the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001D8848) */
+#define RAC3_LADDR_1_0x001D8848u 0x001D8878u
+/* the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001D8BE0) */
+#define RAC3_LADDR_1_0x001D8BE0u 0x001D8C10u
 /* the same instruction of the same code: func_L01_00490050 (NTSC-U func_L01_0048C7D8) +0x29C, 4 of 4 places agree */
 #define RAC3_LADDR_1_0x001D8D64u 0x001D8D94u
 /* between the same code's 0x001DB8E4 and 0x001DB910, both moved by +0x40 (NTSC-U 0x001DB924, 0x001DB950) */
@@ -410,6 +428,14 @@
 #define RAC3_LADDR_1_0x001E0278u 0x001E02F8u
 /* the same instruction of the same code: func_L01_004618E8 (NTSC-U func_L01_0045E440) +0xC, 8 of 8 places agree */
 #define RAC3_LADDR_1_0x001E0280u 0x001E0300u
+/* the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001E07B0) */
+#define RAC3_LADDR_1_0x001E07B0u 0x001E0830u
+/* the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001E0830) */
+#define RAC3_LADDR_1_0x001E0830u 0x001E08B0u
+/* the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001E0850) */
+#define RAC3_LADDR_1_0x001E0850u 0x001E08D0u
+/* the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001E08E0) */
+#define RAC3_LADDR_1_0x001E08E0u 0x001E0960u
 /* between the same code's 0x001E0D30 and 0x001E0DC0, both moved by +0x80 (NTSC-U 0x001E0DB0, 0x001E0E40) */
 #define RAC3_LADDR_1_0x001E0D70u 0x001E0DF0u
 /* between the same code's 0x001E0D30 and 0x001E0DC0, both moved by +0x80 (NTSC-U 0x001E0DB0, 0x001E0E40) */
@@ -472,6 +498,8 @@
 #define RAC3_LADDR_1_0x001FCB40u 0x001FCBC0u
 /* between the same code's 0x00220840 and 0x00220E40, both moved by +0x80 (NTSC-U 0x002208C0, 0x00220EC0) */
 #define RAC3_LADDR_1_0x00220A40u 0x00220AC0u
+/* the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_002446C0) */
+#define RAC3_LADDR_1_0x002446C0u 0x00244740u
 /* the same instruction of the same code: func_L01_00305880 (NTSC-U func_L01_00305620) +0x24, 133 of 133 places agree */
 #define RAC3_LADDR_1_0x002C5600u 0x002C5640u
 /* the same instruction of the same code: func_L01_0041BFE8 (NTSC-U func_L01_004198E0) +0xC, 3 of 3 places agree */
@@ -552,6 +580,10 @@
 #define RAC3_LADDR_39_0x0024C188u 0x0024C288u
 /* the same instruction of the same code: func_L01_004C97C8 (NTSC-U func_L01_004C5C08) +0x8, 6 of 6 places agree */
 #define RAC3_LADDR_39_0x0024C190u 0x0024C290u
+/* D_L39_0024C410 of the decompilation's NTSC-U names (config/us/levels/names.tsv) */
+#define RAC3_LADDR_39_0x0024C410u 0x0024C510u
+/* D_L39_0024C4E8 of the decompilation's NTSC-U names (config/us/levels/names.tsv) */
+#define RAC3_LADDR_39_0x0024C4E8u 0x0024C5E8u
 /* the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x2C, 1 of 1 places agree */
 #define RAC3_LADDR_39_0x0024C880u 0x0024C980u
 /* the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x34, 2 of 2 places agree */

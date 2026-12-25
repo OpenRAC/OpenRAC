@@ -52,17 +52,14 @@ enum Cell {
 // text as it is (at most 5 letters, "WASD"); empty for the game's own icon.
 using Labels = std::array<std::string, kCells>;
 
-// How many times as big the glyph atlas is drawn (one atlas texel a glyph pixel).
-inline constexpr int kGlyphAtlasScale = 4;
-
-// The glyph atlas the keys' letters and mouse pictures come from, for a texture pack to replace as
-// one picture: a square of 12 x 12 texels a glyph, white with the game's grey edge on clear (alpha
-// 0x80 opaque, as the GS reads it). Rows
-// A-M, N-Z, 0-9, signs, then the return, shift, backspace and space signs and the arrows (up,
-// right, down, left), then the mouse (alone, left, right, middle and side button lit) and the
-// wheel's ways; under them a tab key and a narrow key (24 x 16 each, clear: the game's key). All
-// kGlyphAtlasScale times as big. The keys draw from a pack's picture of it (sharp_cells::Glyph);
-// without one they look as the game's.
+// The glyph atlas: what the keys show that the game's own font has not, for a texture pack to
+// replace as one picture, a texel a font texel. A square of 16 x 16 texels a glyph (a cell of the
+// game's font), white with a grey edge on clear (alpha 0x80 opaque, as the GS reads it). Rows: the
+// signs, then return, shift, backspace, space and the arrows (up, right, down, left), then the
+// mouse (alone, left, right, middle and side button lit) and the wheel's ways; under them a tab key
+// and a narrow key (24 x 16 each, clear: the game's key). A dump leaves out the signs the game's
+// font has. A pack's picture of the atlas, and of the game's font for the letters, draws the keys
+// (sharp_cells::Glyph); without one they look as the game's.
 std::shared_ptr<const renderer::sharp_cells::Picture> glyph_atlas();
 
 // A level's fonts in game memory.

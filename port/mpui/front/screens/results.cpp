@@ -181,7 +181,7 @@ void draw_results(Front& front, Area body) {
         front.send(OPENRAC_FRONT_DO_READY);
     }
     if (ui.take(PRESS_CHAT) || ui.take(PRESS_SQUARE)) {
-        front.show(Popup::CHAT);
+        show_chat(front);
     }
 
     ui.hints(

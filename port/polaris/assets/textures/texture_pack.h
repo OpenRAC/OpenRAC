@@ -125,6 +125,9 @@ struct Origin {
     // A picture of the same size written to the dump in its place (a glyph atlas with the game's
     // own keys drawn in, so pack makers see them); the file name stays the original's.
     const Rgba8Image* dumped = nullptr;
+    // The name the pack's picture is looked for by, when it is not the image's own hash: an older
+    // picture of the same thing (0: the image's own).
+    std::uint64_t name = 0;
 };
 
 // A level's name for its dump folder (the game's planet table); nullptr or an empty name gives

@@ -658,8 +658,8 @@ std::uint64_t pack_hash(const openrac::renderer::sharp_cells::Picture& p) {
     return h;
 }
 
-// The scale of the glyph atlas over the font's texels.
-constexpr int kScale = kp::kGlyphAtlasScale;
+// The side of an atlas square, a cell of the game's font.
+constexpr int kSquare = 16;
 
 // Returns the cell of `keys` found at texel `x`; the test stops when there is none.
 const openrac::renderer::sharp_cells::Found& key_at(
@@ -678,76 +678,68 @@ const openrac::renderer::sharp_cells::Found& key_at(
     return keys[0];
 }
 
+// Returns how many texels of the atlas square at column `col`, row `row` have any opacity.
+int square_ink(const openrac::renderer::sharp_cells::Picture& p, int col, int row) {
+    int n = 0;
+
+    // Each row of the square.
+    for (int y = row * kSquare; y < (row + 1) * kSquare; ++y) {
+        // Each texel across the square.
+        for (int x = col * kSquare; x < (col + 1) * kSquare; ++x) {
+            n += p.pixels[(static_cast<std::size_t>(y * p.width + x) * 4) + 3] != 0 ? 1 : 0;
+        }
+    }
+
+    return n;
+}
+
 // The dump shows the atlas with the keys drawn in: the same size and glyphs, opaque keys.
 void check_shown_atlas(
     const openrac::renderer::sharp_cells::Found& w,
     const openrac::renderer::sharp_cells::Picture& atlas
 ) {
-    const auto alpha = [&](int x, int y) {
-        return atlas.pixels[(static_cast<std::size_t>(y * atlas.width + x) * 4) + 3];
-    };
     CHECK(w.shown != nullptr && w.shown.get() != &atlas);
     CHECK(w.shown->width == atlas.width && w.shown->height == atlas.height);
+    const auto key_row = static_cast<std::ptrdiff_t>(3 * kSquare * atlas.width * 4);
+
+    CHECK(
+        std::equal(atlas.pixels.begin(), atlas.pixels.begin() + key_row, w.shown->pixels.begin())
+    );
     const auto shown_alpha = [&](int x, int y) {
         return w.shown->pixels[(static_cast<std::size_t>(y * atlas.width + x) * 4) + 3];
     };
-    CHECK(
-        shown_alpha(12 * kScale, 80 * kScale) == 0x80
-        && shown_alpha(36 * kScale, 80 * kScale) == 0x80
-    );
 
-    // Each atlas row above the keys' pictures.
-    for (int y = 0; y < 72 * kScale; ++y) {
-        // Each atlas pixel across.
-        for (int x = 0; x < atlas.width; ++x) {
-            CHECK(shown_alpha(x, y) == alpha(x, y));
-        }
-    }
+    // The middles of the tab and of the narrow key.
+    CHECK(shown_alpha(12, 56) == 0x80 && shown_alpha(36, 56) == 0x80);
 }
 
 // The glyph atlas: one picture for every key, the same in every game (its name in a pack is its
-// hash, docs/port/TEXTURE_PACKS.md), and each painted key names its parts of it.
+// hash, docs/port/TEXTURE_PACKS.md), a texel a font texel, with the port's own glyphs alone.
 void test_glyph_atlas_squares() {
     const auto atlas = kp::glyph_atlas();
 
-    CHECK(atlas != nullptr && atlas->width == 168 * kScale && atlas->height == 88 * kScale);
-    CHECK(pack_hash(*atlas) == 0x727338c69845d62eull);
-    const auto alpha = [&](int x, int y) {
-        return atlas->pixels[(static_cast<std::size_t>(y * atlas->width + x) * 4) + 3];
-    };
-    // Each square holds its glyph; the keys' own pictures are clear.
-    const auto ink = [&](int col, int row) {
-        int n = 0;
+    CHECK(atlas != nullptr && atlas->width == 14 * kSquare && atlas->height == 4 * kSquare);
+    CHECK(pack_hash(*atlas) == 0x3df8f8168d0a7163ull);
 
-        // Each atlas row of the square.
-        for (int y = row * 12 * kScale; y < (row + 1) * 12 * kScale; ++y) {
-            // Each atlas pixel across the square.
-            for (int x = col * 12 * kScale; x < (col + 1) * 12 * kScale; ++x) {
-                n += alpha(x, y) == 0x80 ? 1 : 0;
-            }
+    // Three rows of glyphs: the signs, the named keys and arrows, the mice and the wheel's ways.
+    for (const auto [row, count] : {std::pair{0, 14}, std::pair{1, 8}, std::pair{2, 9}}) {
+        // Each square of the row holds a glyph, up to the row's count.
+        for (int col = 0; col < 14; ++col) {
+            CHECK((square_ink(*atlas, col, row) > 0) == (col < count));
         }
-
-        return n;
-    };
-
-    // The A-M and N-Z rows' squares.
-    for (int col = 0; col < 13; ++col) {
-        CHECK(ink(col, 0) > 0 && ink(col, 1) > 0);
     }
 
-    CHECK(ink(9, 2) > 0 && ink(13, 3) > 0 && ink(7, 4) > 0 && ink(8, 5) > 0);
-    CHECK(ink(10, 2) == 0 && ink(9, 5) == 0);
+    // Crisp: every texel is clear, the glyphs' white or their grey edge; the keys' row is clear.
+    for (std::size_t i = 0; i < atlas->pixels.size(); i += 4) {
+        const std::uint8_t* t = &atlas->pixels[i];
+        const bool keys = i / 4 >= static_cast<std::size_t>(3 * kSquare * atlas->width);
 
-    // Each atlas row of the keys' pictures.
-    for (int y = 72 * kScale; y < 88 * kScale; ++y) {
-        // Each atlas pixel across them.
-        for (int x = 0; x < 48 * kScale; ++x) {
-            CHECK(alpha(x, y) == 0);
-        }
+        CHECK(t[3] == 0 || (!keys && t[3] == 0x80 && (t[0] == 255 || t[0] == 128)));
     }
 }
 
-// Checks the parts of the atlas each painted key names.
+// Checks what each painted key names for a pack, without letters in the font: its own picture, and
+// its letters as they are, which no pack has.
 void glyph_atlas() {
     namespace sharp = openrac::renderer::sharp_cells;
     const auto atlas = kp::glyph_atlas();
@@ -759,9 +751,7 @@ void glyph_atlas() {
     kp::Labels l{};
 
     l[kp::kCross] = "KeyW";
-    l[kp::L1] = "Space";
     l[kp::R2] = "MouseLeft";
-    l[kp::R1] = "WheelUp";
     kp::Painter p;
 
     p.update(f, l);
@@ -770,34 +760,33 @@ void glyph_atlas() {
     std::vector<sharp::Found> keys;
 
     CHECK(sharp::unpainted(256, 128, painted.data(), unpainted, keys));
-    CHECK(keys.size() == 4);
-    // Cross, a narrow key: its picture, then the W from its square, its box where the key's is.
+    CHECK(keys.size() == 2);
+    // Cross, a narrow key: its picture, a texel a font texel, then its letters.
     const sharp::Found& w = key_at(keys, 0);
 
-    CHECK(w.atlas == atlas && w.glyphs.size() == 2);
+    CHECK(w.atlas == atlas && w.font == nullptr && w.glyphs.size() == 2);
     CHECK(w.blank.size() == w.sharp.size() && w.blank != w.sharp);
-    CHECK(w.glyphs[0].ax == 24 * kScale && w.glyphs[0].ay == 72 * kScale && w.glyphs[0].w == 24.0f);
-    CHECK(w.glyphs[1].ax == 9 * 12 * kScale && w.glyphs[1].ay == 12 * kScale);
-    CHECK(w.glyphs[1].x == 6.0f && w.glyphs[1].y == 3.0f && w.glyphs[1].w == 12.0f);
-    // L1, a tab: SPACE in small letters, drawn from the large ones.
-    const sharp::Found& space = key_at(keys, 96);
-
-    CHECK(space.glyphs.size() == 6 && space.glyphs[0].ax == 0);
-    CHECK(space.glyphs[1].ax == 5 * 12 * kScale && space.glyphs[1].ay == 12 * kScale);
-    CHECK(space.glyphs[1].h < 12.0f);
-    // R2: the mouse with its left button lit; R1: the mouse and the wheel's way up.
-    const sharp::Found& click = key_at(keys, 168);
-
-    CHECK(
-        click.glyphs.size() == 2 && click.glyphs[1].ax == 12 * kScale
-        && click.glyphs[1].ay == 60 * kScale
-    );
-    const sharp::Found& wheel = key_at(keys, 144);
-
-    CHECK(wheel.glyphs.size() == 3 && wheel.glyphs[2].ax == 5 * 12 * kScale);
-    // The key's own picture replaces the game's key when a pack draws one; the glyphs do not.
-    CHECK(w.glyphs[0].replaces && !w.glyphs[1].replaces);
+    CHECK(w.glyphs[0].ax == 24 && w.glyphs[0].ay == 48 && w.glyphs[0].aw == 24);
+    CHECK(w.glyphs[0].w == 24.0f && w.glyphs[0].h == 16.0f);
+    // The key's own picture replaces the game's key when a pack draws one; the letters do not.
+    CHECK(w.glyphs[0].replaces && !w.glyphs[1].replaces && w.glyphs[1].inked);
+    CHECK(key_at(keys, 168).glyphs[0].ax == 0);
     check_shown_atlas(w, *atlas);
+
+    // With a pack that leaves everything out, the letters are still there.
+    std::vector<std::uint8_t> out(w.blank.size() / 3 * 4, 0x80);
+
+    // The blank key's colours.
+    for (std::size_t i = 0; i < w.blank.size() / 3; ++i) {
+        std::copy_n(&w.blank[i * 3], 3, &out[i * 4]);
+    }
+
+    sharp::draw_glyphs(w, {}, 24 * w.scale, 16 * w.scale, out.data());
+
+    // Every texel is the sharper picture's.
+    for (std::size_t i = 0; i < w.sharp.size() / 3; ++i) {
+        CHECK(std::equal(&out[i * 4], &out[i * 4] + 3, &w.sharp[i * 3]));
+    }
 
     p.update(f, kp::Labels{});
 }
@@ -885,6 +874,11 @@ void draw_letters(std::uint8_t* font) {
     }
 }
 
+// Clears the row of cells most of the font's signs are in: a font without them.
+void clear_signs(std::uint8_t* font) {
+    std::memset(font + std::size_t{80} * 256, 0, std::size_t{16} * 256);
+}
+
 // Returns the first and last rows of font 1's cell at texel `u` with a white texel; (16, -1) when
 // none has one.
 std::pair<int, int> white_rows(const kp::Fonts& f, std::uint32_t u) {
@@ -908,37 +902,14 @@ std::pair<int, int> white_rows(const kp::Fonts& f, std::uint32_t u) {
     return std::pair{top, bottom};
 }
 
-// Returns whether the atlas square at column `col`, row `row` has a pixel whose opacity differs
-// between `shown` and `atlas`.
-bool square_differs(
-    const openrac::renderer::sharp_cells::Picture& shown,
-    const openrac::renderer::sharp_cells::Picture& atlas,
-    int col,
-    int row
-) {
-    // Each atlas row of the square.
-    for (int y = row * 12 * kScale; y < (row + 1) * 12 * kScale; ++y) {
-        // Each atlas pixel across the square.
-        for (int x = col * 12 * kScale; x < (col + 1) * 12 * kScale; ++x) {
-            const std::size_t at = (static_cast<std::size_t>(y * atlas.width + x) * 4) + 3;
-
-            // One changed pixel is enough.
-            if (shown.pixels[at] != atlas.pixels[at]) {
-                return true;
-            }
-        }
-    }
-
-    return false;
-}
-
 // With a font of the game's layout, capitals and digits come from it: as tall as the 5 x 7
-// letters (rows 5 to 11), a tail below them kept on the face, and the dump's atlas shows them.
+// letters (rows 5 to 11), a tail below them kept on the face, and the dump's atlas leaves them out.
 void game_letters() {
     namespace sharp = openrac::renderer::sharp_cells;
     std::vector<std::uint8_t> m = game_memory(3, 64);
 
     draw_letters(m.data() + kBank + kp::kFontBytes);
+    clear_signs(m.data() + kBank + kp::kFontBytes);
     kp::Fonts f;
 
     CHECK(kp::find_fonts(m.data(), kRam, kBankWord, kTable, f));
@@ -961,27 +932,227 @@ void game_letters() {
 
     // Each painted cell.
     for (const sharp::Found& k : keys) {
-        // E on L1: its square holds its whole 16 x 16 cell, drawn 4 sharp pixels a glyph texel
-        // (16 * 4 / 6 key texels), its capitals' middle (row 8) on row 8.5.
+        // E on L1: the font's fifth glyph, its whole 16 x 16 cell drawn 4 sharp pixels a glyph
+        // texel (16 * 4 / 6 key texels), its capitals' middle (row 8) on row 8.5.
         if (k.x == 96) {
-            CHECK(k.glyphs.size() == 2 && k.glyphs[1].ax == 4 * 12 * kp::kGlyphAtlasScale);
+            CHECK(k.glyphs.size() == 2 && k.glyphs[1].font == 4 && k.glyphs[1].aw == 0);
+            CHECK(k.font != nullptr && k.font->glyphs[4].fx == 64 && k.font->glyphs[4].fy == 0);
             CHECK(
                 std::fabs(k.glyphs[1].w - 64.0f / 6.0f) < 0.01f
                 && std::fabs(k.glyphs[1].y - 19.0f / 6.0f) < 0.01f
             );
         }
 
-        // The minus sign is the port's own glyph, in its square.
+        // The minus sign, which this font has not, is the port's own glyph: its square is the
+        // atlas's first, as many texels as the font's cell.
         if (k.x == 120) {
-            CHECK(k.glyphs.size() == 2 && k.glyphs[1].ay == 3 * 12 * kp::kGlyphAtlasScale);
+            CHECK(k.glyphs.size() == 2 && k.glyphs[1].font < 0 && k.glyphs[1].ax == 0);
+            CHECK(k.glyphs[1].ay == 0 && k.glyphs[1].aw == kSquare && k.glyphs[1].ah == kSquare);
+        }
+    }
+}
+
+// The label cells the pack tests paint: E and '-' of the font on L1 and L2, the port's own mouse on
+// R1 and '[' on R2.
+kp::Labels pack_labels() {
+    kp::Labels l{};
+
+    l[kp::L1] = "KeyE";
+    l[kp::L2] = "Minus";
+    l[kp::R1] = "MouseLeft";
+    l[kp::R2] = "BracketLeft";
+
+    return l;
+}
+
+// The painted cells of the first font with the game's letters and a '-' in the second one, ordered
+// by place.
+std::vector<openrac::renderer::sharp_cells::Found> pack_cells() {
+    std::vector<std::uint8_t> m = game_memory(3, 64);
+    std::uint8_t* font = m.data() + kBank + kp::kFontBytes;
+
+    draw_letters(font);
+    clear_signs(font);
+
+    // The font's '-': two rows at the 6th column and row of its cells.
+    for (int y = 88; y < 90; ++y) {
+        // Its eight texels.
+        for (int x = 82; x < 90; ++x) {
+            font[y * 256 + x] = 200;
         }
     }
 
-    // The dump's atlas has the game's E in place of the pixel one, and the port's own minus.
-    const auto atlas = kp::glyph_atlas();
-    const auto& shown = *keys.front().shown;
+    kp::Fonts f;
 
-    CHECK(square_differs(shown, *atlas, 4, 0) && square_differs(shown, *atlas, 0, 3));
+    CHECK(kp::find_fonts(m.data(), kRam, kBankWord, kTable, f));
+    CHECK(kp::paint(f, pack_labels()));
+    std::vector<std::uint8_t> game;
+    std::vector<openrac::renderer::sharp_cells::Found> cells;
+
+    CHECK(openrac::renderer::sharp_cells::unpainted(256, 128, converted(m).data(), game, cells));
+    openrac::renderer::sharp_cells::set({});
+    // The fonts' tabs are the same here, so each font's page matches: the first one's cells.
+    CHECK(cells.size() >= 4);
+    cells.resize(4);
+
+    return cells;
+}
+
+// The cell `c` drawn with a pack's pictures `pack` over its blank key: RGB, as its sharper picture.
+std::vector<std::uint8_t> with_pack(
+    const openrac::renderer::sharp_cells::Found& c,
+    const openrac::renderer::sharp_cells::PackPictures& pack
+) {
+    const std::size_t texels = c.blank.size() / 3;
+    std::vector<std::uint8_t> rgba(texels * 4, 0x80);
+    std::vector<std::uint8_t> out;
+
+    // The blank key's colours.
+    for (std::size_t i = 0; i < texels; ++i) {
+        std::copy_n(&c.blank[i * 3], 3, &rgba[i * 4]);
+    }
+
+    openrac::renderer::sharp_cells::draw_glyphs(c, pack, c.w * c.scale, c.h * c.scale, rgba.data());
+
+    // The colours alone.
+    for (std::size_t i = 0; i < texels; ++i) {
+        out.insert(out.end(), &rgba[i * 4], &rgba[i * 4] + 3);
+    }
+
+    return out;
+}
+
+// Returns the largest difference of a channel between two pictures of one size.
+int apart(const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b) {
+    int most = a.size() == b.size() ? 0 : 256;
+
+    // Each channel of each texel.
+    for (std::size_t i = 0; i < std::min(a.size(), b.size()); ++i) {
+        most = std::max(most, std::abs(a[i] - b[i]));
+    }
+
+    return most;
+}
+
+// The dump's atlas holds none of the font's glyphs, and one left as dumped, or all clear, draws
+// every key as it is without a pack.
+void test_a_dump_changes_nothing() {
+    namespace sharp = openrac::renderer::sharp_cells;
+    const auto cells = pack_cells();
+    const sharp::Picture& shown = *cells.front().shown;
+
+    // The font's '-' is not in the atlas; the '=' made of two of it neither; '[' and the mouse are.
+    CHECK(square_ink(shown, 0, 0) == 0 && square_ink(shown, 1, 0) == 0);
+    CHECK(square_ink(shown, 2, 0) > 0 && square_ink(shown, 1, 2) > 0);
+    sharp::Picture clear = shown;
+
+    std::fill(clear.pixels.begin(), clear.pixels.end(), std::uint8_t{0});
+
+    // Each key, from the two packs.
+    for (const sharp::Found& c : cells) {
+        // One step of rounding apart at most.
+        CHECK(apart(with_pack(c, {&shown}), c.sharp) <= 1);
+        CHECK(apart(with_pack(c, {&clear}), c.sharp) <= 1);
+    }
+}
+
+// A pack's picture of the game's font draws the keys' letters and its signs, in its colours; the
+// port's own glyphs stay.
+void test_a_pack_font_reaches_the_keys() {
+    namespace sharp = openrac::renderer::sharp_cells;
+    const auto cells = pack_cells();
+    const sharp::GlyphFont& game = *cells.front().font;
+    sharp::Picture font{game.width, game.height, game.rgba};
+
+    // The edit: no red, and E's and '-''s cells filled (their first texel's row to its last).
+    for (int y = 0; y < font.height; ++y) {
+        // Across the font.
+        for (int x = 0; x < font.width; ++x) {
+            std::uint8_t* t = &font.pixels[static_cast<std::size_t>(y * font.width + x) * 4];
+            const bool e = x >= 66 && x < 74 && y >= 3 && y < 13;
+            const bool minus = x >= 82 && x < 90 && y >= 86 && y < 92;
+
+            // A filled texel is as bright as the font's letters (entry 200), green and blue.
+            if (e || minus) {
+                t[1] = t[2] = 200;
+                t[3] = 0x80;
+            }
+
+            t[0] = 0;
+        }
+    }
+
+    const auto key = [&](int x) {
+        const sharp::Found& c = key_at(cells, x);
+
+        return std::pair{with_pack(c, {.font = &font}), c.sharp};
+    };
+    // The middle of the keys' faces: E's and '-''s cells are filled there now.
+    const std::size_t middle = (static_cast<std::size_t>(50 * 144) + 80) * 3;
+
+    // E on L1 and '-' on L2: the fill, without red.
+    for (const int x : {96, 120}) {
+        const auto [drawn, sharp] = key(x);
+
+        CHECK(apart(drawn, sharp) > 100);
+        CHECK(drawn[middle] < 10 && drawn[middle + 1] > 220 && drawn[middle + 2] > 220);
+    }
+
+    // The mouse on R1 and '[' on R2 are not the font's.
+    CHECK(apart(key(144).first, key(144).second) <= 1);
+    CHECK(apart(key(168).first, key(168).second) <= 1);
+}
+
+// A pack's picture of the older atlas (672 x 352, squares of 48) still draws every glyph it has,
+// the letters too, where the pack has none of the atlas now.
+void test_an_older_atlas_still_draws() {
+    namespace sharp = openrac::renderer::sharp_cells;
+    const auto cells = pack_cells();
+    const sharp::OldAtlas& old = cells.front().old;
+
+    CHECK(old.name == 0x727338c69845d62eull && old.width == 672 && old.height == 352);
+    sharp::Picture packed{old.width, old.height, {}};
+
+    packed.pixels.assign(static_cast<std::size_t>(old.width * old.height) * 4, 0);
+    // Fills the box at (x, y), `w` x `h`, with an opaque red.
+    const auto fill = [&](int left, int top, int w, int h) {
+        // Each row of the box.
+        for (int y = top; y < top + h; ++y) {
+            // Across the row.
+            for (int x = left; x < left + w; ++x) {
+                std::uint8_t* t = &packed.pixels[static_cast<std::size_t>(y * old.width + x) * 4];
+
+                t[0] = 250;
+                t[3] = 0x80;
+            }
+        }
+    };
+
+    // E's square and the mouse's with its left button lit; the rest clear.
+    fill(4 * 48, 0, 48, 48);
+    fill(48, 5 * 48, 48, 48);
+    const std::size_t middle = (static_cast<std::size_t>(50 * 144) + 80) * 3;
+
+    // E on L1 and the mouse on R1 are red now; the other two as without a pack.
+    for (const sharp::Found& c : cells) {
+        const auto drawn = with_pack(c, {.old = &packed});
+
+        // The two the pack draws.
+        if (c.x == 96 || c.x == 144) {
+            CHECK(drawn[middle] == 250 && drawn[middle + 1] == 0);
+        } else {
+            CHECK(apart(drawn, c.sharp) <= 1);
+        }
+    }
+
+    // The atlas now comes first: the older one is not read beside it.
+    const sharp::Found& e = key_at(cells, 96);
+
+    CHECK(apart(with_pack(e, {e.shown.get(), &packed}), e.sharp) <= 1);
+
+    // The older wide key's picture takes the tab's place.
+    fill(0, 288, 96, 64);
+    CHECK(with_pack(key_at(cells, 168), {.old = &packed})[0] == 250);
 }
 
 // Returns the keys glyphs_centred() paints: the letters, the digits, then signs, mice, long names.
@@ -1144,7 +1315,7 @@ struct Painted {
     std::uint64_t blank = 0;   // every painted cell's picture without its glyphs
     std::uint64_t glyphs = 0;  // every painted cell's glyph parts
     std::uint64_t shown = 0;   // the atlas as a dump shows it
-    std::uint64_t font = 0;    // the game font the atlas takes glyphs from (0: none)
+    std::uint64_t font = 0;    // the game font the keys take glyphs from (0: none)
 };
 
 // Font `i` of `m` as the renderer converts it: each texel its palette entry's colour (CSM1 order).
@@ -1179,25 +1350,28 @@ void hash_cells(
         blank_h.vec(c.blank);
         glyphs_h.value(c.glyphs.size());
 
-        // Each part: its square in the atlas and its place in the cell.
+        // Each part: its squares, its glyph of the font and its place in the cell.
         for (const openrac::renderer::sharp_cells::Glyph& g : c.glyphs) {
             glyphs_h.value(std::array{g.ax, g.ay, g.aw, g.ah});
             glyphs_h.value(std::array{g.x, g.y, g.w, g.h});
+            glyphs_h.value(std::array{g.old.x, g.old.y, g.old.w, g.old.h});
+            glyphs_h.value(g.font);
             glyphs_h.value(g.replaces);
+            glyphs_h.value(g.inked);
         }
     }
 }
 
-// Mixes the game font `gf` the atlas takes glyphs from into `font_h`: its size, its texels and
+// Mixes the game font `gf` the keys take glyphs from into `font_h`: its size, its texels and
 // each glyph.
 void hash_glyph_font(const openrac::renderer::sharp_cells::GlyphFont& gf, Fnv& font_h) {
     font_h.value(gf.width);
     font_h.value(gf.height);
     font_h.vec(gf.rgba);
 
-    // Each glyph's cell, square and copies.
+    // Each glyph's cell and copies.
     for (const openrac::renderer::sharp_cells::FontGlyph& g : gf.glyphs) {
-        font_h.value(std::array{g.fx, g.fy, g.fw, g.fh, g.ax, g.ay, g.aw, g.ah});
+        font_h.value(std::array{g.fx, g.fy, g.fw, g.fh});
         font_h.value(std::array{g.first, g.second});
         font_h.value(g.mirror);
     }
@@ -1345,7 +1519,7 @@ void test_painted_texels_are_pinned() {
         "rows two", painted_case(2, 40, false, own_letter_labels()).rows, 0x67d5dd8369794823ull
     ));
     CHECK(pinned(
-        "rows game", painted_case(3, 64, true, game_letter_labels()).rows, 0xda3edb21a6710654ull
+        "rows game", painted_case(3, 64, true, game_letter_labels()).rows, 0xbc32fed0c5fc3350ull
     ));
 }
 
@@ -1355,7 +1529,7 @@ void test_sharp_pictures_are_pinned() {
         "sharp own", painted_case(3, 64, false, own_letter_labels()).sharp, 0x4f6691d2d8a3c736ull
     ));
     CHECK(pinned(
-        "sharp game", painted_case(3, 64, true, game_letter_labels()).sharp, 0x51bf0a02455f4617ull
+        "sharp game", painted_case(3, 64, true, game_letter_labels()).sharp, 0x52208d81ac2d922dull
     ));
 }
 
@@ -1372,29 +1546,29 @@ void test_blank_pictures_are_pinned() {
 // Each painted cell's glyph parts: their atlas squares and places (pinned as found).
 void test_glyph_parts_are_pinned() {
     CHECK(pinned(
-        "glyphs own", painted_case(3, 64, false, own_letter_labels()).glyphs, 0xe352909bab33f961ull
+        "glyphs own", painted_case(3, 64, false, own_letter_labels()).glyphs, 0xf7259211eaf5f343ull
     ));
     CHECK(pinned(
-        "glyphs game", painted_case(3, 64, true, game_letter_labels()).glyphs, 0x5a80e26161dfa547ull
+        "glyphs game", painted_case(3, 64, true, game_letter_labels()).glyphs, 0xe318d94fad9ce463ull
     ));
 }
 
-// The atlas a dump shows, the keys and the game's letters drawn in (pinned as found).
+// The atlas a dump shows, the keys drawn in (pinned as found).
 void test_shown_atlas_is_pinned() {
     CHECK(pinned(
-        "shown own", painted_case(3, 64, false, own_letter_labels()).shown, 0xbddd3d50a44e9857ull
+        "shown own", painted_case(3, 64, false, own_letter_labels()).shown, 0x2456fac2518c0936ull
     ));
     CHECK(pinned(
-        "shown game", painted_case(3, 64, true, game_letter_labels()).shown, 0x8eb1c6f0b650faa9ull
+        "shown game", painted_case(3, 64, true, game_letter_labels()).shown, 0x2ad3e41884aabe96ull
     ));
 }
 
-// The game font the atlas takes glyphs from, and its glyphs' squares (pinned as found).
+// The game font the keys take glyphs from, and its glyphs (pinned as found).
 void test_glyph_font_is_pinned() {
     // No game font with the port's own letters: its hash stays 0.
     CHECK(pinned("font own", painted_case(3, 64, false, own_letter_labels()).font, 0));
     CHECK(pinned(
-        "font game", painted_case(3, 64, true, game_letter_labels()).font, 0xf669d117518e1508ull
+        "font game", painted_case(3, 64, true, game_letter_labels()).font, 0xce4326f8fae424feull
     ));
 }
 
@@ -1416,6 +1590,9 @@ int main() {
     glyph_atlas();
     edge_is_opaque();
     game_letters();
+    test_a_dump_changes_nothing();
+    test_a_pack_font_reaches_the_keys();
+    test_an_older_atlas_still_draws();
     glyphs_centred();
     test_painted_texels_are_pinned();
     test_sharp_pictures_are_pinned();

@@ -924,6 +924,10 @@ void Input::hold_back_held() {
         latch_held_keys(keys, m_key_latch);
         latch_held_keys(keys, m_mod_key_latch);
     }
+
+    // And the mouse's buttons.
+    m_mouse_latch = static_cast<std::uint32_t>(SDL_GetMouseState(nullptr, nullptr)) & 0x1Fu;
+    m_mouse_went_down = 0;
 }
 
 void Input::begin_capture() {
@@ -1106,9 +1110,11 @@ void Input::update() {
     const SDL_MouseButtonFlags buttons = SDL_GetMouseState(&mx, &my);
     const bool mouse_ours = SDL_GetMouseFocus() != nullptr || m_km.captured;
 
-    m_km.mouse_held =
-        keyboard_ours && mouse_ours ? static_cast<std::uint32_t>(buttons) & 0x1Fu : 0u;
-    m_km.mouse_pressed = keyboard_ours ? m_mouse_went_down & 0x1Fu : 0u;
+    m_mouse_latch &= static_cast<std::uint32_t>(buttons);  // let go: free again
+    m_km.mouse_held = keyboard_ours && mouse_ours
+                          ? static_cast<std::uint32_t>(buttons) & 0x1Fu & ~m_mouse_latch
+                          : 0u;
+    m_km.mouse_pressed = keyboard_ours ? m_mouse_went_down & 0x1Fu & ~m_mouse_latch : 0u;
     m_km.mouse_dx = keyboard_ours ? m_dx : 0.0f;
     m_km.mouse_dy = keyboard_ours ? m_dy : 0.0f;
     m_km.wheel_x = keyboard_ours ? m_wheel_x : 0.0f;

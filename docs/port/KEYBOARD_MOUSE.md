@@ -45,8 +45,13 @@ set *Button icons* to *Always keys* or *Always gamepad*.
   Morph-o-Ray). The wheel steps round that ring to the next weapon you have.
   The keys use the game's own equip by weapon id, as the Horizon server's
   patch does, so no ring opens.
-- Other cameras (scenes, GC's ship and vehicles, UYA's vehicles) get the mouse
-  as the right stick. A pad's right stick always wins.
+- In UYA's vehicles and turrets the mouse aims or looks directly too, in single
+  player and in a match: the turret, the Hovership with its gunner, and the
+  camera of the Turboslider's driver. That camera goes back behind the car when
+  the mouse rests. Only single player's Hovership keeps the stick: it steers at
+  the game's own speed and stops where the mouse points.
+- Other cameras (scenes, GC's ship and vehicles) get the mouse as the right
+  stick. A pad's right stick always wins.
 - With the *Mirrored Levels* cheat on (GC and UYA), the mouse still turns the
   view the way it moves. The game flips the picture but not the camera's turn,
   so the mouse and the gyro turn the other way round there.
@@ -95,7 +100,8 @@ follow camera.
 | GC: Last weapon (on foot) | none (Modern preset: X) | none: takes the item held before the one in hand |
 | GC: Dodge (on foot) | none (Modern preset: Left Shift) | L2 with the stick and Cross: a flip the way you move, back when you stand still |
 
-In menus: arrows, WASD or the wheel move; Enter or left click confirm;
+In menus: arrows, WASD or the wheel move; Page Up and Page Down change the page
+(L2 and R2); Enter or left click confirm;
 Escape, Backspace or right click go back; E is Circle. Space, Enter or Escape
 skip scenes. A key held while the game changes screen is ignored until you let
 it go.
@@ -110,6 +116,34 @@ confirms it, and a click next to the items does nothing. This works for lists,
 grids, vendors, the Quick Select ring, button icons with text ("Exit", "Yes")
 and the map (drag to move, wheel to zoom). *Mouse in menus* turns it off.
 
+In UYA's vehicles W and S are the gas and the reverse of the Turboslider, and
+Space makes it slide. Space and Crouch take the Hovership up and down. Clank, and
+Qwark without a gun, punch with Fire too.
+
+In UYA's pause menu you can click list rows, *Yes* and *No*, the page keys at the
+sides, and drag the sliders. On the weapons, gadgets, Quick Select and items
+pages the picture under the cursor gets selected and a click takes it; a click on
+the Quick Select ring picks the slot to fill. At a vendor a click brings an item
+to the middle, a click on the middle one buys it, and the wheel steps through
+them.
+
+## Up Your Arsenal multiplayer
+
+- **Crouch, strafe and first person.** In lock-strafe and first person mode the
+  game puts crouch on R2 and first person on L2, so the keys press those there.
+  You always strafe in these modes, so the Strafe key does nothing.
+- **Weapons.** After the wrench, any weapon key or the wheel brings a weapon back.
+  With two weapons the wheel swaps them.
+- **Health.** The camera key (Q) shows your health (L3). A match has no camera
+  reset.
+- **Aiming.** The mouse is not pulled towards targets. A scope slows the mouse as
+  it slows the stick.
+- **Vehicles.** The mouse steers the Hovership, aims for its gunner and looks
+  around from the Turboslider. The driver's guns fire where the car points. R
+  changes seats.
+- **Respawn map.** WASD or the mouse picks the place, a click respawns.
+- **After a pause.** A movement key you still hold keeps working.
+
 ## Key icons
 
 While you use the keyboard and mouse, the game's button icons show your keys
@@ -120,6 +154,9 @@ port in the same style. Every icon is centred on its
 key, and all key names (SPACE, SHIFT, ESC) are one size. On the pad the PS2
 icons come back. Only the font picture changes. *Key icons on screen* turns it
 off.
+
+A texture pack changes them with its font picture and one picture of the other
+glyphs ([TEXTURE_PACKS.md](TEXTURE_PACKS.md), "Key icons").
 
 In UYA the shoulder keys are drawn over the game's own tabs. The round buttons
 and the sticks are drawn into empty space of the same font picture, and their

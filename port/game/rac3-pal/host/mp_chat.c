@@ -129,6 +129,7 @@ void mp_chat_name(char* dest, size_t size, const char* name) {
         strcpy(clean, "?");
     }
     mp_text_game(dest, size, clean);
+    mp_text_label(dest, size, dest);
 }
 
 static int32_t game_id(int32_t id) {
@@ -454,6 +455,7 @@ static int read_player(reader* r, chat_member* player, int party) {
         || !mp_text_clean(player->name, (const uint8_t*)name, strlen(name), filtering())) {
         return 0;
     }
+    mp_text_label(player->name, sizeof player->name, player->name);
     player->game_id = game_id(player->session);
     player->account = (uint64_t)(uint32_t)mp_net_rd_i32(r) << 32;
     player->account |= (uint32_t)mp_net_rd_i32(r);
@@ -877,6 +879,7 @@ static int city_line(reader r, int whisper) {
         || !mp_text_clean(peer.name, (const uint8_t*)name, strlen(name), filtering())) {
         return 0;
     }
+    mp_text_label(peer.name, sizeof peer.name, peer.name);
     peer.account = (uint64_t)(uint32_t)mp_net_rd_i32(&r) << 32;
     peer.account |= (uint32_t)mp_net_rd_i32(&r);
     const int32_t to = whisper ? mp_net_rd_i32(&r) : 0;

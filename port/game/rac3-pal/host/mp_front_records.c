@@ -522,7 +522,7 @@ static int read_rank(reader* r, const rank_list* list, openrac_front_rank* rank)
         return 0;
     }
 
-    memcpy(rank->name, clean, strlen(clean) + 1);
+    mp_text_label(rank->name, sizeof rank->name, clean);
     rank_score(rank, list, values);
 
     /* A clan key must not open a player card with the same id. */

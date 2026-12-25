@@ -55,7 +55,8 @@ static const char* caption(char out[129], const char* english) {
 }
 
 /* FontPrint uses the selected font's kerning. Keep the natural height when
- * a long localised caption must fit a key or the right edge of a view. */
+ * a long localised caption must fit a key or the right edge of a view. The
+ * text's middle lies at `y`. */
 static float hud_label(
     const View* v,
     const char* text,
@@ -87,7 +88,7 @@ static float hud_label(
         (int)colour,
         (int)str,
         (int)n,
-        1,
+        4, /* centred both ways */
         1,
         shadow,
         1,
@@ -1008,6 +1009,10 @@ static float feed_bottom(const View* v) {
     mp_panel_feed(&kills, &departures);
     if (v->views == 2) {
         return 162 - 12 * (float)(kills + departures);
+    }
+    /* The network-error box starts at y 329. The departures stand above it then (hud.c). */
+    if (mp_panel_lost_connection()) {
+        return fminf(320, 390.0f - 15.0f * (float)(MP_PANEL_LOST_LINES - 1 + departures));
     }
     float y = 390;
     if (kills) {

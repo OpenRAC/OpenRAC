@@ -21,6 +21,7 @@
 #include "../../common/lib/hud_edges.h"
 #include "game_protos.h"
 #include "mp/game_protos.h"
+#include "mp_hud_panel.h"
 #include "mp_ping.h"
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
@@ -391,12 +392,21 @@ static void draw_element(gaddr element, gaddr page, void (*game)(int, int)) {
 }
 
 /* Lines down the picture's left side, printed one by one, long ones past its middle: each moves by
- * the HUD's width, not by where its own middle lies. */
-#define MP_LEFT_LINES(name)                                                                        \
+ * the HUD's width, not by where its own middle lies. The network-error box covers their places:
+ * the departures go above it, and the kills wait. */
+#define MP_LEFT_LINES(name, departures)                                                            \
     int name(void) {                                                                               \
+        const int lost = mp_panel_lost_connection();                                               \
+        if (lost && !departures) {                                                                 \
+            return 0;                                                                              \
+        }                                                                                          \
+        const int kills = lost ? mp_panel_feed_raise(MP_PANEL_LOST_LINES) : 0;                     \
         rac3_ui2d_text_shift((float)-match_side());                                                \
         const int result = name##__game();                                                         \
         rac3_ui2d_text_shift(0);                                                                   \
+        if (lost) {                                                                                \
+            mp_panel_feed_raise(kills);                                                            \
+        }                                                                                          \
         return result;                                                                             \
     }
 
@@ -414,6 +424,6 @@ static void draw_element(gaddr element, gaddr page, void (*game)(int, int)) {
     void mp_func_L##m##_##element(int item, int page) {                                            \
         draw_element((gaddr)item, (gaddr)page, mp_func_L##m##_##element##__game);                  \
     }                                                                                              \
-    MP_LEFT_LINES(mp_func_L##m##_##kills)                                                          \
-    MP_LEFT_LINES(mp_func_L##m##_##leavers)
+    MP_LEFT_LINES(mp_func_L##m##_##kills, 0)                                                       \
+    MP_LEFT_LINES(mp_func_L##m##_##leavers, 1)
 #include "mp_maps.h"

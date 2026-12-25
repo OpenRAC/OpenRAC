@@ -24,6 +24,9 @@ gaddr rac3_ui_frame(void);
  * offset is that plus the view's top left. */
 void rac3_ui_origin(int* x, int* y);
 
+/* The size, in pixels, of the screen the game's 2D spans. */
+void rac3_ui_screen(float* width, float* height);
+
 /* The top left of the view being drawn, in the whole screen's pixels: how far the program's 2D
  * offset has moved its pixel (0, 0) (0, 0 outside a split-screen view). */
 void rac3_ui_view_corner(float* x, float* y);

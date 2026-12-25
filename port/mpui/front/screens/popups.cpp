@@ -11,6 +11,15 @@
 
 namespace openrac::mpui::front {
 
+void show_chat(Front& front) {
+    front.show(Popup::CHAT);
+
+    // A keyboard writes at once, as in a chat box that is always there.
+    if (front.ui().input().has_keyboard) {
+        front.ui().edit("popup entry");
+    }
+}
+
 void draw_chat_popup(Front& front) {
     Ui& ui = front.ui();
     Memory& memory = front.memory();

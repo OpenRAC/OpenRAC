@@ -57,6 +57,7 @@
 #include "effect_state.h"
 #include "exec.h"
 #include "game_protos.h"
+#include "menu_texts.h"
 #include "mp/game_protos.h"
 #include "mp_ping.h"
 #include "openrac/frame.h"
@@ -316,6 +317,7 @@ static int send_flat(const openrac_game_ui_rect* q, gaddr cursor) {
     }
 
     quad.flags = OPENRAC_UI_FLAT | ((q->flags & 32u) != 0 ? OPENRAC_UI_SHADED : 0u);
+    rac3_menu_box(quad.x, quad.y);
     rac3_ui_adapter_install();
     anchor_at(cursor);
 
@@ -631,21 +633,22 @@ static int record_glyph_corners(
 ) {
     openrac_ui_glyph glyph;
     const int from_page = glyph_page(tex0, &glyph.page);
+    float ofx, ofy;
 
+    origin(&ofx, &ofy);
+    glyph.rect[0] = ((float)c[0] - ofx) / 16.0f;
+    glyph.rect[1] = ((float)c[1] - ofy) / 16.0f;
+    glyph.rect[2] = ((float)c[2] - ofx) / 16.0f;
+    glyph.rect[3] = ((float)c[3] - ofy) / 16.0f;
     note_glyph(from_page);
+    rac3_menu_text_glyph(u, v, glyph.rect);
 
     /* A glyph of a known page draws from the page's distance field. */
     if (from_page) {
-        float ofx, ofy;
-        origin(&ofx, &ofy);
         glyph.cell[0] = (float)u;
         glyph.cell[1] = (float)v;
         glyph.cell[2] = (float)(u + w);
         glyph.cell[3] = (float)(v + h);
-        glyph.rect[0] = ((float)c[0] - ofx) / 16.0f;
-        glyph.rect[1] = ((float)c[1] - ofy) / 16.0f;
-        glyph.rect[2] = ((float)c[2] - ofx) / 16.0f;
-        glyph.rect[3] = ((float)c[3] - ofy) / 16.0f;
 
         /* A colour a corner when the print gave four, else the one colour. */
         for (int i = 0; i < 4; ++i) {
@@ -757,6 +760,7 @@ static Print print_begin(gaddr cursor, const FontTables* fonts) {
 /* Ends a print, taking its unused header out when every glyph was drawn natively. */
 static void print_end(gaddr cursor, Print p) {
     --g_glyphs;
+    rac3_menu_text_end();
 
     /* Only a print drawn wholly natively has its unused header taken out. */
     if (g_print.native > 0 && g_print.sent == 0) {
@@ -765,6 +769,20 @@ static void print_end(gaddr cursor, Print p) {
 }
 
 void rac3_menu_log_text(float x, float y, gaddr text, int length); /* menu_log.c */
+
+/* A print of `text` at (`x`, `y`) starts: for the menu log and for the mouse in the menus. */
+static void note_text(float x, float y, gaddr text, int length) {
+    rac3_menu_log_text(x, y, text, length);
+    rac3_menu_text_begin(text, length);
+}
+
+/* Begins a print of `text` at (`x`, `y`) with the level's fonts at the display list `cursor`. */
+static Print level_print_begin(gaddr cursor, float x, float y, gaddr text, int length) {
+    const FontTables fonts = level_fonts();
+
+    note_text(x, y, text, length);
+    return print_begin(cursor, &fonts);
+}
 
 /* The font's prints: a string, glyph by glyph. */
 void func_0038EBC8(
@@ -781,7 +799,7 @@ void func_0038EBC8(
     float a10,
     float a11
 ) {
-    rac3_menu_log_text(a0, a1, (gaddr)a5, a6); /* x, y, the text, its length (-1: to its end) */
+    note_text(a0, a1, (gaddr)a5, a6); /* x, y, the text, its length (-1: to its end) */
     const Print p = print_begin(kBoot.cursor, &kBootFonts);
 
     func_0038EBC8__game(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
@@ -806,7 +824,7 @@ void func_0038F458(
     float a10,
     float a11
 ) {
-    rac3_menu_log_text(a0, a1, (gaddr)a5, a6);
+    note_text(a0, a1, (gaddr)a5, a6);
     const Print p = print_begin(kBoot.cursor, &kBootFonts);
 
     func_0038F458__game(colours, a5, a6, a7, a8, a9, a0, a1, a2, a3, a10, a11);
@@ -830,9 +848,7 @@ void func_L01_00410208(
 ) {
     const gaddr cursor = rac3_ui2d_level().cursor;
 
-    rac3_menu_log_text(a0, a1, (gaddr)a5, a6);
-    const FontTables fonts = level_fonts();
-    const Print p = print_begin(cursor, &fonts);
+    const Print p = level_print_begin(cursor, a0, a1, (gaddr)a5, a6);
 
     func_L01_00410208__game(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
     print_end(cursor, p);
@@ -855,9 +871,7 @@ void func_L01_00410A98(
 ) {
     const gaddr cursor = rac3_ui2d_level().cursor;
 
-    rac3_menu_log_text(a0, a1, (gaddr)a5, a6);
-    const FontTables fonts = level_fonts();
-    const Print p = print_begin(cursor, &fonts);
+    const Print p = level_print_begin(cursor, a0, a1, (gaddr)a5, a6);
 
     func_L01_00410A98__game(a0, a1, a2, a3, colours, a5, a6, a7, a8, a9, a10, a11);
     print_end(cursor, p);
@@ -2672,7 +2686,7 @@ void mp_func_00281240(
     float a10,
     float a11
 ) {
-    rac3_menu_log_text(a0, a1, (gaddr)a5, a6);
+    note_text(a0, a1, (gaddr)a5, a6);
     const Print p = print_begin(MP_CURSOR, &kMpCoreFonts);
 
     mp_func_00281240__game(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
@@ -2694,7 +2708,7 @@ void mp_func_L39_00592238(
     float a10,
     float a11
 ) {
-    rac3_menu_log_text(a0, a1, (gaddr)a5, a6);
+    note_text(a0, a1, (gaddr)a5, a6);
     const Print p = print_begin(MP_MENUS_CURSOR, &kMpMenuFonts);
 
     mp_func_L39_00592238__game(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
@@ -2774,7 +2788,7 @@ void mp_func_L39_00592AC8(
     float a10,
     float a11
 ) {
-    rac3_menu_log_text(a0, a1, (gaddr)a5, a6);
+    note_text(a0, a1, (gaddr)a5, a6);
     const Print p = print_begin(MP_MENUS_CURSOR, &kMpMenuFonts);
 
     mp_func_L39_00592AC8__game(a0, a1, a2, a3, colours, a5, a6, a7, a8, a9, a10, a11);
@@ -3129,7 +3143,7 @@ static int port_labels;
         float a11                                                                                  \
     ) {                                                                                            \
         a0 += text_shift;                                                                          \
-        rac3_menu_log_text(a0, a1, (gaddr)a5, a6);                                                 \
+        note_text(a0, a1, (gaddr)a5, a6);                                                          \
         const gaddr cursor = MP_MAP_CURSOR;                                                        \
         const Print p = print_begin(cursor, &kMpMenuFonts);                                        \
         mp_func_L##m##_##font_print##__game(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);     \
@@ -3155,7 +3169,7 @@ static int port_labels;
         float a11                                                                                  \
     ) {                                                                                            \
         a0 += text_shift;                                                                          \
-        rac3_menu_log_text(a0, a1, (gaddr)a5, a6);                                                 \
+        note_text(a0, a1, (gaddr)a5, a6);                                                          \
         const gaddr cursor = MP_MAP_CURSOR;                                                        \
         const Print p = print_begin(cursor, &kMpMenuFonts);                                        \
         mp_func_L##m##_##font_print_shaded##__game(                                                \
@@ -3404,7 +3418,7 @@ void func_0038E7E8__frontbin(
 ) {
     const gaddr cursor = kBoot.cursor;
 
-    rac3_menu_log_text(a0, a1, (gaddr)a5, a6);
+    note_text(a0, a1, (gaddr)a5, a6);
     const Print p = print_begin(cursor, &kBootFonts);
 
     func_0038E7E8__frontbin__game(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
@@ -3428,7 +3442,7 @@ void func_0038F078__frontbin(
 ) {
     const gaddr cursor = kBoot.cursor;
 
-    rac3_menu_log_text(a0, a1, (gaddr)a5, a6);
+    note_text(a0, a1, (gaddr)a5, a6);
     const Print p = print_begin(cursor, &kBootFonts);
 
     func_0038F078__frontbin__game(colours, a5, a6, a7, a8, a9, a0, a1, a2, a3, a10, a11);

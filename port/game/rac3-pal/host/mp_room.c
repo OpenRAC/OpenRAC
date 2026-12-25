@@ -38,6 +38,7 @@
 #include <rac3_version.h>
 
 #include "mp_net_internal.h"
+#include "mp_text.h"
 #include "openrac/game_host.h"
 
 int32_t rac3_mp_net_session(void);
@@ -247,13 +248,26 @@ static int staging(void) {
     return gs() && openrac_game_loaded_overlay() == MENU_PROGRAM && !mp_net_match_locked();
 }
 
+/* A clan tag is four letters. One with a code that draws a button icon is left out. */
+static void take_clan(player* p, const char* tag) {
+    memset(p->p.clan, 0, sizeof p->p.clan);
+    for (int i = 0; i < 4 && tag[i]; i++) {
+        if ((uint8_t)tag[i] < 32 || tag[i] == 127) {
+            memset(p->p.clan, 0, sizeof p->p.clan);
+            return;
+        }
+        p->p.clan[i] = tag[i];
+    }
+}
+
 /* Take each initial name, tag, team and skin from its own retail admission. */
 static void admit(int slot, player* p, int balance) {
-    const char* name = (const char*)G(at(GS_NAME, slot));
+    char name[RAC3_ROOM_NAME] = {0};
+    memcpy(name, G(at(GS_NAME, slot)), sizeof name - 1);
     if (*name && strncmp(name, "(null)", 6)) {
-        snprintf(p->p.name, sizeof p->p.name, "%.15s", name);
+        mp_text_name(p->p.name, sizeof p->p.name, name, p->p.name);
     }
-    snprintf(p->p.clan, sizeof p->p.clan, "%.4s", (char*)G(at(GS_CLAN, slot)));
+    take_clan(p, G(at(GS_CLAN, slot)));
     p->p.skin = GREF(int16_t, at(GS_SKIN, slot));
     if (p->p.skin < 0 || p->p.skin >= 22) {
         p->p.skin = 0;
@@ -428,10 +442,10 @@ static void unpack(const uint8_t* in, int length) {
         p->p.ready = in[n + RECORD_READY] != 0;
         memcpy(&p->p.team, in + n + RECORD_TEAM, 2);
         memcpy(&p->p.skin, in + n + RECORD_SKIN, 2);
-        memcpy(p->p.clan, in + n + RECORD_CLAN, RAC3_ROOM_CLAN);
-        memcpy(p->p.name, in + n + RECORD_NAME, RAC3_ROOM_NAME);
-        p->p.name[RAC3_ROOM_NAME - 1] = 0;
-        p->p.clan[4] = 0;
+        take_clan(p, (const char*)in + n + RECORD_CLAN);
+        char name[RAC3_ROOM_NAME] = {0};
+        memcpy(name, in + n + RECORD_NAME, sizeof name - 1);
+        mp_text_name(p->p.name, sizeof p->p.name, name, p->p.name);
     }
 }
 
@@ -457,6 +471,27 @@ void rac3_room_members_changed(void) {
     stage.members_changed = 1;
 }
 
+/* A host from before the names were checked sends the settings with any bytes in them. The scores
+ * and the line about a leaver print these fields. An empty one gets its player's name. */
+static void repair_slot_names(void) {
+    for (int s = 0; gs() && s < stage.width; s++) {
+        const player* p = player_at(s);
+        const gaddr field = at(GS_NAME, s);
+        char name[RAC3_ROOM_NAME + 1] = {0}, clean[RAC3_ROOM_NAME];
+        memcpy(name, G(field), RAC3_ROOM_NAME);
+        const member* m = p ? mp_net_room_member(p->p.session) : NULL;
+        const char* known = !p ? "" : *p->p.name ? p->p.name : m ? m->name : "";
+        /* An empty name takes the player's, once there is one. */
+        if (!p || (!*name && !*known)) {
+            continue;
+        }
+        mp_text_name(clean, sizeof clean, name, known);
+        if (strcmp(name, clean) != 0) {
+            put_name(field, clean, RAC3_ROOM_NAME);
+        }
+    }
+}
+
 void rac3_room_frame(void) {
     if (!rac3_room_active()) {
         memset(&stage, 0, sizeof stage);
@@ -464,6 +499,7 @@ void rac3_room_frame(void) {
     }
     read_members();
     read_slots();
+    repair_slot_names();
     if (!staging()) {
         if (gs() && mp_net_match_locked()) {
             stage.started_logged = 1;
@@ -513,9 +549,9 @@ static int apply_slot(int client, int local, const rac3_room_player* edit, int m
     }
     if (mask & EDIT_IDENTITY) {
         if (edit->name[0] && strncmp(edit->name, "(null)", 6)) {
-            snprintf(p->p.name, sizeof p->p.name, "%.15s", edit->name);
+            mp_text_name(p->p.name, sizeof p->p.name, edit->name, p->p.name);
         }
-        snprintf(p->p.clan, sizeof p->p.clan, "%.4s", edit->clan);
+        take_clan(p, edit->clan);
     }
     /* A legacy request carries the entire tuple. A simultaneous change
      * takes precedence over READY, as in func_L39_006C1730. */

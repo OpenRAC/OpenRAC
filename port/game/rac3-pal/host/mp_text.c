@@ -5,6 +5,7 @@
  * notices into the game's byte alphabet. Never pass escape codes to either display. */
 #include "mp_text.h"
 
+#include <stdio.h>
 #include <string.h>
 
 /* Fold the narrow glyphs the hub treats alike. A printed m has the same outline as rn. */
@@ -49,6 +50,63 @@ int mp_text_name_allowed(const char* name, const char* taken) {
         }
     }
     return !taken || !name_shape(other, taken) || strcmp(shape, other) != 0;
+}
+
+/* Whether a game byte string has only letters: 0x80 starts a two-byte letter whose second byte
+ * may be any but zero. A last letter cut in half does not count (drop_half_letter). */
+static int name_drawable(const char* name) {
+    const uint8_t* p = (const uint8_t*)name;
+    if (!*p || (*p == 0x80 && !p[1])) {
+        return 0;
+    }
+    for (; *p; ++p) {
+        if (*p < 32 || *p == 127) {
+            return 0;
+        }
+        /* Step over the second byte. */
+        if (*p == 0x80 && !*++p) {
+            break;
+        }
+    }
+    return 1;
+}
+
+/* A name cut to its field can end in the first byte of a two-byte letter. */
+static void drop_half_letter(char* name) {
+    for (uint8_t* p = (uint8_t*)name; *p; ++p) {
+        if (*p != 0x80) {
+            continue;
+        }
+        /* Only the last letter can miss its second byte. */
+        if (!*++p) {
+            p[-1] = 0;
+            return;
+        }
+    }
+}
+
+void mp_text_label(char* out, size_t size, const char* label) {
+    char player[17];
+    if (!strncmp(label, "Key #", 5)) {
+        snprintf(player, sizeof player, "Player #%s", label + 5);
+        label = player;
+    }
+    if (size) {
+        const size_t length = strlen(label);
+        const size_t used = length < size ? length : size - 1;
+        memmove(out, label, used);
+        out[used] = 0;
+    }
+}
+
+void mp_text_name(char* out, size_t size, const char* name, const char* fallback) {
+    if (!name_drawable(name)) {
+        name = fallback && name_drawable(fallback) ? fallback : "Player";
+    }
+    mp_text_label(out, size, name);
+    if (size) {
+        drop_half_letter(out);
+    }
 }
 
 /* Reject overlong forms, surrogates and incomplete scalars including a split final character. */
@@ -302,6 +360,74 @@ static char glyph(int c) {
         return extended[c - 256];
     }
     return '?';
+}
+
+/* Returns the Latin-1 character of the two-byte letter 0x80 `second`, 0 when there is none. */
+static int letter_of(int second, const uint16_t* glyphs) {
+    for (int c = 0xA1; c < 256; ++c) {
+        if (glyphs[c] == (0x8000 | second)) {
+            return c;
+        }
+    }
+    return 0;
+}
+
+void mp_text_utf8(char* out, size_t size, const char* name, size_t length, const uint16_t* glyphs) {
+    const uint8_t* p = (const uint8_t*)name;
+    const uint8_t* end = p + strnlen(name, length);
+    size_t used = 0;
+    while (p < end && used + 1 < size) {
+        const uint8_t* start = p;
+        int c;
+        if (*p == 0x80) {
+            c = end - p > 1 ? letter_of(p[1], glyphs) : 0;
+            p += end - p > 1 ? 2 : 1;
+            /* A letter the table does not have is left out. */
+            if (!c) {
+                continue;
+            }
+            if (used + 2 >= size) {
+                break;
+            }
+            out[used++] = (char)(0xC0 | c >> 6);
+            out[used++] = (char)(0x80 | (c & 63));
+            continue;
+        }
+        c = scalar(&p, end);
+        if (c < 0 || invisible(c)) {
+            p = c < 0 ? start + 1 : p;
+            continue;
+        }
+        if (used + (size_t)(p - start) >= size) {
+            break;
+        }
+        memcpy(out + used, start, (size_t)(p - start));
+        used += (size_t)(p - start);
+    }
+    if (size) {
+        out[used] = 0;
+    }
+}
+
+void mp_text_plain(
+    char* out, size_t size, const char* name, size_t length, const uint16_t* glyphs
+) {
+    char text[129];
+    mp_text_utf8(text, sizeof text, name, length, glyphs);
+    const uint8_t* p = (const uint8_t*)text;
+    const uint8_t* end = p + strlen(text);
+    size_t used = 0;
+    while (p < end && used + 1 < size) {
+        const int c = scalar(&p, end);
+        const char plain = glyph(c);
+        /* A question mark stands for a letter with no plain form. */
+        if (plain != '?' || c == '?') {
+            out[used++] = plain;
+        }
+    }
+    if (size) {
+        out[used] = 0;
+    }
 }
 
 /* Polish uses ogoneks, a stroke, acute accents and dots. Accept the decomposed forms too. */

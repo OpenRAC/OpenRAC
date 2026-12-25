@@ -43,11 +43,9 @@ void func_L01_00413138(gaddr fps, gaddr pad, gaddr pos, gaddr target, gaddr up, 
     func_L01_00413138__game(fps, pad, pos, target, up, idx, dt);
 }
 
-void openrac_rac3_mp_steer(uint32_t body, int mode) {
-    /* A hook set: third person orbits the player, the other modes look as first person does. */
-    if (s_fps_mouse != NULL) {
-        s_fps_mouse(body, mode == 0);
-    }
+int openrac_rac3_mp_steer(uint32_t body, int mode) {
+    /* Third person orbits the player, the other modes look as first person does. */
+    return s_fps_mouse != NULL ? s_fps_mouse(body, mode == 0) : 0;
 }
 
 int openrac_rac3_kbm_multiplayer(void) {

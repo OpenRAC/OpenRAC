@@ -19,6 +19,7 @@
 #include "mp_rooms.h"
 #include "mp_rules.h"
 #include "mp_servers.h"
+#include "mp_text.h"
 #include "mpui/words.h"
 #include "openrac/game_host.h"
 #include "openrac/social.h"
@@ -84,6 +85,12 @@ void rac3_front_copy(char* out, size_t size, const char* text) {
 
     memmove(out, text, length);
     out[length] = 0;
+}
+
+/* Copies a player's name of at most `length` of the game's bytes in UTF-8. */
+static void copy_player(char* out, size_t size, const char* name, size_t length) {
+    mp_text_utf8(out, size, name, length, rac3_front_letters());
+    mp_text_label(out, size, out[0] != 0 ? out : "Player");
 }
 
 /* Copies the game's text at `text` in UTF-8 (func_L39_005958A0), without its colour marks. */
@@ -962,7 +969,12 @@ static void fill_game(openrac_front_game* out, const listed_game* game) {
     describe_rules(out->rules, sizeof out->rules, &game->ad);
 
     for (int n = 0; n < game->ad.roster.count && n < COUNT(out->people); n++) {
-        rac3_front_copy(out->people[n], sizeof out->people[n], game->ad.roster.name[n]);
+        copy_player(
+            out->people[n],
+            sizeof out->people[n],
+            game->ad.roster.name[n],
+            sizeof game->ad.roster.name[n]
+        );
         out->seated = n + 1;
     }
 
@@ -1144,6 +1156,9 @@ static void fill_seats(openrac_front_state* state) {
         const live_player* live = live_by_session(player->session);
         const char* hex = live != NULL ? live->hex : "";
         const int second = player->session == before;
+        char name[33];
+
+        copy_player(name, sizeof name, player->name, sizeof player->name);
 
         /* The server's name has the player key's tag; a second seat has a name of its own. */
         fill_person(
@@ -1151,7 +1166,7 @@ static void fill_seats(openrac_front_state* state) {
             hex,
             0,
             player->session,
-            live != NULL && live->member != NULL && !second ? live->member->name : player->name,
+            live != NULL && live->member != NULL && !second ? live->member->name : name,
             ""
         );
 
@@ -1160,7 +1175,7 @@ static void fill_seats(openrac_front_state* state) {
                 hex,
                 person->key & KEY_ACCOUNT ? person->key & ~KEY_ACCOUNT : 0,
                 player->session,
-                player->name,
+                name,
                 1
             );
             person->flags |= OPENRAC_FRONT_SECOND_SEAT;
@@ -1333,8 +1348,7 @@ static void fill_results(openrac_front_state* state) {
         const struct openrac_chat_member* member = mp_score_player(slot);
         char text[33];
 
-        memcpy(text, G(name), 32);
-        text[32] = 0;
+        copy_player(text, sizeof text, (const char*)G(name), 32);
         fill_person(
             &result->person,
             member != NULL ? openrac_social_key(session) : "",
@@ -1440,11 +1454,20 @@ static void fill_rooms(openrac_front_state* state) {
     state->people = g_people;
 }
 
-/* Copies a line of chat. `id` grows with every line, whichever list it came from. */
-static void copy_line(openrac_front_line* out, const struct openrac_chat_line* line, uint64_t id) {
+/* Copies a sender's name without its tag. Every account without a name is "Player", so there the
+ * tag stays. */
+static void copy_sender(char* out, size_t size, const char* name) {
     openrac_front_person sender = {0};
 
-    name_person(&sender, line->name, "");
+    name_person(&sender, name, "");
+
+    const int unnamed = strcmp(sender.name, "Player") == 0 && sender.tag[0] != 0;
+
+    rac3_front_copy(out, size, unnamed ? name : sender.name);
+}
+
+/* Copies a line of chat. `id` grows with every line, whichever list it came from. */
+static void copy_line(openrac_front_line* out, const struct openrac_chat_line* line, uint64_t id) {
     memset(out, 0, sizeof *out);
     out->id = id;
     out->session = line->sender;
@@ -1456,7 +1479,7 @@ static void copy_line(openrac_front_line* out, const struct openrac_chat_line* l
                                               : OPENRAC_FRONT_LINE_WHISPER;
     out->flags =
         line->sender != 0 ? common_flags(openrac_social_key(line->sender), 0, line->sender) : 0;
-    rac3_front_copy(out->name, sizeof out->name, sender.name);
+    copy_sender(out->name, sizeof out->name, line->name);
     rac3_front_copy(out->text, sizeof out->text, line->text);
 
     /* A message sent in private names who it went to. */
@@ -1464,8 +1487,9 @@ static void copy_line(openrac_front_line* out, const struct openrac_chat_line* l
         const live_player* to = live_by_session(line->destination);
 
         if (to != NULL) {
-            name_person(&sender, to->member != NULL ? to->member->name : to->peer->name, "");
-            rac3_front_copy(out->name, sizeof out->name, sender.name);
+            copy_sender(
+                out->name, sizeof out->name, to->member != NULL ? to->member->name : to->peer->name
+            );
         }
     }
 }

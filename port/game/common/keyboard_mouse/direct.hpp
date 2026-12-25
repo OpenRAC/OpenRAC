@@ -66,7 +66,7 @@ inline float ticks_per_second(const openrac::Mod& mod) {
 
 // The tick's input `in` with where the game is: the on-screen pad's context (`touch`, null when
 // unknown), the keyboard and mouse's context for it (`context_of`), and where the mouse counts.
-// `Tick` is the game's tick, a TickInput with a `touch` name.
+// `Tick` is the game's tick, a TickInput with a `touch` name and, if it likes, a `hint`.
 template <class Tick, class ContextOf>
 Tick touch_tick(const openrac_input* in, ContextOf context_of) {
     Tick t;
@@ -77,6 +77,12 @@ Tick touch_tick(const openrac_input* in, ContextOf context_of) {
     // No touch hook, or no context from it: where the game is stays unknown.
     if (openrac_game_touch == nullptr || openrac_game_touch(&t.touch, hints) < 0) {
         t.touch = nullptr;
+        hints[0] = nullptr;
+    }
+
+    // A game whose tick asks for the context's first hint gets it.
+    if constexpr (requires { t.hint; }) {
+        t.hint = hints[0];
     }
 
     t.where = context_of(t.touch);
@@ -259,6 +265,12 @@ struct WeaponKeys {
         return item != 0 && (item != held || asking) ? item : 0;
     }
 
+    // Whether an item asked for is still on its way to the hand, which holds `held`, at tick `tick`.
+    [[nodiscard]] bool asking(std::int32_t held, std::uint32_t tick) const {
+        return asked != 0 && asked != held && asked_tick != kNoTick
+               && tick - asked_tick <= kAskedTicks;
+    }
+
     // Notes that the game was asked for `item` at tick `tick`.
     void asked_for(std::int32_t item, std::uint32_t tick) {
         asked = item;
@@ -290,6 +302,10 @@ struct DirectCameras {
 
     // Resets it all, as at a new load.
     void reset() { *this = DirectCameras{}; }
+
+    // Whether what turns by the stick now, no camera of the mouse's own, reads its up and down as a
+    // speed (a vehicle's gun), not as a held tilt.
+    bool stick_speed = false;
 
     // Whether a camera last seen at `seen` still runs at tick `now`.
     static bool running(std::uint32_t seen, std::uint32_t now) {
@@ -421,7 +437,7 @@ struct DirectCameras {
 
             // Any other camera gets the mouse as the right stick; out of play the stick rests.
             if (looks) {
-                look.step(dx, dy, false, s.look);
+                look.step(dx, dy, stick_speed, s.look);
                 v.right_x = look.x;
                 v.right_y = look.y;
             } else if (t.where != Context::Play) {

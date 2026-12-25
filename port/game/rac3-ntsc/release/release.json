@@ -1238,6 +1238,62 @@
       "is": "002E9FD8",
       "why": "the pause menu's state D_L01_002E9F98 (func_L01_0047DDC8 sets its page): release_names.json gives NTSC-U 0x002E9FD8, +0x40 as its neighbours 0x002E60D0 and 0x002EB038"
     },
+    "L01:001D855C": {
+      "is": "001D858C",
+      "why": "the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001D855C)"
+    },
+    "L01:001D8560": {
+      "is": "001D8590",
+      "why": "the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001D8560)"
+    },
+    "L01:001D86E8": {
+      "is": "001D8718",
+      "why": "the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001D86E8)"
+    },
+    "L01:001D86EC": {
+      "is": "001D871C",
+      "why": "the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001D86EC)"
+    },
+    "L01:001D8838": {
+      "is": "001D8868",
+      "why": "the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001D8838)"
+    },
+    "L01:001D883C": {
+      "is": "001D886C",
+      "why": "the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001D883C)"
+    },
+    "L01:001D8844": {
+      "is": "001D8874",
+      "why": "the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001D8844)"
+    },
+    "L01:001D8848": {
+      "is": "001D8878",
+      "why": "the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001D8848)"
+    },
+    "L01:001D8BE0": {
+      "is": "001D8C10",
+      "why": "the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001D8BE0)"
+    },
+    "L01:001E07B0": {
+      "is": "001E0830",
+      "why": "the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001E07B0)"
+    },
+    "L01:001E0830": {
+      "is": "001E08B0",
+      "why": "the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001E0830)"
+    },
+    "L01:001E0850": {
+      "is": "001E08D0",
+      "why": "the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001E0850)"
+    },
+    "L01:001E08E0": {
+      "is": "001E0960",
+      "why": "the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_001E08E0)"
+    },
+    "L01:002446C0": {
+      "is": "00244740",
+      "why": "the decomp's table of NTSC-U level names (config/us/levels/names.tsv, D_L01_002446C0)"
+    },
     "L01:001D64F0": {
       "is": "001D64F0",
       "why": "between the same code's 0x001D64E8 and 0x001D64FA, both moved by +0x0 (NTSC-U 0x001D64E8, 0x001D64FA)"
@@ -1773,6 +1829,14 @@
     "L39:001A5810": {
       "is": "001A5990",
       "why": "the same instruction of the same code: func_L39_005771D0 (NTSC-U func_L39_00576490) +0x424, 6 of 6 places agree"
+    },
+    "L39:0024C410": {
+      "is": "0024C510",
+      "why": "D_L39_0024C410 of the decompilation's NTSC-U names (config/us/levels/names.tsv)"
+    },
+    "L39:0024C4E8": {
+      "is": "0024C5E8",
+      "why": "D_L39_0024C4E8 of the decompilation's NTSC-U names (config/us/levels/names.tsv)"
     },
     "L39:0024C880": {
       "is": "0024C980",

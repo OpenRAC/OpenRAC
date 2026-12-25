@@ -230,6 +230,8 @@ void draw_picker_popup(Front& front);
 void draw_filters_popup(Front& front);
 void draw_invite_popup(Front& front);
 void draw_chat_popup(Front& front);
+// Opens the chat's popup, ready to type in with a keyboard.
+void show_chat(Front& front);
 void draw_quick_popup(Front& front);
 void draw_report_popup(Front& front);
 void draw_penalty_popup(Front& front);

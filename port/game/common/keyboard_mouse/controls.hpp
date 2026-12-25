@@ -65,7 +65,7 @@ inline const std::array<Preset, 4> kPresets = {{
        {"crouch", "ControlRight,KeyN"},
        {"strafe", "ShiftRight"},
        {"first_person", "KeyU,MouseBack"},
-       {"r2", "KeyY,MouseForward"},
+       {"r2", "Semicolon,MouseForward"},
        {"map", "KeyM,Backslash"},
        {"camera_reset", "KeyO"},
        {"pause", "Escape,KeyP"}}}},
@@ -236,8 +236,10 @@ inline constexpr std::array<KeyPage, 4> kKeyPages = {{
       Action::MenuDown,
       Action::MenuLeft,
       Action::MenuRight,
-      Action::MenuCircle},
-     7},
+      Action::MenuCircle,
+      Action::MenuPagePrev,
+      Action::MenuPageNext},
+     9},
 }};
 
 // An action's name on a page of keys, short enough to leave room for its keys.
@@ -250,7 +252,7 @@ inline const char* action_name(Action a) {
         "Slot 3",       "Slot 4",       "Slot 5",       "Slot 6",      "Slot 7",
         "Slot 8",       "Next weapon",  "Prev. weapon", "Last weapon", "Confirm",
         "Back",         "Up",           "Down",         "Left",        "Right",
-        "Circle",
+        "Circle",       "Page back",    "Page on",
     }};
 
     return kNames[static_cast<std::size_t>(a)];

@@ -753,6 +753,29 @@ void test_opaque_dump(const fs::path& root) {
     }
 }
 
+// A picture is looked for by the name the caller gives, whatever the image's own hash, and is not
+// dumped then unless asked.
+void test_older_name(const fs::path& root) {
+    disk().clear();
+    constexpr std::uint64_t kName = 0x727338c69845d62eull;
+    const std::string name = texture_pack::file_name(kName);
+    const fs::path pack = root / "pack";
+    std::error_code error;
+
+    fs::create_directories(pack, error);
+    CHECK(!error);
+    CHECK(std::ofstream(pack / name).put('x').good());
+    disk()[name] = solid(4, 2, 200);
+    texture_pack::configure(pack, root / "dump", {load, save});
+    Rgba8Image image(2, 1);
+    Rgba8Image other(2, 1);
+
+    CHECK(texture_pack::replace(image, {.interface = true, .dump = false, .name = kName}));
+    CHECK(image.width == 4 && image.pixels[0] == 200);
+    CHECK(!texture_pack::replace(other, {.interface = true, .dump = false}));
+    CHECK(disk().size() == 1);
+}
+
 // Keeps existing replacements of transparent source images addressable by their original hashes.
 void test_transparent_pack_lookup(const fs::path& root) {
     disk().clear();
@@ -920,6 +943,7 @@ int main() {
     test_empty_alpha_dump(pack / "empty-alpha");
     test_opaque_dump(pack / "opaque");
     test_transparent_pack_lookup(pack / "transparent-pack");
+    test_older_name(pack / "older-name");
     test_blank_animation_frames(pack / "blank-animation");
     fs::remove_all(pack);
 

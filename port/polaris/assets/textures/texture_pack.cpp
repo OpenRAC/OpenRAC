@@ -926,7 +926,8 @@ bool replace(Rgba8Image& image, const Origin& origin, Replacement* found_out) {
         return false;
     }
 
-    const Ask ask{image, origin, image_hash(image), found_out};
+    // By the caller's name for it, or by its own hash.
+    const Ask ask{image, origin, origin.name != 0 ? origin.name : image_hash(image), found_out};
 
     // The caller keeps the hash, to recognise the texture again (CycleWatch).
     if (found_out != nullptr) {

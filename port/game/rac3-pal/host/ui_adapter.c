@@ -112,8 +112,7 @@ int rac3_ui_font_index(void) {
     );
 }
 
-/* Gives the shared 2D layer the size, in pixels, of the screen the game's 2D spans. */
-static void screen(float* width, float* height) {
+void rac3_ui_screen(float* width, float* height) {
     int w, h;
 
     /* The multiplayer executable's views each draw part of the whole screen its 2D spans. */
@@ -228,7 +227,7 @@ static int font_page(int font, int page, openrac_game_ui_image* out) {
     return rac3_ui_font_page(font, page, out);
 }
 
-static const openrac_ui_adapter kAdapter = {screen, font_page, NULL};
+static const openrac_ui_adapter kAdapter = {rac3_ui_screen, font_page, NULL};
 
 void rac3_ui_adapter_install(void) {
     static int installed = 0;

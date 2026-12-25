@@ -440,16 +440,16 @@ static void hud_print(
     int ink,
     int str,
     int len,
-    int ax,
-    int ay,
+    int align,
+    int shaded,
     unsigned long long shadow,
     float dx,
     float dy
 ) {
     CHECK(x > 0 && x < view_w && y > 0 && y < view_h && sx > 0 && sy > 0);
-    /* Centred labels, or chat rows as the map's departure lines print them. */
+    /* Labels centred both ways (4), or chat rows as the map's departure lines print them. */
     CHECK(ink && shadow);
-    CHECK((ax == 1 && ay == 1 && dx == 1 && dy == 1) || (!ax && !ay && !dx && !dy));
+    CHECK((align == 4 && shaded == 1 && dx == 1 && dy == 1) || (!align && !shaded && !dx && !dy));
     CHECK(GREF(int, HUD_FONT) == 1 && len == (int)strlen(G(str)));
     const char* text = G(str);
     player_buttons += !strcmp(text, "PLAYERS");

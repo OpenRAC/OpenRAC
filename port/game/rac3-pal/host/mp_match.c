@@ -7,6 +7,7 @@
 
 #include "mp_net_internal.h"
 #include "mp_rooms.h"
+#include "mp_text.h"
 #include "openrac/game_host.h"
 
 static struct {
@@ -280,6 +281,7 @@ static int invite_grant(reader r) {
     char description[129];
     mp_net_rd_text(&r, g.code, sizeof g.code);
     mp_net_rd_text(&r, g.host, sizeof g.host);
+    mp_text_label(g.host, sizeof g.host, g.host);
     g.players = mp_net_rd_u8(&r);
     g.max = mp_net_rd_u8(&r);
     mp_net_rd_text(&r, description, sizeof description);

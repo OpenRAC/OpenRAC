@@ -402,6 +402,13 @@ void mp_panel_feed(int* kills, int* departures) {
     *departures = d < 0 ? 0 : d > 8 ? 8 : d;
 }
 
+int mp_panel_feed_raise(int lines) {
+    const gaddr kills = OPENRAC_LDATA(39, KILL_FEED) + 0x1A8u;
+    const int before = GREF(int32_t, kills);
+    GREF(int32_t, kills) = lines;
+    return before;
+}
+
 int mp_panel_lost_connection(void) {
     return GREF(int32_t, OPENRAC_LDATA(39, (gaddr)LOST_CONNECTION_BOX)) != 0;
 }

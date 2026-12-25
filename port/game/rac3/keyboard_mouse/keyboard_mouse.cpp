@@ -8,9 +8,10 @@
 // (first person and lock-strafe), which the mouse turns itself (mouse_cameras.h). Out of them the
 // mouse is the right stick; in multiplayer the mouse turns the match's camera the same way. The
 // number keys and the wheel take a Quick Select slot's item through the game's own request
-// (hero_item_request), in multiplayer through the game's equip by id (mp_weapons.hpp). The button icons show the player's keys
-// (key_icons.hpp). It writes the pad report, in play those cameras' views, and the fonts' icons
-// (pictures only), never other game state.
+// (hero_item_request), in multiplayer through the game's equip by id (mp_weapons.hpp). The button
+// icons show the player's keys (key_icons.hpp). It writes the pad report, in play those cameras'
+// views, and the fonts' icons (pictures only), never other game state. In menus the mouse points at
+// the rows and the button icons the game drew (menus.hpp), and presses the pad for them.
 
 #include "keyboard_mouse.h"
 
@@ -23,8 +24,12 @@
 
 #include "game/common/keyboard_mouse/core.hpp"
 #include "game/common/keyboard_mouse/direct.hpp"
+#include "game/rac3-pal/host/menu_grids.h"
+#include "game/rac3-pal/host/menu_texts.h"
 #include "game/rac3-pal/host/mouse_cameras.h"
+#include "grids.hpp"
 #include "key_icons.hpp"
+#include "menus.hpp"
 #include "mp_weapons.hpp"
 #include "openrac/game_host.h"
 #include "openrac/mod.hpp"
@@ -52,11 +57,34 @@ kbm::Settings g_set;
 // What the keys and the mouse hold now, the cameras the mouse turns and the weapon keys.
 kbm::PlayState g_play;
 kbm::DirectCameras g_cams;
+// The right stick only counts as moved this tick (cameras()).
+bool g_stick_mark = false;
 kbm::WeaponKeys g_weapons;
 // The button icons painted as the player's keys.
 kbm3::KeyIcons g_icons;
+// What the menus drew last, and the ticks since they did.
+kbm3::MenuFrame g_menu;
+int g_menu_age = 0;
+// The row of a list the selection is on its way to.
+kbm3::ListSeek g_seek;
+// The menus of pictures up now, how many, and the item the selection is on its way to.
+std::array<kbm3::Grid, OPENRAC_RAC3_GRIDS_MAX> g_grids{};
+int g_grid_count = 0;
+kbm3::GridSeek g_grid_seek;
+// The pointer's last place in a menu, in the game's pixels.
+float g_last_px = -1.0f;
+float g_last_py = -1.0f;
+// Whether the button of a click the mouse took is still down, whether it holds a slider, and the
+// way the slider goes (0 when it is there).
+bool g_click_held = false;
+bool g_sliding = false;
+std::uint16_t g_slide = 0;
 // The free-look camera's tilt limit, from the game's pitch limits at its last turn.
 float g_fps_limit = kbm::kFirstPersonTiltLimit;
+// The mouse's way on the respawn map since its last step, and the ticks until the next.
+float g_map_x = 0.0f;
+float g_map_y = 0.0f;
+int g_map_wait = 0;
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // The follow camera's data (its +0x70): the arm it wants from the point it orbits and the arm it
@@ -88,10 +116,14 @@ constexpr std::uint32_t kFollowBytes = 0x200u;
 constexpr std::uint32_t kHeroHeld = 0x1228u;
 // One whole turn, in radians.
 constexpr float kTurn = 6.2831855f;
+// The right stick that counts as moved: the most any of the game's checks asks for is 0.3 (the
+// gravity camera, func_L11_003C7B60).
+constexpr float kStickMark = 0.35f;
 
 // A tick's input and where the game is, with the on-screen pad's context.
 struct Tick : kbm::TickInput {
     const char* touch = nullptr;  // The on-screen pad's context name, null for none.
+    const char* hint = nullptr;   // Its first hint, null for none.
 };
 
 // Whether the Mirrored Levels cheat is on: the game then draws the world mirrored, but its camera
@@ -118,9 +150,13 @@ void weapons(const Tick& t) {
     // Multiplayer: the match's own weapons, by the game's equip.
     if (openrac_rac3_kbm_multiplayer() != 0) {
         kbm3::mp_weapon_keys(
-            g_weapons, g_set.binds, t, openrac_rac3_mp_held(), g_play.tick, [](std::int32_t id) {
-                return openrac_rac3_mp_equip(id) != 0;
-            }
+            g_weapons,
+            g_set.binds,
+            t,
+            openrac_rac3_mp_held(),
+            openrac_rac3_mp_last_weapon(),
+            g_play.tick,
+            [](std::int32_t id) { return openrac_rac3_mp_equip(id) != 0; }
         );
         return;
     }
@@ -147,19 +183,399 @@ Tick tick_of(const openrac_input* in) {
     return kbm::touch_tick<Tick>(in, kbm3::context_of);
 }
 
+// ---- The menus ----
+
+// The ticks the menus' last picture stands while no frame draws any.
+constexpr int kMenuKeptTicks = 3;
+// How near the pointer a slider's knob stops, and how far from its track a click takes it.
+constexpr float kSliderReach = 4.0f;
+constexpr float kSliderGrip = 8.0f;
+
+// Takes what the menus drew since the last tick.
+void take_menu() {
+    std::array<openrac_rac3_menu_text, OPENRAC_RAC3_MENU_TEXTS_MAX> texts{};
+    std::array<openrac_rac3_menu_icon, OPENRAC_RAC3_MENU_ICONS_MAX> icons{};
+    std::array<openrac_rac3_menu_box, OPENRAC_RAC3_MENU_BOXES_MAX> boxes{};
+    const auto n_texts = static_cast<std::size_t>(openrac_rac3_take_menu_texts(texts.data()));
+    const auto n_icons = static_cast<std::size_t>(openrac_rac3_take_menu_icons(icons.data()));
+    const auto n_boxes = static_cast<std::size_t>(openrac_rac3_take_menu_boxes(boxes.data()));
+
+    // No frame drew any: the last ones stand a little longer.
+    if (n_texts + n_boxes == 0 && ++g_menu_age <= kMenuKeptTicks) {
+        return;
+    }
+
+    g_menu_age = 0;
+    g_menu.texts.clear();
+    g_menu.icons.clear();
+    g_menu.boxes.clear();
+
+    // Each text.
+    for (std::size_t i = 0; i < n_texts; ++i) {
+        const openrac_rac3_menu_text& t = texts[i];
+
+        g_menu.texts.push_back({{t.x0, t.y0, t.x1, t.y1}, t.has_icon != 0});
+    }
+
+    // Each button icon.
+    for (std::size_t i = 0; i < n_icons; ++i) {
+        const openrac_rac3_menu_icon& t = icons[i];
+
+        g_menu.icons.push_back({kbm3::button_of_code(t.code), {t.x0, t.y0, t.x1, t.y1}});
+    }
+
+    // Each box.
+    for (std::size_t i = 0; i < n_boxes; ++i) {
+        g_menu.boxes.push_back({boxes[i].x0, boxes[i].y0, boxes[i].x1, boxes[i].y1});
+    }
+}
+
+// Forgets what the mouse was doing in a menu.
+void drop_menu_mouse() {
+    g_seek.stop();
+    g_grid_seek.stop();
+    g_grid_count = 0;
+    g_sliding = false;
+    g_slide = 0;
+}
+
+// The slider the mouse holds, with the pointer at `px`: left or right held into `v` until the knob
+// is under the pointer. A slider moves in steps, so it stops where it would turn back.
+void slide(const kbm3::RowHit& row, float px, kbm::Virtual& v) {
+    const kbm3::Slider s = row.list ? kbm3::slider_on(g_menu, row.bar) : kbm3::Slider{};
+
+    // The slider is gone.
+    if (!s.there) {
+        g_sliding = false;
+        return;
+    }
+
+    const float goal = kbm::clamp(px, s.track.x0, s.track.x1);
+    const std::uint16_t way = goal < s.knob ? kbm::kLeft : kbm::kRight;
+
+    // The first press of a hold picks the way; the pointer moved on picks again.
+    if (g_slide == 0 && std::abs(goal - s.knob) > kSliderReach) {
+        g_slide = way;
+    } else if (g_slide != way) {
+        g_slide = 0;
+    }
+
+    v.held = static_cast<std::uint16_t>(v.held | g_slide);
+}
+
+// A `click` or a move of the pointer onto (`px`, `py`) of a list's `row`. Returns whether it took
+// the click.
+bool list_mouse(const kbm3::RowHit& row, bool click, bool moved, float px, float py) {
+    // On no row.
+    if (!row.hit) {
+        return false;
+    }
+
+    // Already there: a click confirms, or takes the slider's knob.
+    if (row.selected) {
+        // The way ends here; a click's is about to confirm by itself.
+        if (!click) {
+            return false;
+        }
+
+        const kbm3::Slider s = kbm3::slider_on(g_menu, row.bar);
+
+        g_seek.stop();
+
+        // A slider follows the mouse while the button is down.
+        if (s.there && s.track.contains(px, py, kSliderGrip)) {
+            g_sliding = true;
+            g_slide = 0;
+        } else {
+            g_play.pulses.push(kbm::kCross);
+        }
+
+        return true;
+    }
+
+    // Another row: a click goes there and confirms, a move only goes there.
+    if (click && g_seek.to(row.y)) {
+        g_seek.confirm();
+    } else if (click || (moved && !g_seek.to(row.y))) {
+        g_seek.start(row.y, click);
+    }
+
+    return click;
+}
+
+// A `click` or a move of the pointer onto (`px`, `py`) of the menus of pictures up now. Returns
+// whether it took the click: always, as the space beside their items does nothing.
+bool grid_mouse(bool click, bool moved, float px, float py) {
+    // Each grid; the pointer is on one of them at most.
+    for (int i = 0; i < g_grid_count; ++i) {
+        const kbm3::Grid& g = g_grids[static_cast<std::size_t>(i)];
+        const int cell = kbm3::cell_at(g, px, py);
+
+        // On none of its items.
+        if (cell < 0) {
+            continue;
+        }
+
+        const bool way = g_grid_seek.to(g.kind, cell);
+
+        // Already there: a click confirms.
+        if (click && cell == g.selected && !way) {
+            g_grid_seek.stop();
+
+            // Only where Cross does something.
+            if (kbm3::selected_confirms(g)) {
+                g_play.pulses.push(kbm::kCross);
+            }
+        } else if (click && way && kbm3::click_confirms(g)) {
+            g_grid_seek.confirm();
+        } else if (!way && (click || (moved && kbm3::hover_selects(g)))) {
+            g_grid_seek.start(g.kind, cell, click && kbm3::click_confirms(g));
+        }
+    }
+
+    return click;
+}
+
+// The wheel on a vendor's strip steps through its items. Returns whether a strip is up.
+bool strip_wheel(const Tick& t) {
+    // No strip up.
+    if (g_grid_count == 0 || g_grids[0].kind != OPENRAC_RAC3_GRID_STRIP) {
+        return false;
+    }
+
+    // Up goes back, down goes on.
+    if (kbm::wheel_notch(g_set.binds, t, Action::MenuUp)) {
+        g_play.pulses.push(kbm::kLeft);
+    } else if (kbm::wheel_notch(g_set.binds, t, Action::MenuDown)) {
+        g_play.pulses.push(kbm::kRight);
+    }
+
+    return true;
+}
+
+// Out of `play` the mouse points at the menus' items: the row under it becomes the selected one, a
+// click confirms it, and a click on a button's icon presses that button. A click it takes is not
+// the game's Cross while its button stays down, so Cross is taken out of the actions `held`.
+void menus_mouse(const Tick& t, bool play, kbm::ActionSet& held, kbm::Virtual& v) {
+    float width = kbm::kScreenWidth;
+    float height = kbm::kScreenHeight;
+
+    take_menu();
+
+    // In play, on menus that take the mouse themselves, or turned off.
+    if (play || openrac_rac3_menu_screen(&width, &height) == 0 || !g_set.menu_mouse) {
+        drop_menu_mouse();
+        g_click_held = false;
+        return;
+    }
+
+    const bool click = t.pointer && kbm::mouse_bind(g_set.binds, t, Action::MenuConfirm, true);
+    const bool down = kbm::mouse_bind(g_set.binds, t, Action::MenuConfirm, false);
+    const bool popup = kbm3::popup_up(g_menu);
+
+    g_grid_count = popup ? 0 : openrac_rac3_menu_grids(g_grids.data());
+
+    // A page of pictures has no list.
+    const kbm3::Box* bar = popup || g_grid_count > 0 ? nullptr : kbm3::selected_bar(g_menu);
+    const std::uint16_t step = g_seek.update(bar, g_play.pulses.idle());
+
+    // A step toward the row clicked or pointed at, or its Cross; a slider clicked there is held.
+    if (step == kbm::kCross && kbm3::slider_on(g_menu, *bar).there) {
+        g_sliding = true;
+        g_slide = 0;
+    } else if (step != 0) {
+        g_play.pulses.push(step);
+    }
+
+    const std::uint16_t grid_step =
+        g_grid_seek.update(g_grids.data(), g_grid_count, g_play.pulses.idle());
+
+    // A step toward the picture clicked or pointed at, or its Cross.
+    if (grid_step != 0) {
+        g_play.pulses.push(grid_step);
+    }
+
+    // The pointer is off the picture.
+    if (!t.pointer) {
+        g_sliding = false;
+        return;
+    }
+
+    const float px = t.in->pointer_x * width;
+    const float py = t.in->pointer_y * height;
+    const bool moved = std::abs(px - g_last_px) >= 0.5f || std::abs(py - g_last_py) >= 0.5f;
+    const kbm3::RowHit row = bar == nullptr ? kbm3::RowHit{} : kbm3::row_at(g_menu, px, py);
+
+    g_last_px = px;
+    g_last_py = py;
+    g_sliding = g_sliding && down;
+
+    const std::uint16_t icon = click ? kbm3::icon_at(g_menu, px, py) : std::uint16_t{0};
+    const bool dialog = popup || t.where == Context::Dialog;
+
+    // A click on a button's icon or its words presses it; else the list has it.
+    if (icon != 0) {
+        g_seek.stop();
+        g_grid_seek.stop();
+        g_play.pulses.push(icon);
+        g_click_held = true;
+    } else if (g_sliding) {
+        slide(row, px, v);
+    } else if (g_grid_count > 0) {
+        g_click_held = grid_mouse(click, moved, px, py) || g_click_held;
+    } else if (list_mouse(row, click, moved, px, py)
+               || (click && !kbm3::click_is_cross(g_menu, row.list, dialog))) {
+        g_click_held = true;
+    }
+
+    // The click's button is still down: its confirm presses nothing.
+    g_click_held = g_click_held && down;
+
+    if (g_click_held) {
+        held &= ~kbm::bit(Action::MenuConfirm);
+    }
+}
+
+// A key that moves or leaves the menu, in the actions `held`, ends the mouse's way to a row: its
+// Cross must not land on another item or page.
+void keys_end_seek(kbm::ActionSet held) {
+    // Each action that moves or leaves.
+    for (const Action a :
+         {Action::MenuBack,
+          Action::Pause,
+          Action::MenuUp,
+          Action::MenuDown,
+          Action::MenuLeft,
+          Action::MenuRight}) {
+        // Held now: the player took over.
+        if ((held & kbm::bit(a)) != 0) {
+            g_seek.stop();
+            g_grid_seek.stop();
+        }
+    }
+}
+
+// ---- A match's own keys ----
+
+// How far the mouse goes, in pixels, for one step on the respawn map, and the ticks between steps.
+constexpr float kMapStep = 60.0f;
+constexpr int kMapStepTicks = 8;
+
+// What a match reads apart from single player, out of the actions `held` into `v` in `play`: the
+// Camera reset key shows your health (L3), and on the map a dead player picks where to come back on,
+// the movement keys and the mouse are the d-pad and a click is Cross.
+void match_keys(const Tick& t, bool play, kbm::ActionSet held, kbm::Virtual& v) {
+    // Only in a match's play.
+    if (!play || openrac_rac3_kbm_multiplayer() == 0) {
+        g_map_x = g_map_y = 0.0f;
+        return;
+    }
+
+    v.held |= kbm::press_if(kbm::holds(held, Action::CameraReset), kbm::kL3);
+
+    // Alive: the rest is play's.
+    if (openrac_rac3_mp_dead() == 0) {
+        g_map_x = g_map_y = 0.0f;
+        return;
+    }
+
+    v.held |= kbm::press_if(kbm::pressed_now(g_set.binds, t, Action::Fire), kbm::kCross);
+    v.held |= kbm::press_if(kbm::holds(held, Action::MoveForward), kbm::kUp);
+    v.held |= kbm::press_if(kbm::holds(held, Action::MoveBack), kbm::kDown);
+    v.held |= kbm::press_if(kbm::holds(held, Action::MoveLeft), kbm::kLeft);
+    v.held |= kbm::press_if(kbm::holds(held, Action::MoveRight), kbm::kRight);
+
+    // The last step is let go before the next.
+    if (g_map_wait > 0) {
+        --g_map_wait;
+        return;
+    }
+
+    // The mouse counts with the cursor captured.
+    if (t.play) {
+        g_map_x += t.in->mouse_dx;
+        g_map_y += t.in->mouse_dy;
+    }
+
+    const bool across = std::abs(g_map_x) >= std::abs(g_map_y);
+
+    // Gone far enough: one step the way it went most.
+    if (std::abs(across ? g_map_x : g_map_y) >= kMapStep) {
+        v.held |= across ? (g_map_x > 0.0f ? kbm::kRight : kbm::kLeft)
+                         : (g_map_y > 0.0f ? kbm::kDown : kbm::kUp);
+        g_map_x = g_map_y = 0.0f;
+        g_map_wait = kMapStepTicks;
+    }
+}
+
 // ---- The cameras ----
 
 // The mouse and the gyro on the cameras, with the `ring` closed and the pad's right stick not
 // turning them (`pad_look`): in play with the cursor captured the mouse turns the follow and
-// free-look cameras itself, and is the right stick into `v` for any other camera; the pad's own
-// stick (`pad_buttons` held for the gyro's aim) wins. The Mirrored Levels cheat turns the motion
-// across round.
+// free-look cameras, a turret and a match's vehicles itself, and is the right stick into `v` for
+// any other camera; the pad's own stick (`pad_buttons` held for the gyro's aim) wins. The Mirrored
+// Levels cheat turns the motion across round.
 void cameras(const Tick& t, bool ring, bool pad_look, std::uint16_t pad_buttons, kbm::Virtual& v) {
-    const kbm::DirectCameras::Motion m = g_cams.motion(
-        t, g_set, ring, pad_look, v.held | pad_buttons, 1.0f, mirrored(), g_play.tick
+    const bool match = openrac_rac3_kbm_multiplayer() != 0;
+    // Vehicles turn by the stick, up and down too.
+    const bool vehicle = t.touch != nullptr && kbm3::in_vehicle(t.touch);
+    // A scope slows the mouse as it slows the game's own stick.
+    const float zoom = match ? openrac_rac3_mp_zoom() : 1.0f;
+
+    kbm::DirectCameras::Motion m = g_cams.motion(
+        t, g_set, ring, pad_look, v.held | pad_buttons, zoom, mirrored(), g_play.tick
     );
 
+    // From a tilt held to a speed, or back: the stick starts again at rest.
+    if (vehicle != g_cams.stick_speed) {
+        g_play.look.reset();
+    }
+
+    g_cams.stick_speed = vehicle;
+
+    float stick_x = 0.0f;
+    float stick_y = 0.0f;
+    bool steers = false;
+
+    // In a vehicle or a turret whose angles the mouse turns, no camera or stick gets the motion.
+    // Single player's Hovership steers by a stick of its own.
+    if (vehicle) {
+        const float dx = m.looks ? m.dx : 0.0f;
+        const float dy = m.looks ? m.dy : 0.0f;
+        const float yaw = kbm::DirectLook::yaw(dx, dy, g_set.look);
+        const float down = kbm::DirectLook::pitch(dx, dy, g_set.look);
+
+        const bool ship = !match && std::string_view(t.touch) == "hovership";
+
+        // The pad's own stick wins over the ship's, and the mouse goes on from where that ends.
+        if (ship && t.play && !pad_look && !ring) {
+            steers = openrac_rac3_ship_stick(yaw, down, &stick_x, &stick_y) != 0;
+        } else if (ship) {
+            openrac_rac3_vehicle_left();
+        }
+
+        m.looks = m.looks && !steers && openrac_rac3_vehicle_mouse(t.touch, yaw, down) == 0;
+    } else {
+        openrac_rac3_vehicle_left();
+    }
+
     g_cams.apply(t, m, pad_look, g_play.tick, g_play.look, g_set, v);
+
+    // Single player's levels steer the camera in some places until the stick moves (camera volumes,
+    // gravity). While the mouse turns the follow camera the stick counts as moved, and the camera's
+    // own turn by it is taken back (follow_mouse).
+    g_stick_mark = !match && g_cams.follows && (m.dx != 0.0f || m.dy != 0.0f) && v.right_x == 0.0f;
+
+    // The mark, the way the mouse goes.
+    if (g_stick_mark) {
+        v.right_x = m.dx < 0.0f ? -kStickMark : kStickMark;
+    }
+
+    // The ship's stick is held also after the mouse rests, until the ship is there.
+    if (steers) {
+        v.right_x = stick_x;
+        v.right_y = stick_y;
+    }
 }
 
 // The follow camera, before it turns by the stick (mouse_cameras.h): the arm it wants and the arm
@@ -168,9 +584,14 @@ void cameras(const Tick& t, bool ring, bool pad_look, std::uint16_t pad_buttons,
 // (the stick state and the value it tilts by, `tilt`). The camera's locks stop the mouse as they
 // stop the stick.
 void follow_mouse(std::uint32_t camera, std::uint32_t turn, std::uint32_t tilt, const float up[3]) {
-    (void)turn;
     const kbm::DirectCameras::Taken f = g_cams.take_follow(g_play.tick);
     const openrac::Memory m = g_mod->memory();
+
+    // The stick only counts as moved: the mouse turns the camera itself.
+    if (g_stick_mark && turn != 0) {
+        m.write<float>(turn, 0.0f);
+    }
+
     const std::uint32_t data = kbm::moby_vars(m, camera);
 
     // Camera data outside RAM, or no stick value: no turn, and no tilt held. The stick values sit
@@ -281,6 +702,11 @@ void fps_mouse(std::uint32_t fps, bool orbit) {
     m.write<float>(fps + kFpsPitch, kbm::clamp(now_pitch + down, pitch_min, pitch_max));
 }
 
+// Whether the player aims with the mouse now: no aim help meant for a stick may move the view.
+bool aims_with_mouse() {
+    return g_cams.mouse_counts && !g_cams.pad_look && openrac::frontend::keyboard_mouse_in_use();
+}
+
 // The turn the next tick makes for mouse motion it has not read yet (frontend/mouse_turn.h): the
 // free-look camera turns about the world's up within the game's pitch limits, the follow camera
 // within its tilt range (kbm::DirectCameras::frame_turn).
@@ -290,9 +716,12 @@ bool picture_turn(float dx, float dy, openrac::frontend::MouseTurn* out) {
         return false;
     }
 
+    // As the tick will read it, slowed by a scope.
+    const float zoom = openrac_rac3_kbm_multiplayer() != 0 ? openrac_rac3_mp_zoom() : 1.0f;
+
     return g_cams.frame_turn(
-        dx,
-        dy,
+        dx * zoom,
+        dy * zoom,
         g_set,
         mirrored(),
         kbm::kWorldUp,
@@ -323,30 +752,76 @@ kp::Labels typing_labels() {
 // The game's button icons show the player's keys while they are on the keyboard and mouse
 // (key_icons.hpp), the game's own on the gamepad.
 void paint_icons(const Tick& t) {
-    kp::Labels labels = kbm::prompt_labels(g_set, kbm::prompt_actions(t.where, -1));
+    std::array<Action, 8> actions = kbm::prompt_actions(t.where, -1);
+
+    // Lock-strafe and first person: the shoulder buttons do other jobs (places.hpp).
+    if (kbm3::strafes(t.touch)) {
+        actions[kp::L1] = Action::Jump;
+        actions[kp::L2] = Action::FirstPerson;
+        actions[kp::R1] = Action::Fire;
+        actions[kp::R2] = Action::Crouch;
+    }
+
+    // Vehicles have jobs of their own for the buttons (places.hpp).
+    if (kbm3::in_vehicle(t.touch)) {
+        const std::string_view vehicle = t.touch;
+
+        actions[kp::R1] = Action::Fire;
+
+        // The Turboslider's pedals and its slide; the Hovership's way down.
+        if (vehicle == "turboslider") {
+            actions[kp::kCross] = Action::MoveForward;
+            actions[kp::kSquare] = Action::MoveBack;
+            actions[kp::L1] = Action::Jump;
+        } else if (vehicle == "hovership") {
+            actions[kp::kSquare] = Action::Crouch;
+        }
+    }
+
+    kp::Labels labels = kbm::prompt_labels(g_set, actions);
 
     // On the keyboard, in a text entry out of play.
     if (t.typing && t.where != Context::Play && !labels[kp::kCross].empty()) {
         labels = typing_labels();
     }
 
+    openrac_rac3_menu_tab_icons(labels[kp::L2].empty() ? 0 : 1);
     g_icons.update(g_mod->memory(), openrac_rac3_kbm_fonts(), labels);
 }
 
 // The tick's pad from the keyboard and mouse, over the gamepad's `pad`.
 void step(const openrac_input* in, kbm::PadState pad) {
     const Tick t = tick_of(in);
-    const bool play = t.where == Context::Play;
-
     bool changed = false;
-    const kbm::ActionSet held = g_play.begin(*g_mod, g_set, t, changed);
+    kbm::ActionSet held = g_play.begin(*g_mod, g_set, t, changed);
+    const bool play = t.where == Context::Play;
     kbm::Virtual v;
 
-    v.held = kbm::buttons_with_dialog(t.where, held);
-    g_play.menu_steps(g_set.binds, t, held, true, play, v);
+    // Another place has other items.
+    if (changed) {
+        drop_menu_mouse();
+    }
+
+    keys_end_seek(held);
+    menus_mouse(t, play, held, v);
+
+    v.held = static_cast<std::uint16_t>(
+        v.held
+        | (kbm3::strafes(t.touch)      ? kbm3::foot_strafe_buttons(held)
+           : kbm3::in_vehicle(t.touch) ? kbm3::vehicle_buttons(t.touch, held)
+                                       : kbm::buttons_with_dialog(t.where, held))
+    );
+
+    // Fire also presses what strikes or shoots here without a gun (places.hpp).
+    if (kbm::holds(held, Action::Fire)) {
+        v.held = static_cast<std::uint16_t>(v.held | kbm3::fire_button(t.touch, t.hint));
+    }
+
+    g_play.menu_steps(g_set.binds, t, held, !strip_wheel(t), play, v);
     const bool ring = g_play.quick_select(t, held, g_set, v);
 
     weapons(t);
+    match_keys(t, play, held, v);
     cameras(t, ring, pad.look, pad.buttons, v);
     g_play.pad = v;
     paint_icons(t);
@@ -360,7 +835,8 @@ void on_pad(int port, std::uint8_t* report, int size) {
 
 // Reads the settings into the mod's state, at load and when they change.
 void read_settings(openrac::Mod& mod) {
-    g_set = kbm::read_settings(mod, kbm::ticks_per_second(mod));
+    // Both discs run at 60 ticks a second in the port (rac3_pal60.py).
+    g_set = kbm::read_settings(mod, 60.0f);
 }
 
 // Resets the keyboard and mouse's state, as at a new load.
@@ -368,6 +844,9 @@ void reset_state() {
     g_play.reset();
     g_cams.reset();
     g_weapons = {};
+    g_menu = {};
+    g_click_held = false;
+    drop_menu_mouse();
     g_fps_limit = kbm::kFirstPersonTiltLimit;
 }
 
@@ -412,7 +891,10 @@ void load(openrac::Mod& mod) {
             follow_mouse(camera, turn, tilt, up);
         }
     );
-    openrac_rac3_set_fps_mouse([](std::uint32_t fps, int orbit) { fps_mouse(fps, orbit != 0); });
+    openrac_rac3_set_fps_mouse([](std::uint32_t fps, int orbit) {
+        fps_mouse(fps, orbit != 0);
+        return static_cast<int>(aims_with_mouse());
+    });
     openrac::frontend::set_mouse_turn(picture_turn);
     kbm::hook_ticks(mod, [] { read_settings(*g_mod); }, on_pad);
 }

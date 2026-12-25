@@ -134,10 +134,35 @@ std::optional<sharp_cells::Picture> packed_font(const sharp_cells::Found& with) 
     return sharp_cells::Picture{game.width, game.height, std::move(game.pixels)};
 }
 
-// The glyph atlas the cells' glyphs come from (the key prompts) as the pack draws it: its picture
-// of the atlas, dumped for pack makers like any texture, and its picture of the game font the
-// letters come from (sharp_cells::packed_atlas). None when the pack has neither.
-std::optional<Rgba8Image> packed_atlas(const std::vector<sharp_cells::Found>& cells, bool dump) {
+// A pack's pictures the keys are drawn from (sharp_cells::PackPictures), as read.
+struct PackedKeys {
+    std::optional<sharp_cells::Picture> atlas;
+    std::optional<sharp_cells::Picture> old;
+    std::optional<sharp_cells::Picture> font;
+};
+
+// The pack's picture of the older atlas a page names, found by its name; none when the page names
+// none or the pack has none.
+std::optional<sharp_cells::Picture> packed_old_atlas(const sharp_cells::OldAtlas& old) {
+    // A page with no older atlas has none to look for.
+    if (old.name == 0) {
+        return std::nullopt;
+    }
+
+    Rgba8Image image(old.width, old.height);
+
+    // Only a picture the pack has is passed on.
+    if (!texture_pack::replace(image, {.interface = true, .dump = false, .name = old.name})) {
+        return std::nullopt;
+    }
+
+    return sharp_cells::Picture{image.width, image.height, std::move(image.pixels)};
+}
+
+// The pack's pictures of the glyph atlas the cells' glyphs come from (the key prompts), which is
+// dumped for pack makers like any texture, and of the game font the letters come from. None when
+// the pack has neither.
+std::optional<PackedKeys> packed_keys(const std::vector<sharp_cells::Found>& cells, bool dump) {
     const auto with = std::find_if(cells.begin(), cells.end(), [](const sharp_cells::Found& c) {
         return c.atlas != nullptr && !c.glyphs.empty();
     });
@@ -156,31 +181,26 @@ std::optional<Rgba8Image> packed_atlas(const std::vector<sharp_cells::Found>& ce
         shown = image_of(with->shown->width, with->shown->height, with->shown->pixels);
     }
 
-    std::optional<sharp_cells::Picture> packed;
+    PackedKeys out;
 
     // The pack's picture of the atlas, when it has one; the call also dumps it when asked.
     if (texture_pack::replace(
             atlas,
             {.interface = true, .dump = dump, .dumped = shown.has_value() ? &*shown : nullptr}
         )) {
-        packed = sharp_cells::Picture{atlas.width, atlas.height, std::move(atlas.pixels)};
+        out.atlas = sharp_cells::Picture{atlas.width, atlas.height, std::move(atlas.pixels)};
+    } else {
+        out.old = packed_old_atlas(with->old);
     }
 
-    const std::optional<sharp_cells::Picture> font = packed_font(*with);
-    sharp_cells::Picture out;
+    out.font = packed_font(*with);
 
-    // Without a pack atlas or font to draw from there is no packed atlas.
-    if (!sharp_cells::packed_atlas(
-            cells, packed ? &*packed : nullptr, font ? &*font : nullptr, out
-        )) {
+    // Without any of them the keys look as they do without a pack.
+    if (!out.atlas && !out.old && !out.font) {
         return std::nullopt;
     }
 
-    Rgba8Image drawn(out.width, out.height);
-
-    drawn.pixels = std::move(out.pixels);
-
-    return drawn;
+    return out;
 }
 
 // The cell's own texels, copied out of the painted texture.
@@ -220,9 +240,9 @@ Rgba8Image sharp_cell(
 }
 
 // The painted cells of `painted` (sharp_cells::unpainted) drawn over `picture`, a picture of the
-// whole texture at any size. A pack gives every key its look with one picture, its glyph atlas
-// (key_prompts.h glyph_atlas): each key is drawn from it whatever key is bound. Without one
-// (and unless `only_packed`) a cell is its sharper picture, or its texels.
+// whole texture at any size. A pack gives every key its look with its pictures of the glyph atlas
+// (key_prompts.h glyph_atlas) and of the game's font: each key is drawn from them whatever key is
+// bound. Without them (and unless `only_packed`) a cell is its sharper picture, or its texels.
 void draw_cells(
     Rgba8Image& picture,
     const Rgba8Image& painted,
@@ -230,8 +250,15 @@ void draw_cells(
     bool dump,
     bool only_packed
 ) {
-    const std::optional<Rgba8Image> packed = packed_atlas(cells, dump);
-    const Rgba8Image* atlas = packed ? &*packed : nullptr;
+    const std::optional<PackedKeys> packed = packed_keys(cells, dump);
+    sharp_cells::PackPictures pack;
+
+    // The pictures the pack has.
+    if (packed) {
+        pack.atlas = packed->atlas ? &*packed->atlas : nullptr;
+        pack.old = packed->old ? &*packed->old : nullptr;
+        pack.font = packed->font ? &*packed->font : nullptr;
+    }
 
     // Draw each painted cell over the picture.
     for (const sharp_cells::Found& c : cells) {
@@ -241,32 +268,24 @@ void draw_cells(
             static_cast<std::size_t>(c.w) * static_cast<std::size_t>(c.scale)
             * static_cast<std::size_t>(c.h) * static_cast<std::size_t>(c.scale) * 3;
 
-        const bool from_atlas =
-            atlas != nullptr && !c.glyphs.empty() && c.blank.size() == sharp_size;
+        const bool from_pack =
+            packed.has_value() && !c.glyphs.empty() && c.blank.size() == sharp_size;
 
-        // With `only_packed`, a cell the atlas does not draw keeps the picture's texels.
-        if (!from_atlas && only_packed) {
+        // With `only_packed`, a cell the pack does not draw keeps the picture's texels.
+        if (!from_pack && only_packed) {
             continue;
         }
 
-        const std::vector<std::uint8_t>& rgb = from_atlas ? c.blank : c.sharp;
+        const std::vector<std::uint8_t>& rgb = from_pack ? c.blank : c.sharp;
 
         // A cell with no RGB picture of the right size stays as its texels.
         if (rgb.size() == sharp_size) {
             cell = sharp_cell(c, cell, rgb);
         }
 
-        // With the atlas, the glyphs are drawn over the blank cell.
-        if (from_atlas) {
-            sharp_cells::draw_glyphs(
-                c,
-                atlas->width,
-                atlas->height,
-                atlas->pixels.data(),
-                cell.width,
-                cell.height,
-                cell.pixels.data()
-            );
+        // With a pack's pictures, the glyphs are drawn over the blank cell.
+        if (from_pack) {
+            sharp_cells::draw_glyphs(c, pack, cell.width, cell.height, cell.pixels.data());
         }
 
         put_scaled(
@@ -627,7 +646,7 @@ std::shared_ptr<const Rgba8Image> sharp_upload(
     big->width = picture.width;
     big->height = picture.height;
     big->pixels = std::move(picture.pixels);
-    // The keys drawn from a pack's glyph atlas, over the sharper ones.
+    // The keys drawn from a pack's pictures, over the sharper ones.
     draw_cells(*big, image, painted, dump, true);
     log::info(
         "textures: {} {:#x} drawn from a sharper picture ({}x{})", what, id, big->width, big->height
@@ -688,7 +707,7 @@ TextureHandle TexturePool::ui_image(
     // replaced.
     std::shared_ptr<const Rgba8Image> sharp =
         !packed && !drawn && !painted.empty()
-            ? sharp_upload(image, painted, false, "the 2D image", hash)
+            ? sharp_upload(image, painted, true, "the 2D image", hash)
             : nullptr;
     const TextureHandle handle =
         add(std::move(picture), AlphaScale::Gs, effect ? "effect image" : "2D image", false, true);

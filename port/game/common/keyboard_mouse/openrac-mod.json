@@ -746,6 +746,24 @@
       "default": "KeyE",
       "group": "menu",
       "description": "Circle in menus and dialogs, where the game asks for it: yes to creating save data or formatting a memory card, the Quit page's quit, a value stepped back. On the map, Enter and a click already travel."
+    },
+    {
+      "key": "menu_page_prev",
+      "name": "Previous page (L2)",
+      "section": "Menus",
+      "type": "keybind",
+      "default": "PageUp",
+      "group": "menu",
+      "description": "L2 in menus: the page or tab before."
+    },
+    {
+      "key": "menu_page_next",
+      "name": "Next page (R2)",
+      "section": "Menus",
+      "type": "keybind",
+      "default": "PageDown",
+      "group": "menu",
+      "description": "R2 in menus: the page or tab after."
     }
   ],
   "presets": [
@@ -762,7 +780,7 @@
         "crouch": "ControlRight,KeyN",
         "strafe": "ShiftRight",
         "first_person": "KeyU,MouseBack",
-        "r2": "KeyY,MouseForward",
+        "r2": "Semicolon,MouseForward",
         "map": "KeyM,Backslash",
         "camera_reset": "KeyO",
         "pause": "Escape,KeyP"

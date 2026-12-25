@@ -42,8 +42,62 @@ static void test_name_cleaning(void) {
     assert(mp_text_name_allowed("AdminFan", NULL));
 }
 
+/* Names a player sees: no button icons, and no "Key" for an account without a name. */
+static void test_shown_names(void) {
+    char name[33];
+    mp_text_name(name, sizeof name, "\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a", "Nick");
+    assert(!strcmp(name, "Nick"));
+    mp_text_name(name, sizeof name, "Ni\nck", "Key #7A3F");
+    assert(!strcmp(name, "Player #7A3F"));
+    mp_text_name(name, sizeof name, "", "\x10");
+    assert(!strcmp(name, "Player"));
+    /* A two-byte letter stays, one cut in half goes and the rest of the name stays. */
+    mp_text_name(name, sizeof name, "J\x80\x11r\x80\x15me", "Nick");
+    assert(!strcmp(name, "J\x80\x11r\x80\x15me"));
+    mp_text_name(name, sizeof name, "Jer\x80", "Nick");
+    assert(!strcmp(name, "Jer"));
+    mp_text_name(name, sizeof name, "\x80", "Nick");
+    assert(!strcmp(name, "Nick"));
+    mp_text_name(name, sizeof name, "J\x80\x80", "Nick");
+    assert(!strcmp(name, "J\x80\x80"));
+    mp_text_name(name, 5, "Jer\x80\x11me", "Nick");
+    assert(!strcmp(name, "Jer"));
+    strcpy(name, "Key #7A3F");
+    mp_text_label(name, sizeof name, name);
+    assert(!strcmp(name, "Player #7A3F"));
+    mp_text_label(name, 16, "Keymaster");
+    assert(!strcmp(name, "Keymaster"));
+    mp_text_label(name, 5, "Keymaster");
+    assert(!strcmp(name, "Keym"));
+}
+
+/* A name in the game's bytes as UTF-8 for the menus, and in plain letters for the server. */
+static void test_converted_names(void) {
+    static const uint16_t glyphs[256] = {[0xE9] = 0x8011, [0xD1] = 0x8015, [0xBF] = 0x8020};
+    char name[33];
+    mp_text_utf8(name, sizeof name, "J\x80\x11r\x80\x15me", 16, glyphs);
+    assert(!strcmp(name, "J\xC3\xA9r\xC3\x91me"));
+    mp_text_plain(name, sizeof name, "J\x80\x11r\x80\x15me", 16, glyphs);
+    assert(!strcmp(name, "JerNme"));
+    /* An unknown letter, half of one, a button icon and a broken byte are left out. */
+    mp_text_utf8(name, sizeof name, "a\x80\x77\x10z\xFF\x80", 16, glyphs);
+    assert(!strcmp(name, "az"));
+    /* An upside-down question mark has no plain letter, a question mark is one. */
+    mp_text_plain(name, sizeof name, "\x80\x20who?", 16, glyphs);
+    assert(!strcmp(name, "who?"));
+    /* UTF-8 stays, the field need not end in a zero, and no letter is cut in half. */
+    mp_text_utf8(name, sizeof name, "Zo\xC3\xAB", 16, glyphs);
+    assert(!strcmp(name, "Zo\xC3\xAB"));
+    mp_text_utf8(name, sizeof name, "Nickname", 4, glyphs);
+    assert(!strcmp(name, "Nick"));
+    mp_text_utf8(name, 3, "J\x80\x11", 3, glyphs);
+    assert(!strcmp(name, "J"));
+}
+
 int main(void) {
     test_name_cleaning();
+    test_shown_names();
+    test_converted_names();
     char text[129], game[64];
     const uint8_t invalid[][4] =
         {{0xc0, 0x80},

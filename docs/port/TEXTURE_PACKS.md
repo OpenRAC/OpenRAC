@@ -116,24 +116,33 @@ Leave out the pictures you did not change: an unchanged copy only costs memory.
 keys. They are drawn into the font, but the font is still found by its file as
 the game made it, with the keys drawn over your picture.
 
-All key icons come from one picture: `Interface/727338c69845d62e.png`. It
-holds the letters, digits, signs, arrows and mouse icons, one per square. The
-dump shows them as the game draws them: the game's own letters and digits, and
-the port's signs in the same style. Each square holds a whole 16 x 16 cell of
-the game's font. Each key is built from it, so it fits any bound key. Leave a
-square fully clear to keep what the dump shows there. If your pack replaces
-the flat font (`ec5ea9d925c138f8.png` in rac1), clear letter and digit squares
-take their letters from your font, so you do not draw them twice. The same
-goes for the signs the font has: `- = + / \ ; , . '` and the backquote (`\` is
-`/` mirrored, `=` two `-`). The two boxes at the bottom
-are the dark key plates (wide and narrow). The dump shows the game's own
-plates there. Draw your own plate there and it takes the place of the game's
-plate. Make a box fully clear to keep the game's plate. A dump made before
-this has clear boxes: delete that file and dump again to see the plates.
-Alpha 128 is opaque. Any size with the same shape works.
-In UYA the keys use the same picture. Letters and digits come from its
-narrower font picture (the one with the letters), and the font's signs are
-not used. Its narrow plate is the left 16 columns of the narrow box.
+Letters, digits and the signs the font has (`- = + / \ ; , . '` and the
+backquote; `\` is `/` mirrored, `=` two `-`) come straight from your picture
+of the flat font (`ec5ea9d925c138f8.png` in rac1). Edit the font and the keys
+follow, colours included. A grey edge is added after each letter.
+
+The rest comes from one picture, `Interface/3df8f8168d0a7163.png` (224 x 64),
+at the font's own size: one square of 16 x 16 texels a glyph, a cell of the
+font.
+
+| Row | Glyphs |
+|---|---|
+| 1 | the signs the font has not, such as `[`, `]`, `#` and `*` |
+| 2 | return, shift, backspace, space, and the arrows (up, right, down, left) |
+| 3 | the mouse (alone, then left, right, middle and side button lit), and the wheel's ways (up, right, down, left) |
+| 4 | the key plates, 24 x 16 each: wide, then narrow |
+
+Any size with the same shape works. Alpha 128 is opaque. A square you leave
+fully clear, or as it was dumped, looks as it does without a pack. A plate you
+draw takes the place of the game's plate.
+
+A pack with the older picture of all key icons (`727338c69845d62e.png`,
+672 x 352, letters too) still works: it is used when the pack has no
+`3df8f8168d0a7163.png`.
+
+In UYA the letters and digits come from its narrower font picture (the one
+with the letters). Its signs are the port's, so row 1 of the dump holds them
+all. The narrow plate is the left 16 columns of its box.
 
 **The map.** The pause menu's map (rac1, rac2) shows the places you have been
 in yellow and the rest in gray. The game makes a new map picture each time you

@@ -41,7 +41,7 @@ bool replace_painted(
 gpu::Format stored_format(BlockFormat format);
 
 // A built-in's sharper picture of a texture it painted (the key prompts), with the keys drawn from
-// a pack's glyph atlas over it; only on the GPU. Null when no page matches. `what` and `id` name
+// a pack's pictures over it; only on the GPU. Null when no page matches. `what` and `id` name
 // the texture in the log.
 std::shared_ptr<const Rgba8Image> sharp_upload(
     const Rgba8Image& image,

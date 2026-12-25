@@ -99,6 +99,17 @@ bool enabled() {
            && !s.touch_editing && !s.photo.on && (chat_enabled() || openrac_online.count);
 }
 
+// Whether the match's own pause menu is up: its keys come before the chat's. The start and end
+// screens are "dialog", where chat stays.
+bool game_menu_open() {
+    const char* context = nullptr;
+    const char* hints[OPENRAC_TOUCH_HINTS_MAX] = {};
+
+    return openrac_online.match && openrac_game_touch != nullptr
+           && openrac_game_touch(&context, hints) >= 0 && context != nullptr
+           && std::string_view(context) == "menu";
+}
+
 bool quick_only() {
     return option("game_quick_only", 0, 0, 1) != 0;
 }
@@ -1110,7 +1121,7 @@ void ping_controls(int port, std::uint16_t& buttons, std::uint8_t* right) {
 
 bool chat_roster_key(const SDL_Event& event) {
     return event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F2 && openrac_online.match
-           && openrac_online.count && enabled();
+           && openrac_online.count && enabled() && !game_menu_open();
 }
 
 bool chat_captures(int port) {
@@ -1243,7 +1254,7 @@ bool chat_event(const SDL_Event& event) {
             }
             return false;
         }
-        if (!c.open && quick_button(b)) {
+        if (!c.open && quick_button(b) && !game_menu_open()) {
             compose(ChatEntry::Quick, local, b.which);
             if (c.open) {
                 device.held = static_cast<SDL_GamepadButton>(b.button);
@@ -1285,7 +1296,8 @@ bool chat_event(const SDL_Event& event) {
             compose(ChatEntry::Players, local);
             return true;
         }
-        if (!chat_enabled()) {
+        // In the pause menu Enter chooses.
+        if (!chat_enabled() || game_menu_open()) {
             return false;
         }
         const bool team = openrac_online.match && openrac_online.extended

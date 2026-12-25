@@ -49,14 +49,6 @@ struct Part {
     int bottom = 0;
 };
 
-// An area of an atlas, in atlas texels.
-struct Area {
-    int x = 0;
-    int y = 0;
-    int w = 0;
-    int h = 0;
-};
-
 // A picture's texels by pointer, read.
 struct View {
     int width = 0;
@@ -276,7 +268,10 @@ void put_back_cells(
              c.glyphs,
              page.atlas,
              page.shown,
-             page.font}
+             page.font,
+             page.old,
+             c.white,
+             c.edge}
         );
     }
 }
@@ -324,22 +319,53 @@ struct Target {
     std::uint8_t* texels = nullptr;
 };
 
-// Glyph `g` drawn from its part of the atlas (`k` atlas texels an atlas pixel), scaled `scale`
-// times to its place in `out`.
-void draw_glyph(const Glyph& g, double k, double scale, const View& atlas, const Target& out) {
-    const double sx = g.ax * k;
-    const double sy = g.ay * k;
-    const double sw = g.aw * k;
-    const double sh = g.ah * k;
-    const double dx = g.x * scale;
-    const double dy = g.y * scale;
-    const double dw = g.w * scale;
-    const double dh = g.h * scale;
+// A view of a picture's texels.
+View view_of(const Picture& p) {
+    return {p.width, p.height, p.pixels.data()};
+}
+
+// A glyph's place in a picture of its cell, `scale` times as big: its top left and size, and the
+// texels it covers.
+struct Place {
+    double x = 0.0;
+    double y = 0.0;
+    double w = 0.0;
+    double h = 0.0;
+    Box box;
+};
+
+// Where `g` goes in `out`.
+Place place_of(const Glyph& g, double scale, const Target& out) {
+    Place at{g.x * scale, g.y * scale, g.w * scale, g.h * scale, {}};
+
+    at.box =
+        {std::max(static_cast<int>(std::floor(at.x)), 0),
+         std::max(static_cast<int>(std::floor(at.y)), 0),
+         std::min(static_cast<int>(std::ceil(at.x + at.w)), out.width),
+         std::min(static_cast<int>(std::ceil(at.y + at.h)), out.height)};
+
+    return at;
+}
+
+// Glyph `g` drawn from `area` of an atlas that is `width` texels wide, as the pack's picture
+// `atlas` has it. False, and nothing drawn, when the pack left it fully clear.
+bool draw_packed_glyph(
+    const Glyph& g, double scale, Area area, int width, const Picture& atlas, const Target& out
+) {
+    const Place at = place_of(g, scale, out);
 
     // A glyph or atlas part of no size has nothing to draw.
-    if (dw <= 0.0 || dh <= 0.0 || sw <= 0.0 || sh <= 0.0) {
-        return;
+    if (at.w <= 0.0 || at.h <= 0.0 || area.w <= 0 || area.h <= 0 || width <= 0 || atlas.width <= 0
+        || atlas.height <= 0) {
+        return false;
     }
+
+    // The pack's texels an atlas texel, and the part in them.
+    const double k = static_cast<double>(atlas.width) / width;
+    const double sx = area.x * k;
+    const double sy = area.y * k;
+    const double sw = area.w * k;
+    const double sh = area.h * k;
 
     // The part's own texels only, so a neighbour in the atlas never shows at its edge.
     Part part;
@@ -348,38 +374,289 @@ void draw_glyph(const Glyph& g, double k, double scale, const View& atlas, const
     part.top = std::clamp(static_cast<int>(sy), 0, atlas.height - 1);
     part.right = std::clamp(static_cast<int>(std::ceil(sx + sw)) - 1, part.left, atlas.width - 1);
     part.bottom = std::clamp(static_cast<int>(std::ceil(sy + sh)) - 1, part.top, atlas.height - 1);
-    const Box place{
-        std::max(static_cast<int>(std::floor(dx)), 0),
-        std::max(static_cast<int>(std::floor(dy)), 0),
-        std::min(static_cast<int>(std::ceil(dx + dw)), out.width),
-        std::min(static_cast<int>(std::ceil(dy + dh)), out.height)
-    };
+
+    // A clear part is one the pack leaves out.
+    if (!any_texel(
+            atlas.pixels.data(), atlas.width, {part.left, part.top, part.right + 1, part.bottom + 1}
+        )) {
+        return false;
+    }
 
     // A pack's own key takes the place whole, so its shape can be smaller than the game's.
-    if (g.replaces
-        && any_texel(
-            atlas.texels, atlas.width, {part.left, part.top, part.right + 1, part.bottom + 1}
-        )) {
-        clear(out.texels, out.width, place);
+    if (g.replaces) {
+        clear(out.texels, out.width, at.box);
     }
 
     // Walk the output rows the glyph covers.
-    for (int y = place.y0; y < place.y1; ++y) {
-        const double fy = sy + (y + 0.5 - dy) * sh / dh - 0.5;
+    for (int y = at.box.y0; y < at.box.y1; ++y) {
+        const double fy = sy + (y + 0.5 - at.y) * sh / at.h - 0.5;
 
         // Walk the texels of this output row.
-        for (int x = place.x0; x < place.x1; ++x) {
-            const double fx = sx + (x + 0.5 - dx) * sw / dw - 0.5;
+        for (int x = at.box.x0; x < at.box.x1; ++x) {
+            const double fx = sx + (x + 0.5 - at.x) * sw / at.w - 0.5;
             std::array<double, 4> src{};
 
             // Read the atlas bilinearly, per channel.
             for (int ch = 0; ch < 4; ++ch) {
-                src[static_cast<std::size_t>(ch)] = read_smooth(atlas, part, fx, fy, ch);
+                src[static_cast<std::size_t>(ch)] = read_smooth(view_of(atlas), part, fx, fy, ch);
             }
 
             lay_over(src, out.texels + texel_offset(x, y, out.width));
         }
     }
+
+    return true;
+}
+
+// A glyph's square read from a picture that has its cell: the cell and its copies, the picture's
+// texels a font texel, and the brightest its colours are in the game's font.
+struct InkSource {
+    FontGlyph glyph;
+    View picture;
+    double k = 1.0;
+    double bright = 255.0;
+};
+
+// A glyph at a point of its square: how much it covers there, and its colour, 1 the game's white.
+struct Ink {
+    double cover = 0.0;
+    std::array<double, 3> colour{};
+};
+
+// One copy of a glyph, moved down by `down`, read smoothly at (u, v) of its square; clear outside
+// its cell.
+Ink read_copy(const InkSource& from, double u, double v, int down) {
+    const FontGlyph& g = from.glyph;
+    const double fx = (g.fx + (g.mirror ? g.fw - u : u)) * from.k - 0.5;
+    const double fy = (g.fy + v - down) * from.k - 0.5;
+    const int x0 = static_cast<int>(std::floor(fx));
+    const int y0 = static_cast<int>(std::floor(fy));
+    Ink out;
+
+    // The two rows around the point.
+    for (int y = y0; y <= y0 + 1; ++y) {
+        // The two texels around it on the row.
+        for (int x = x0; x <= x0 + 1; ++x) {
+            // Another glyph's texels, or none.
+            if (x < g.fx * from.k || x >= (g.fx + g.fw) * from.k || y < g.fy * from.k
+                || y >= (g.fy + g.fh) * from.k || x >= from.picture.width
+                || y >= from.picture.height) {
+                continue;
+            }
+
+            const std::uint8_t* t = from.picture.texels + texel_offset(x, y, from.picture.width);
+
+            // The texel's share by its distance, and its opacity (0x80 opaque).
+            const double cover = (1.0 - std::abs(fx - x)) * (1.0 - std::abs(fy - y))
+                                 * std::min<int>(t[3], 128) / 128.0;
+
+            out.cover += cover;
+
+            // A clear texel's colour counts for nothing.
+            for (std::size_t ch = 0; ch < 3; ++ch) {
+                out.colour[ch] += cover * t[ch] / from.bright;
+            }
+        }
+    }
+
+    // The colour alone, brighter than the game's white only up to it.
+    for (double& ch : out.colour) {
+        ch = out.cover > 0.0 ? std::min(ch / out.cover, 1.0) : 0.0;
+    }
+
+    return out;
+}
+
+// A glyph at (u, v) of its square: the stronger of its two copies. With `sharpness`, its edge (half
+// covered) is one pixel wide, for a square drawn at that many pixels a texel.
+Ink read_ink(const InkSource& from, double u, double v, double sharpness) {
+    Ink ink = read_copy(from, u, v, from.glyph.first);
+
+    // Drawn twice: the copy that covers the point more.
+    if (from.glyph.second != from.glyph.first) {
+        const Ink second = read_copy(from, u, v, from.glyph.second);
+
+        ink = second.cover > ink.cover ? second : ink;
+    }
+
+    // The game's own texels are too few for a big screen: their edge is drawn sharp, all white.
+    if (sharpness > 0.0) {
+        ink.colour = {1.0, 1.0, 1.0};
+        ink.cover = std::clamp((ink.cover - 0.5) * sharpness + 0.5, 0.0, 1.0);
+    }
+
+    return ink;
+}
+
+// Glyph `g` drawn from its square in `from`, in the cell's white, with its grey edge one font texel
+// to the right. `sharp`: from the game's own texels, as the sharper picture draws them.
+void draw_ink_glyph(
+    const Found& c, const Glyph& g, const InkSource& from, bool sharp, const Target& out
+) {
+    const Place at = place_of(g, c.scale, out);
+
+    // A glyph of no size has nothing to draw.
+    if (at.w <= 0.0 || at.h <= 0.0) {
+        return;
+    }
+
+    const double sharpness = sharp ? std::max(at.w / kGlyphSide, 1.0) : 0.0;
+
+    // Walk the output rows the glyph covers.
+    for (int y = at.box.y0; y < at.box.y1; ++y) {
+        const double v = (y + 0.5 - at.y) * kGlyphSide / at.h;
+
+        // Walk the texels of this output row.
+        for (int x = at.box.x0; x < at.box.x1; ++x) {
+            const double u = (x + 0.5 - at.x) * kGlyphSide / at.w;
+            const Ink white = read_ink(from, u, v, sharpness);
+            const Ink edge = read_ink(from, u - 1.0, v, sharpness);
+            const double under = edge.cover * (1.0 - white.cover);
+            const double cover = white.cover + under;
+
+            // Neither the glyph nor its edge is here.
+            if (cover <= 0.0) {
+                continue;
+            }
+
+            std::array<double, 4> src{};
+
+            // The glyph over its edge, each in its colour.
+            for (std::size_t ch = 0; ch < 3; ++ch) {
+                src[ch] = (c.white[ch] * white.colour[ch] * white.cover
+                           + c.edge[ch] * edge.colour[ch] * under)
+                          / cover;
+            }
+
+            // Alpha 128 is opaque, as the GS reads it.
+            src[3] = cover * 128.0;
+            lay_over(src, out.texels + texel_offset(x, y, out.width));
+        }
+    }
+}
+
+// The brightest channel of the half opaque texels of `g` in the game's font: what its white is
+// there.
+double brightest(const GlyphFont& font, const FontGlyph& g) {
+    int best = 1;
+
+    // The glyph's rows inside the font.
+    for (int y = std::max(g.fy, 0); y < std::min(g.fy + g.fh, font.height); ++y) {
+        // Across the row.
+        for (int x = std::max(g.fx, 0); x < std::min(g.fx + g.fw, font.width); ++x) {
+            const std::uint8_t* t = font.rgba.data() + texel_offset(x, y, font.width);
+
+            // Its body, not its soft rim (0x40: half opaque).
+            if (t[3] >= 0x40) {
+                best = std::max({best, int{t[0]}, int{t[1]}, int{t[2]}});
+            }
+        }
+    }
+
+    return best;
+}
+
+// Font glyph `g` drawn from the pack's picture of its font, or without one sharp from the game's.
+void draw_font_glyph(const Found& c, const Glyph& g, const Picture* font, const Target& out) {
+    const GlyphFont& game = *c.font;
+    const FontGlyph& glyph = game.glyphs[static_cast<std::size_t>(g.font)];
+
+    // The game's own letters.
+    if (font == nullptr || font->width <= 0 || font->height <= 0) {
+        draw_ink_glyph(c, g, {glyph, {game.width, game.height, game.rgba.data()}}, true, out);
+        return;
+    }
+
+    const double k = static_cast<double>(font->width) / game.width;
+
+    draw_ink_glyph(c, g, {glyph, view_of(*font), k, brightest(game, glyph)}, false, out);
+}
+
+// Atlas glyph `g` drawn sharp from the atlas a dump shows: its white, with its edge drawn anew.
+void draw_shown_glyph(const Found& c, const Glyph& g, const Target& out) {
+    Picture white{g.aw, g.ah, {}};
+
+    white.pixels.resize(static_cast<std::size_t>(g.aw) * static_cast<std::size_t>(g.ah) * 4);
+
+    // The square's rows.
+    for (int y = 0; y < g.ah; ++y) {
+        // Across the row.
+        for (int x = 0; x < g.aw; ++x) {
+            const std::uint8_t* t =
+                c.shown->pixels.data() + texel_offset(g.ax + x, g.ay + y, c.shown->width);
+
+            // White is 255; the edge is grey.
+            if (t[0] == 255) {
+                std::copy_n(t, 4, white.pixels.data() + texel_offset(x, y, g.aw));
+            }
+        }
+    }
+
+    draw_ink_glyph(c, g, {{0, 0, g.aw, g.ah}, view_of(white)}, true, out);
+}
+
+// What the cell's sharper picture draws on its blank one, copied into `out`, a picture of the cell
+// at the same size.
+void draw_inked(const Found& c, const Target& out) {
+    const std::size_t texels =
+        static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height);
+
+    // Only pictures of one size have the same texels.
+    if (c.sharp.size() != texels * 3 || c.blank.size() != texels * 3) {
+        return;
+    }
+
+    // Every texel of the cell.
+    for (std::size_t i = 0; i < texels; ++i) {
+        const std::uint8_t* from = c.sharp.data() + i * 3;
+
+        // A texel the letters change.
+        if (!std::equal(from, from + 3, c.blank.data() + i * 3)) {
+            std::copy_n(from, 3, out.texels + i * 4);
+            // Alpha 0x80 is opaque, as the GS reads it.
+            out.texels[i * 4 + 3] = 0x80;
+        }
+    }
+}
+
+// Whether glyph `g`'s square is the same in the pack's picture of the atlas as in the dump's: a
+// picture of another size never is.
+bool unchanged(const Found& c, const Glyph& g, const Picture& atlas) {
+    // Only pictures of one size, with the square inside, have the same texels.
+    if (c.shown == nullptr || atlas.width != c.shown->width || atlas.height != c.shown->height
+        || g.ax + g.aw > atlas.width || g.ay + g.ah > atlas.height) {
+        return false;
+    }
+
+    // The square's rows.
+    for (int y = g.ay; y < g.ay + g.ah; ++y) {
+        // Across the row.
+        for (int x = g.ax; x < g.ax + g.aw; ++x) {
+            const std::uint8_t* have = atlas.pixels.data() + texel_offset(x, y, atlas.width);
+            const std::uint8_t* dumped = c.shown->pixels.data() + texel_offset(x, y, atlas.width);
+
+            // A clear texel's colour does not show, so only its opacity counts.
+            if (have[3] != dumped[3] || (have[3] != 0 && !std::equal(have, have + 3, dumped))) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
+// Glyph `g` as the pack's picture of the atlas has it, or without one of the older atlas. False,
+// and nothing drawn, when the pack leaves it out or as it was dumped.
+bool draw_from_atlas(const Found& c, const Glyph& g, const PackPictures& pack, const Target& out) {
+    // The atlas's picture is the only one read when the pack has it.
+    if (pack.atlas != nullptr) {
+        return c.atlas != nullptr && !unchanged(c, g, *pack.atlas)
+               && draw_packed_glyph(
+                   g, c.scale, {g.ax, g.ay, g.aw, g.ah}, c.atlas->width, *pack.atlas, out
+               );
+    }
+
+    return pack.old != nullptr && draw_packed_glyph(g, c.scale, g.old, c.old.width, *pack.old, out);
 }
 
 }  // namespace
@@ -501,242 +778,34 @@ bool unpainted(
     return !cells.empty();
 }
 
-// NOLINTNEXTLINE(readability-function-size): public API with seven inputs, kept for its callers
 void draw_glyphs(
-    const Found& c,
-    int atlas_width,
-    int atlas_height,
-    const std::uint8_t* atlas,
-    int width,
-    int height,
-    std::uint8_t* rgba
+    const Found& c, const PackPictures& pack, int width, int height, std::uint8_t* rgba
 ) {
-    // Nothing is drawn without an atlas to read from, or with one of no size.
-    if (c.atlas == nullptr || c.atlas->width <= 0 || atlas_width <= 0 || atlas_height <= 0) {
-        return;
-    }
+    const Target out{width, height, rgba};
 
-    const double k = static_cast<double>(atlas_width) / c.atlas->width;
-    const double scale = c.scale;
-
-    // Draw each glyph from its part of the atlas, scaled to its place in the picture.
+    // Each glyph, first drawn first.
     for (const Glyph& g : c.glyphs) {
-        draw_glyph(g, k, scale, {atlas_width, atlas_height, atlas}, {width, height, rgba});
-    }
-}
+        // The letters no pack draws.
+        if (g.inked) {
+            draw_inked(c, out);
+            continue;
+        }
 
-namespace {
+        // As the pack's atlas has it; a key's own picture it leaves out is the game's.
+        if (draw_from_atlas(c, g, pack, out) || g.replaces) {
+            continue;
+        }
 
-// The box of `out` that atlas area `a` covers, `k` out texels an atlas pixel.
-Box out_box(const Picture& out, double k, Area a) {
-    return {
-        std::clamp(static_cast<int>(std::lround(a.x * k)), 0, out.width),
-        std::clamp(static_cast<int>(std::lround(a.y * k)), 0, out.height),
-        std::clamp(static_cast<int>(std::lround((a.x + a.w) * k)), 0, out.width),
-        std::clamp(static_cast<int>(std::lround((a.y + a.h) * k)), 0, out.height)
-    };
-}
-
-// Whether a box of `out` is fully clear.
-bool box_clear(const Picture& out, Box b) {
-    return b.x1 <= b.x0 || b.y1 <= b.y0 || !any_texel(out.pixels.data(), out.width, b);
-}
-
-// A view of a picture's texels.
-View view_of(const Picture& p) {
-    return {p.width, p.height, p.pixels.data()};
-}
-
-// A font glyph's cell read from the font picture: its part of the picture, and the scale.
-struct FontRead {
-    const FontGlyph& g;
-    View font;
-    Part part;
-    double kf;  // font picture texels a font texel
-};
-
-// How much of the glyph's cell covers the font point (at, v): mirrored, and the strongest of its
-// two copies, each moved down by its own amount (0..1).
-double font_cover(const FontRead& r, double at, double v) {
-    const FontGlyph& g = r.g;
-    const double from = g.mirror ? 2.0 * g.fx + g.fw - at : at;
-    double a = 0.0;
-
-    // Take the strongest of the two copies of the glyph, each moved down by its own amount.
-    for (const int down : {g.first, g.second}) {
-        a = std::max(a, read_smooth(r.font, r.part, from * r.kf - 0.5, (v - down) * r.kf - 0.5, 3));
-    }
-
-    return std::min(a, 128.0) / 128.0;
-}
-
-// The square `g` of the atlas drawn from the font picture `font`: white where the glyph is, with
-// a grey edge one font texel to the right, as the keys' glyphs look (alpha 0x80 opaque).
-void draw_font_glyph(const FontGlyph& g, int font_width, const Picture& font, Picture& out, Box b) {
-    const double kf = static_cast<double>(font.width) / font_width;
-
-    const Part part{
-        static_cast<int>(g.fx * kf),
-        static_cast<int>(g.fy * kf),
-        std::min(static_cast<int>((g.fx + g.fw) * kf), font.width) - 1,
-        std::min(static_cast<int>((g.fy + g.fh) * kf), font.height) - 1
-    };
-    const FontRead read{g, view_of(font), part, kf};
-
-    // Walk the output rows of the glyph's square.
-    for (int y = b.y0; y < b.y1; ++y) {
-        // The point in the font's texels.
-        const double v = g.fy + (y + 0.5 - b.y0) * g.fh / (b.y1 - b.y0);
-
-        // Walk the texels of this output row.
-        for (int x = b.x0; x < b.x1; ++x) {
-            const double u = g.fx + (x + 0.5 - b.x0) * g.fw / (b.x1 - b.x0);
-            const double white = font_cover(read, u, v);
-            const double edge = font_cover(read, u - 1.0, v) * (1.0 - white);
-            const double alpha = white + edge;
-
-            std::uint8_t* o = out.pixels.data() + texel_offset(x, y, out.width);
-            const double shade = alpha > 0.0 ? (255.0 * white + 128.0 * edge) / alpha : 0.0;
-
-            o[0] = o[1] = o[2] = static_cast<std::uint8_t>(std::lround(shade));
-            o[3] = static_cast<std::uint8_t>(std::lround(alpha * 128.0));
+        // From the game's font, or as the dump's atlas has it.
+        if (c.font != nullptr && g.font >= 0
+            && static_cast<std::size_t>(g.font) < c.font->glyphs.size()) {
+            draw_font_glyph(c, g, pack.font, out);
+        } else if (c.shown != nullptr && g.aw > 0 && g.ax + g.aw <= c.shown->width
+                   && g.ay + g.ah <= c.shown->height) {
+            // A square inside the atlas.
+            draw_shown_glyph(c, g, out);
         }
     }
-}
-
-// The atlas area `a`, as box `b` of `out`, drawn from the same place of `from` (a picture of the
-// atlas at any size, `kf` of its pixels an atlas pixel).
-void copy_box(const Picture& from, double kf, Area a, Picture& out, Box b) {
-    Part part;
-
-    part.left = std::clamp(static_cast<int>(a.x * kf), 0, from.width - 1);
-    part.top = std::clamp(static_cast<int>(a.y * kf), 0, from.height - 1);
-    part.right =
-        std::clamp(static_cast<int>(std::ceil((a.x + a.w) * kf)) - 1, part.left, from.width - 1);
-    part.bottom =
-        std::clamp(static_cast<int>(std::ceil((a.y + a.h) * kf)) - 1, part.top, from.height - 1);
-    const View view = view_of(from);
-
-    // Walk the output rows of the box.
-    for (int y = b.y0; y < b.y1; ++y) {
-        const double fy = (a.y + (y + 0.5 - b.y0) * a.h / (b.y1 - b.y0)) * kf - 0.5;
-
-        // Walk the texels of this output row.
-        for (int x = b.x0; x < b.x1; ++x) {
-            const double fx = (a.x + (x + 0.5 - b.x0) * a.w / (b.x1 - b.x0)) * kf - 0.5;
-            std::uint8_t* o = out.pixels.data() + texel_offset(x, y, out.width);
-
-            // Read each channel bilinearly inside the source part.
-            for (int ch = 0; ch < 4; ++ch) {
-                o[ch] = static_cast<std::uint8_t>(std::lround(read_smooth(view, part, fx, fy, ch)));
-            }
-        }
-    }
-}
-
-// The packed atlas's scale over the game's atlas: as large as the pack's atlas, and enough for
-// the pack's font's first glyph at the font's own size; 1 to 16.
-double atlas_scale(const Found& c, const Picture* packed, const Picture* font) {
-    double k = packed != nullptr ? static_cast<double>(packed->width) / c.atlas->width : 1.0;
-
-    // With a pack font, the scale also fits its first glyph at the font's own size.
-    if (font != nullptr && c.font != nullptr && c.font->width > 0 && !c.font->glyphs.empty()) {
-        const FontGlyph& g = c.font->glyphs.front();
-        const double font_k = static_cast<double>(font->width) / c.font->width;
-
-        k = std::max(k, font_k * g.fw / std::max(g.aw, 1));
-    }
-
-    return std::clamp(k, 1.0, 16.0);
-}
-
-// The font's glyphs the pack's atlas leaves out, drawn from the pack's font.
-void draw_font_glyphs(const GlyphFont& glyphs, const Picture& font, double k, Picture& out) {
-    // Draw from the font each glyph the pack's atlas left empty.
-    for (const FontGlyph& g : glyphs.glyphs) {
-        const Box b = out_box(out, k, {g.ax, g.ay, g.aw, g.ah});
-
-        // A glyph the pack's atlas already draws is left as it is.
-        if (box_clear(out, b)) {
-            draw_font_glyph(g, glyphs.width, font, out, b);
-        }
-    }
-}
-
-// The cells' glyphs the pack leaves out, as the dump shows them (`shown`, `ks` of its pixels an
-// atlas pixel); a plate stays clear, so the game's shows.
-void draw_shown_glyphs(
-    const std::vector<Found>& cells, const Picture& shown, double ks, double k, Picture& out
-) {
-    // Walk every cell's glyphs.
-    for (const Found& cell : cells) {
-        // Walk this cell's glyphs.
-        for (const Glyph& g : cell.glyphs) {
-            const Area area{g.ax, g.ay, g.aw, g.ah};
-            const Box b = out_box(out, k, area);
-
-            // A part that replaces its place, or one already drawn, is left as it is.
-            if (!g.replaces && box_clear(out, b)) {
-                copy_box(shown, ks, area, out, b);
-            }
-        }
-    }
-}
-
-}  // namespace
-
-bool packed_atlas(
-    const std::vector<Found>& cells, const Picture* packed, const Picture* font, Picture& out
-) {
-    const auto with = std::find_if(cells.begin(), cells.end(), [](const Found& f) {
-        return f.atlas != nullptr && !f.glyphs.empty();
-    });
-
-    // Only a cell with an atlas and glyphs can be drawn into one.
-    if (with == cells.end()) {
-        return false;
-    }
-
-    const Found& c = *with;
-
-    // An atlas of no size, or neither a pack atlas nor a pack font to draw from, leaves nothing to
-    // draw.
-    if (c.atlas == nullptr || c.atlas->width <= 0 || c.atlas->height <= 0
-        || (packed == nullptr && (font == nullptr || c.font == nullptr))) {
-        return false;
-    }
-
-    const int base_w = c.atlas->width;
-    const int base_h = c.atlas->height;
-    const double k = atlas_scale(c, packed, font);
-
-    out.width = static_cast<int>(std::lround(base_w * k));
-    out.height = static_cast<int>(std::lround(base_h * k));
-    out.pixels
-        .assign(static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height) * 4, 0);
-
-    // The pack's own atlas first.
-    if (packed != nullptr && packed->width > 0 && packed->height > 0) {
-        copy_box(
-            *packed,
-            static_cast<double>(packed->width) / base_w,
-            {0, 0, base_w, base_h},
-            out,
-            {0, 0, out.width, out.height}
-        );
-    }
-
-    // The font's glyphs the pack's atlas leaves out, from the pack's font.
-    if (font != nullptr && c.font != nullptr && font->width > 0 && font->height > 0) {
-        draw_font_glyphs(*c.font, *font, k, out);
-    }
-
-    // The rest it leaves out as the dump shows them.
-    if (c.shown != nullptr && c.shown->width > 0) {
-        draw_shown_glyphs(cells, *c.shown, static_cast<double>(c.shown->width) / base_w, k, out);
-    }
-
-    return true;
 }
 
 }  // namespace openrac::renderer::sharp_cells

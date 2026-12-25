@@ -881,7 +881,8 @@ ListResult Ui::list(
     state.scroll = settle_scroll(state, id);
 
     const bool has_bar = most > 0.0f;
-    const Area rows{area.x, area.y, area.w - bar, area.h};
+    const float beside = spec.steady ? kScrollBar + 5.0f : bar;
+    const Area rows{area.x, area.y, area.w - beside, area.h};
     const int first = std::max(0, static_cast<int>(state.scroll / spec.pitch));
     const int past =
         std::min(spec.count, static_cast<int>((state.scroll + area.h) / spec.pitch) + 1);

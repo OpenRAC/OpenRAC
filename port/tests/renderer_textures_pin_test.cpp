@@ -751,8 +751,12 @@ std::vector<sharp_cells::Page> builtin_pages(const std::vector<std::uint8_t>& te
         {0, 0, 8, 8, 0.5f, 0.25f, 2.5f, 2.0f, false},
         {8, 0, 6, 7, 2.0f, 1.0f, 1.75f, 1.5f, true},
         {20, 8, 4, 4, 0.0f, 0.0f, 0.0f, 1.0f, false},
+        {0, 0, 0, 0, 1.0f, 0.0f, 3.0f, 3.0f, false, 0, {20, 12, 8, 8}},
     };
-    a.cells[1].glyphs = {{16, 0, 8, 8, 1.0f, 1.0f, 3.0f, 2.0f, false}};
+    a.cells[1].glyphs = {
+        {16, 0, 8, 8, 1.0f, 1.0f, 3.0f, 2.0f, false},
+        {0, 0, 0, 0, 0.0f, 0.0f, 4.0f, 4.0f, false, 1},
+    };
     a.atlas = sharp_picture(32, 16, 70);
     a.shown = sharp_picture(32, 16, 71);
     auto font = std::make_shared<sharp_cells::GlyphFont>();
@@ -761,10 +765,11 @@ std::vector<sharp_cells::Page> builtin_pages(const std::vector<std::uint8_t>& te
     font->height = 16;
     font->rgba = noise(std::size_t{16} * 16 * 4, 72);
     font->glyphs = {
-        {0, 0, 5, 6, 0, 0, 8, 8, false, 0, 1},
-        {6, 2, 4, 5, 24, 8, 8, 8, true, 1, 2},
+        {0, 0, 5, 6, false, 0, 1},
+        {6, 2, 4, 5, true, 1, 2},
     };
     a.font = font;
+    a.old = {1, 32, 24};
     sharp_cells::Page c = a;
 
     c.scale = 3;
@@ -776,11 +781,8 @@ std::vector<sharp_cells::Page> builtin_pages(const std::vector<std::uint8_t>& te
     return {a, c, d};
 }
 
-// Returns the lines of each cell of `cells`, of its glyphs drawn from `atlas` over noise, and of a
-// draw without an atlas.
-std::string cell_lines(
-    const std::vector<sharp_cells::Found>& cells, const sharp_cells::Picture& atlas
-) {
+// Returns the lines of each cell of `cells`.
+std::string cell_lines(const std::vector<sharp_cells::Found>& cells) {
     std::string text;
 
     // Each cell found.
@@ -797,51 +799,41 @@ std::string cell_lines(
         );
     }
 
-    // Each cell's glyphs drawn over noise twice its size.
-    for (const sharp_cells::Found& c : cells) {
-        auto rgba = noise(static_cast<std::size_t>(c.w) * 2 * c.h * 2 * 4, 95);
-
-        sharp_cells::draw_glyphs(
-            c, atlas.width, atlas.height, atlas.pixels.data(), c.w * 2, c.h * 2, rgba.data()
-        );
-        text += std::format("glyphs {}\n", hex(fnv(rgba)));
-    }
-
-    auto unchanged = noise(64, 96);
-
-    sharp_cells::draw_glyphs(cells[0], 0, 16, atlas.pixels.data(), 4, 4, unchanged.data());
-    text += std::format("no atlas {}\n", hex(fnv(unchanged)));
-
     return text;
 }
 
-// Returns the lines of the packed atlas of `cells` from a pack atlas and font, each alone, and
-// neither.
+// Returns the lines of the glyphs of `cells` drawn over noise twice their size from a pack's atlas,
+// older atlas and font, each alone, all, and none.
 std::string packed_lines(const std::vector<sharp_cells::Found>& cells) {
     std::string text;
-    const auto packed = sharp_picture(64, 32, 97);
+    const auto atlas = sharp_picture(64, 32, 97);
+    const auto old = sharp_picture(64, 48, 99);
     const auto font = sharp_picture(32, 32, 98, true);
 
-    // The packed atlas from a pack atlas and font, each alone, and neither.
-    for (const auto& [p, f] :
-         {std::pair{packed.get(), font.get()},
-          std::pair{packed.get(), static_cast<const sharp_cells::Picture*>(nullptr)},
-          std::pair{static_cast<const sharp_cells::Picture*>(nullptr), font.get()},
-          std::pair{
-              static_cast<const sharp_cells::Picture*>(nullptr),
-              static_cast<const sharp_cells::Picture*>(nullptr)
-          }}) {
-        sharp_cells::Picture out;
-        const bool drawn = sharp_cells::packed_atlas(cells, p, f, out);
+    // Each set of the pack's pictures.
+    for (const sharp_cells::PackPictures& pack :
+         {sharp_cells::PackPictures{atlas.get(), nullptr, nullptr},
+          sharp_cells::PackPictures{nullptr, old.get(), nullptr},
+          sharp_cells::PackPictures{nullptr, nullptr, font.get()},
+          sharp_cells::PackPictures{atlas.get(), old.get(), font.get()},
+          sharp_cells::PackPictures{}}) {
+        text += "packed";
 
-        text +=
-            std::format("packed {} {}x{} {}\n", drawn, out.width, out.height, hex(fnv(out.pixels)));
+        // Each cell's glyphs.
+        for (const sharp_cells::Found& c : cells) {
+            auto rgba = noise(static_cast<std::size_t>(c.w) * 2 * c.h * 2 * 4, 95);
+
+            sharp_cells::draw_glyphs(c, pack, c.w * 2, c.h * 2, rgba.data());
+            text += std::format(" {}", hex(fnv(rgba)));
+        }
+
+        text += "\n";
     }
 
     return text;
 }
 
-// picture(), unpainted(), draw_glyphs() and packed_atlas() over two owners' pages.
+// picture(), unpainted() and draw_glyphs() over two owners' pages.
 void test_sharp_cells() {
     const auto texture = noise(std::size_t{16} * 8 * 4, 59);
     const auto pages = builtin_pages(texture);
@@ -873,7 +865,7 @@ void test_sharp_cells() {
 
     text += std::format("unpainted {} {} {}\n", found, cells.size(), hex(fnv(game)));
 
-    text += cell_lines(cells, *pages[0].atlas);
+    text += cell_lines(cells);
     text += packed_lines(cells);
     sharp_cells::set({});
     sharp_cells::set(&owner, {});
@@ -883,19 +875,15 @@ void test_sharp_cells() {
         "picture true 32x16 8547c08314ec82e9\n"
         "other false\n"
         "unpainted true 4 401565d041a385a3\n"
-        "  2 1 4 3 scale 2 glyphs 3 atlas true\n"
-        "  9 2 5 4 scale 2 glyphs 1 atlas true\n"
+        "  2 1 4 3 scale 2 glyphs 4 atlas true\n"
+        "  9 2 5 4 scale 2 glyphs 2 atlas true\n"
         "  12 0 3 3 scale 3 glyphs 0 atlas true\n"
         "  0 5 3 2 scale 2 glyphs 0 atlas false\n"
-        "glyphs 8dc88c73d7bc364b\n"
-        "glyphs d1009895ea684334\n"
-        "glyphs 10907ca7a622f0c6\n"
-        "glyphs d6e3a70eaad57e5c\n"
-        "no atlas 39c766a920af9201\n"
-        "packed true 64x32 ba16fa3c7d05c61b\n"
-        "packed true 64x32 e3442cf7ea01c602\n"
-        "packed true 40x20 fcabdac15e2e9f40\n"
-        "packed false 0x0 cbf29ce484222325\n"
+        "packed 1ce2827a5717d9c7 89c24d175ebd27ca 10907ca7a622f0c6 d6e3a70eaad57e5c\n"
+        "packed ed423cf995e0ee74 c61a85f6491d84b3 10907ca7a622f0c6 d6e3a70eaad57e5c\n"
+        "packed 886040d76030f1b2 cfd9738b21b2b225 10907ca7a622f0c6 d6e3a70eaad57e5c\n"
+        "packed 886040d76030f1b2 cf5278af20c7a827 10907ca7a622f0c6 d6e3a70eaad57e5c\n"
+        "packed 1ce2827a5717d9c7 c61a85f6491d84b3 10907ca7a622f0c6 d6e3a70eaad57e5c\n"
         "cleared false\n");
 }
 
@@ -1885,8 +1873,8 @@ void test_pool_with_pack() {
     pin("pool with pack",
         text,
         "first: 16x8 a6b5c195dd14ff0d uv 1.0000 1.0000\n"
-        "read: 32x16 1b89f053a86d0cc4 uv 1.0000 1.0000 pack\n"
-        "ui: 32x16 1b89f053a86d0cc4 uv 1.0000 1.0000 pack\n"
+        "read: 32x16 18b7d3aab1b58705 uv 1.0000 1.0000 pack\n"
+        "ui: 32x16 18b7d3aab1b58705 uv 1.0000 1.0000 pack\n"
         "ui opaque: 4x4 0ecf88c80032d8f4 uv 1.0000 1.0000\n"
         "  saved Interface/58f6f438b72d23ce.png 32x16 9b491f1e37b0c8a9\n"
         "  saved Interface/5bdc05a999e4896e.png 4x4 5ed52045d1ea3620\n"
