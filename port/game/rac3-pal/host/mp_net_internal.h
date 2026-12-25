@@ -110,7 +110,8 @@ enum {
     PACKET_ADMIN = 28,
     PACKET_SANCTION = 29,
     PACKET_INVITE = 30,
-    PACKET_REPORT = 31
+    PACKET_REPORT = 31,
+    PACKET_MAPS = 32 /* Custom maps (mp_custom_map.c): silent before the server's offer. */
 };
 
 enum {
@@ -306,6 +307,7 @@ void rac3_mp_profile_camera_defaults(gaddr record); /* mp_fixes.c */
 #define OFFER_QUICK_MATCH 128
 #define EXT_MODERATOR 0x1000 /* Read MP_MODERATOR in the rosters EXT_ADMIN extends. */
 #define EXT_VOICE_MUTE 0x2000
+#define EXT_MAPS 0x10000 /* Custom maps, game link only. Constant, as a resume compares it. */
 #define OFFER_ROOMS 16
 #define OFFER_INVITES 32
 #define OFFER_RECONNECT 64
@@ -374,9 +376,11 @@ static inline void put16(uint8_t* p, int16_t v) {
 /* Copies `s` into a text field of `size` bytes, cut to fit and always ending in a zero. */
 static inline void put_text(uint8_t* p, const char* s, size_t size) {
     size_t n = 0;
+
     while (n + 1 < size && s[n]) {
         ++n;
     }
+
     memcpy(p, s, n);
     memset(p + n, 0, size - n);
 }

@@ -51,6 +51,7 @@
 #define S_ISDIR(m) (((m) & S_IFMT) == S_IFDIR)
 #endif
 
+#include "guest_span.h"
 #include "openrac/game_host.h"
 #include "openrac/game_lib.h"
 #include "openrac/host_env.h"
@@ -357,6 +358,41 @@ static int neighbour_card(const char* top, char* out, size_t size) {
     return snprintf(out, size, "%s/%s", parent, search.found) < (int)size;
 }
 
+/* Whether every part of `relative` names something inside its folder on every system. The game's own
+ * names always do; one made up by bad level data must not reach a file outside the card. */
+static int stays_on_card(const char* relative) {
+    /* One part at a time, between the slashes. */
+    for (const char* p = relative; *p;) {
+        const size_t length = strcspn(p, "/");
+        size_t dots = 0;
+
+        for (size_t i = 0; i < length; i++) {
+            const unsigned char c = (unsigned char)p[i];
+
+            /* Windows reads '\\' as a slash and ':' as a drive or a stream. */
+            if (c < 0x20 || c == '\\' || c == ':') {
+                return 0;
+            }
+
+            dots += c == '.' || c == ' ';
+        }
+
+        /* ".." climbs out, and Windows drops dots and spaces at a name's end. */
+        if (length > 1 && dots == length) {
+            return 0;
+        }
+
+        p += length;
+
+        /* Separators between parts are skipped. */
+        while (*p == '/') {
+            p++;
+        }
+    }
+
+    return 1;
+}
+
 /* A file or folder of the card, as the game names it (from the root with a leading '/', else in
  * the current folder), on the disk: in the card's own folder, or for the first card in another
  * game's when that is where its top folder is (`foreign` set). The first port's card is card_dir
@@ -383,6 +419,11 @@ static int card_path_of(int port, const char* name, char* out, size_t size, int*
         return 0;
     }
 
+    /* A name that leaves the card has no path. */
+    if (!stays_on_card(relative)) {
+        return 0;
+    }
+
     /* A full path too long for `out` has no path. */
     if (snprintf(
             out, size, "%s%s%s%s", root, port == 0 ? "" : ".slot2", *relative ? "/" : "", relative
@@ -396,7 +437,7 @@ static int card_path_of(int port, const char* name, char* out, size_t size, int*
     if (foreign == NULL || port != 0 || *relative == '\0') {
         return 1;
     }
-    /* Another game's folder: its top folder is not on this card, and the path stays inside it. */
+    /* Another game's folder: its top folder is not on this card. */
     char top[256];
     const size_t top_length = strcspn(relative, "/");
 
@@ -415,23 +456,6 @@ static int card_path_of(int port, const char* name, char* out, size_t size, int*
     /* A top folder on this card is this card's own, never another game's. */
     if (stat(own_top, &st) == 0) {
         return 1;
-    }
-
-    /* A path that climbs out with ".." is kept on this card. */
-    for (const char* p = relative; *p;) {
-        const size_t length = strcspn(p, "/");
-
-        /* The part is "..", which could leave the other game's folder. */
-        if (length == 2 && p[0] == '.' && p[1] == '.') {
-            return 1;
-        }
-
-        p += length;
-
-        /* Separators between parts are skipped. */
-        while (*p == '/') {
-            p++;
-        }
     }
 
     char other[1024];
@@ -1556,7 +1580,9 @@ int openrac_lib_sceMcRead(int fd, gaddr buffer, int size) {
         return finish(MC_READ, MC_FAILED);
     }
 
-    const size_t n = fread(G(buffer), 1, (size_t)size, files[fd]);
+    /* A negative size reads nothing. */
+    const size_t wanted = size > 0 ? openrac_guest_span(buffer, (size_t)size) : 0;
+    const size_t n = fread(G(buffer), 1, wanted, files[fd]);
 
     file_read[fd] += (long)n;
 
@@ -1583,7 +1609,9 @@ int openrac_lib_sceMcWrite(int fd, gaddr buffer, int size) {
         return finish(MC_WRITE, size);
     }
 
-    const size_t n = fwrite(G(buffer), 1, (size_t)size, files[fd]);
+    /* A negative size writes nothing. */
+    const size_t wanted = size > 0 ? openrac_guest_span(buffer, (size_t)size) : 0;
+    const size_t n = fwrite(G(buffer), 1, wanted, files[fd]);
 
     fflush(files[fd]);
     file_written[fd] = 1;

@@ -49,6 +49,10 @@ int32_t rac3_front_world(uint64_t key);
 
 /* Returns the name of a map (0 to 9) or a mode in the game's language, "" past the last. */
 const char* rac3_front_map_name(int map);
+
+/* Writes the name of map `map` (0 to 9), or of the server's own map `custom` over it, to `out`. A
+ * number the server does not offer is left out. */
+void rac3_front_write_map_name(char* out, size_t size, int map, int custom);
 const char* rac3_front_mode_name(int mode, int teams);
 
 /* Writes the game's text number `id` to `out` in UTF-8. */

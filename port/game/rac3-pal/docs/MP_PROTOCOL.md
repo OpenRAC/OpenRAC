@@ -519,7 +519,7 @@ launch shows their names locally and sends no HELLO.
 Both discs send HELLO **254** for discovery and **255** on the game link. After the mod string
 `none` the big-endian u32 is **48** on the first connection (signed results plus
 room policies, because the configured address may be a locked standalone game
-server; a hub can ignore it) and **32767** (`00 00 7f ff`, including Quick Match, with
+server; a hub can ignore it) and **98303** (`00 01 7f ff`, including Quick Match, with
 [lobby rooms and invitations](MP_LOBBY.md)) on the game link.
 Older clients can send 126 without the word, or 254 with mask 15, 31 or 1039.
 TCP 20 still grants up to **7**.
@@ -559,6 +559,7 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | TCP | 26 | ROOMS | Game links only, separate from service ADMIN |
 | TCP | 27 | WHISPER | Private text and delivery result |
 | TCP | 30 | INVITE | Game invitations and directory |
+| TCP | 32 | MAPS | [Custom maps](#custom-maps) |
 | HELLO u8 | 1 | CLIENT_RESUMES | Request session retention on a game link |
 | HELLO u8 | 2 | CLIENT_SLOTS | Stable client indices |
 | HELLO u8 | 4 | CLIENT_KEEPS_ALIVE | Periodic TIME |
@@ -582,6 +583,7 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | HELLO u32 | 4096 | EXT_MODERATOR | Accept the moderator badge in TLS rosters |
 | HELLO u32 | 8192 | EXT_VOICE_MUTE | Requires TLS and EXT_ADMIN. Receive the effective voice mute on TCP 28, command 11. |
 | HELLO u32 | 16384 | EXT_QUICK_MATCH | Request a suitability bit for Quick Match |
+| HELLO u32 | 65536 | EXT_MAPS | [Custom maps](#custom-maps) on TCP 32. Works without keys. |
 | TCP 6 features u8 | 1 | FEATURE_KICK | Host kick |
 | TCP 6 features u8 | 2 | FEATURE_RESUME | Server supports session return |
 | TCP 6 features u8 | 4 | FEATURE_ADVERT | Party adverts |
@@ -694,7 +696,7 @@ a notice and is told to the host's own program (`UI_HOOK`). Pointer input, clipb
 changes and selections stay local.
 
 **Structured notices.** The game link requests `EXT_NOTICES` (64) beside
-CLIENT_CHAT. The game sends extension word 32767 and discovery stays at 48.
+CLIENT_CHAT. The game sends extension word 98303 and discovery stays at 48.
 The server acknowledges with `OFFER_NOTICES` (8) in the final offer byte, and
 only then may a NOTICE carry, after its text (at most 256 characters, 1024 UTF-8
 bytes), a kind u8 (INFO 0, WARNING 1, MAINTENANCE 2) and an action string, empty
@@ -732,6 +734,8 @@ the loaded map byte. Game fields retain their little-endian representation.
   (hex), then fields 04..08, 0B, 1E..1F, 21, 24..2B and 30..37 of each
   of 25 gadget and weapon records in order. Finish with class IDs (four
   bytes each) starting at the sample index and stepping by five entries.
+  On a [custom map](#custom-maps) 33 more bytes follow: the file's SHA-256, then a u8 with the
+  parts the game took (bit 0 the objects, bit 1 the solid ground). Without one nothing follows.
 * Disc digest appends the region byte (1 PAL, 2 NTSC-U) and the corresponding
   four-byte weapon damage constant for that sample. A random starting sample
   rotates through all five groups. Each round has a new nonce.
@@ -2747,3 +2751,52 @@ server marks similar hosts. Other viewers can take any eligible game.
 Only Quick Match prefers the marked rows. It refreshes every two seconds
 and uses the best available fallback after eight seconds. Older servers
 keep the immediate selection. Scores and account age stay on the server.
+
+## Custom maps
+
+A server can offer maps that players made ([the file](../../../../docs/port/MULTIPLAYER_MAPS.md)).
+Its option `CUSTOM_MAPS` is off by default. Then it sends nothing of this section, and every byte is
+as before. The game asks with HELLO extension 65536 on the game link, and stays silent on packet 32
+until the server's OFFER. An older server never sends one.
+
+Packet 32 starts with an opcode u8. Numbers are big endian. *Map number* is a u16 the server gives a
+file while it runs, from 1 up; 0 means a map of the disc.
+
+| Opcode | Way | Body |
+|---:|---|---|
+| 0 OFFER | S→C | ticket 16 bytes, count u8, then each map: number u16, SHA-256 32 bytes, size u32, base map u8 (40 to 49), name string, maker string |
+| 1 ROOM_MAP | C→S, S→C | C→S: number u16. S→C: party id s32, number u16 |
+| 2 PROGRESS | C→S | number u16, state u8 |
+| 3 MEMBER | S→C | session s32, state u8 |
+| 4 GET | C→S | ticket 16 bytes, SHA-256 32 bytes, offset u32 |
+| 5 DATA | S→C | offset u32, then 1 to 32,768 bytes to the end of the frame |
+| 6 REFUSED | S→C | reason u8: 1 ticket, 2 no such map, 3 busy, 4 too fast |
+
+*State*: 0 to 100 is the percent downloaded, 200 has the map, 201 failed. 100 is not yet 200: the
+game still checks the file.
+
+**The offer.** It comes after a login on the game link, and again when the maps folder changes. It
+replaces the one before. It holds 64 maps at most, and always the map of the player's room. The
+ticket is random, belongs to this session and ends with it.
+
+**A room's map.** The host sends ROOM_MAP after CREATED and before the first settings with that map. The
+server takes it from the host only, before START, with a number it offers. It refuses it when a member
+has no extension 65536. Then it tells every member. A joiner and a returning player get ROOM_MAP right
+after the party INFO, also with number 0. The room stays on the map for its whole life, PLAY AGAIN
+included. The settings object and the advert carry the base map, as for any game. The server drops
+settings with another map number.
+
+**Who can join.** A game without the extension gets error INCOMPATIBLE. Quick Match on the server passes
+these rooms by. LIST2 rows end with one more u16, the room's map number, on links that got an OFFER.
+
+**Download.** The game opens a second TLS connection to the same address, expects the same key and
+sends GET as its first and only frame. The answer is DATA frames in order from the offset to the end
+of the file, and then the server closes. REFUSED closes too; the game waits and asks again after 3 (busy) and
+4. The game checks the SHA-256 of the whole file before it opens it.
+
+**START.** The game sends PROGRESS at most once a second and when the state changes. The server passes it on as
+MEMBER to the others, and tells a joiner the state of each member. A player without the map cannot press
+READY, and the host's START waits until every member's state is 200, the host's own too. The map's
+SHA-256 is part of the [data check](#game-data-check).
+
+**Results.** A match on a custom map is not ranked and gets no fair play flags.

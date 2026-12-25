@@ -6,6 +6,7 @@
  * ADVANCED OPTIONS pages' (func_L39_0069A630, func_L39_0069AEF0, screens 12 and 13); the PLAYERS
  * page adds the rules the server checks (mp_filters.c). */
 
+#include "mp_custom_map.h"
 #include "mp_front.h"
 #include "mp_front_live.h"
 #include "mp_menus.h"
@@ -114,6 +115,7 @@ static struct {
     char name[LISTING_NAME_LENGTH * 2 + 1];
     char password[17];
     int map, mode, time, kills, captures, style;
+    int custom; /* the server's own map over `map`, 0 for none */
     int teams, most, seats;
     int vehicles, nodes, bases, names, armed, ammo, boots;
     int weapons[WEAPONS];
@@ -148,6 +150,17 @@ static int wants_bases(void) {
 
 static int wants_teams(void) {
     return g_new.mode != FRONT_DEATHMATCH || g_new.teams;
+}
+
+/* Returns the server's own map the game is played on, or NULL for the disc's. Two players on one
+ * console play only the disc's (docs/port/MULTIPLAYER_MAPS.md). */
+static const mp_custom_map* own_map(void) {
+    return g_new.seats == 1 ? mp_custom_by_number(g_new.custom) : NULL;
+}
+
+/* Writes the name of the map the game is played on to `out`. */
+static void write_map_name(char* out, size_t size) {
+    rac3_front_write_map_name(out, size, g_new.map, own_map() != NULL ? g_new.custom : 0);
 }
 
 /* A game has to end: without another limit it has a time limit. */
@@ -269,8 +282,10 @@ static void list_rules(void) {
             OPENRAC_FRONT_OPTION_CHOICE,
             PAGE_RULES,
             openrac_say("Map"),
-            openrac_say("Where the game is played."));
-    rac3_front_copy(option->value, sizeof option->value, rac3_front_map_name(g_new.map));
+            mp_custom_count() > 0 && g_new.seats == 1
+                ? openrac_say("Where the game is played. The last maps are this server's own.")
+                : openrac_say("Where the game is played."));
+    write_map_name(option->value, sizeof option->value);
 
     static const char* const MODE_HELP[FRONT_MODES] = {
         "Destroy the other team's base. Nodes bring your team closer to it.",
@@ -291,6 +306,7 @@ static void list_rules(void) {
             PAGE_RULES,
             openrac_say("Time limit"),
             openrac_say("The game ends after this long."));
+
     if (time_limit() == 0) {
         rac3_front_text(option->value, sizeof option->value, 0x1328);
     } else {
@@ -461,6 +477,7 @@ static void list_host_rules(void) {
 
     for (int row = 0; row < mp_filter_count(1); row++) {
         const char* value = mp_filter_value(1, row, mp_filter_choice(1, row));
+
         const int toggles =
             mp_filter_value(1, row, 1) != NULL && mp_filter_value(1, row, 2) == NULL;
 
@@ -484,10 +501,21 @@ static void list_host_rules(void) {
 
 /* What the map is good for, in one sentence. */
 static void describe_map(char* out, size_t size) {
+    const mp_custom_map* own = own_map();
+    char maker[128] = "";
+
+    if (own != NULL && own->maker[0] != 0) {
+        const char* const values[] = {own->maker, NULL};
+
+        openrac_say_with(maker, sizeof maker, "Made by {0}.", values);
+    }
+
     snprintf(
         out,
         size,
-        "%s %s",
+        "%s%s%s %s",
+        maker,
+        maker[0] != 0 ? " " : "",
         has_siege(g_new.map) ? openrac_say("Siege, Capture the Flag and Deathmatch.")
                              : openrac_say("Capture the Flag and Deathmatch."),
         has_vehicles()         ? openrac_say("Vehicles and nodes.")
@@ -521,9 +549,7 @@ void rac3_front_fill_create(openrac_front_state* state) {
         state->map_picture = RAC3_FRONT_MAP_PHOTO + g_new.map;
         state->map_plan = RAC3_FRONT_MAP_PLAN + g_new.map;
         describe_map(state->map_about, sizeof state->map_about);
-        rac3_front_copy(
-            state->create_map, sizeof state->create_map, rac3_front_map_name(g_new.map)
-        );
+        write_map_name(state->create_map, sizeof state->create_map);
         rac3_front_copy(
             state->create_mode, sizeof state->create_mode, rac3_front_mode_name(g_new.mode, 0)
         );
@@ -542,6 +568,22 @@ static int step_limit(int value, int by, int size, int most) {
     return step_round(value / size, by, most / size + 1) * size;
 }
 
+/* Moves to another map: the disc's, then the server's own. */
+static void step_map(int by) {
+    const mp_custom_map* own = own_map();
+    const int count = FRONT_MAPS + (g_new.seats == 1 ? mp_custom_count() : 0);
+    int at = g_new.map;
+
+    for (int n = 0; own != NULL && n < mp_custom_count(); n++) {
+        at = mp_custom_at(n) == own ? FRONT_MAPS + n : at;
+    }
+
+    at = step_round(at, by, count);
+    own = at >= FRONT_MAPS ? mp_custom_at(at - FRONT_MAPS) : NULL;
+    g_new.map = own != NULL ? own->base - FRONT_FIRST_LEVEL : at;
+    g_new.custom = own != NULL ? own->number : 0;
+}
+
 void rac3_front_create_step(int id, int by) {
     start();
 
@@ -549,6 +591,7 @@ void rac3_front_create_step(int id, int by) {
         g_new.weapons[id - NEW_WEAPON] = by != 0;
         return;
     }
+
     if (id >= NEW_HOST_RULE && id < NEW_HOST_RULE + mp_filter_count(1)) {
         const int row = id - NEW_HOST_RULE;
         const int toggles = mp_filter_value(1, row, 2) == NULL;
@@ -557,29 +600,36 @@ void rac3_front_create_step(int id, int by) {
         if (!toggles || mp_filter_choice(1, row) != by) {
             mp_filter_step(1, row, toggles ? 1 : by);
         }
+
         return;
     }
 
     switch (id) {
         case NEW_MAP:
-            g_new.map = step_round(g_new.map, by, FRONT_MAPS);
+            step_map(by);
+
             /* A map without bases to besiege is played for the flag. */
             if (g_new.mode == FRONT_SIEGE && !has_siege(g_new.map)) {
                 g_new.mode = FRONT_CTF;
             }
+
             break;
         case NEW_MODE:
             g_new.mode = step_round(g_new.mode, by, FRONT_MODES);
+
             if (g_new.mode == FRONT_SIEGE && !has_siege(g_new.map)) {
                 g_new.mode = step_round(g_new.mode, by, FRONT_MODES);
             }
+
             break;
         case NEW_TIME:
             g_new.time = step_limit(time_limit(), by, 5, TIME_MOST);
+
             /* None is passed over in a game that would never end. */
             if (g_new.time == 0 && time_limit() != 0) {
                 g_new.time = by < 0 ? TIME_MOST : 5;
             }
+
             break;
         case NEW_KILLS:
             g_new.kills = step_limit(g_new.kills, by, 5, KILLS_MOST);
@@ -715,6 +765,7 @@ static void pack_options(gaddr settings, gaddr listing, int city) {
     for (int n = 0; n < COUNT(VALUES); n++) {
         mp_func_L39_006CC340(settings, VALUES[n].option, VALUES[n].value);
     }
+
     for (int n = 0; n < WEAPONS; n++) {
         mp_func_L39_006CC340(settings, PACK_WEAPON + n, !g_new.weapons[n]);
     }
@@ -766,6 +817,7 @@ int rac3_front_create(void) {
     if (context == 0) {
         return 0;
     }
+
     if (listing == 0) {
         listing = openrac_guest_static(LISTING_BYTES);
         settings = openrac_guest_static(SETTINGS_BYTES);
@@ -782,15 +834,21 @@ int rac3_front_create(void) {
     write_listing(listing, city);
     pack_options(settings, listing, city);
 
+    const mp_custom_map* own = own_map();
+
+    mp_custom_choose(own != NULL ? own->number : 0);
+
     /* The server is told how many seats this console fills. */
     mp_net_create_seats(g_new.seats);
     const int made = mp_func_L39_006D3A30(game, listing, g_new.seats, 0);
+
     mp_net_create_seats(0);
     memset(G(listing + LISTING_PASSWORD), 0, sizeof g_new.password);
 
     if (!made) {
         return 0;
     }
+
     if (g_new.seats == 2) {
         add_second(game);
     }

@@ -4,31 +4,32 @@
  * The C library's memory and string functions the game calls whose code is
  * still assembly in the decompilation (libraries.tsv): the host's own, on
  * game memory. */
+#include "guest_span.h"
 #include "openrac/game_host.h"
 #include "openrac/game_lib.h"
 
 /* memcmp */
 int openrac_lib_memcmp(gaddr a, gaddr b, unsigned int n) {
-    return memcmp(G(a), G(b), n);
+    return memcmp(G(a), G(b), openrac_guest_span(a > b ? a : b, n));
 }
 
 /* memcpy */
 gaddr openrac_lib_memcpy(gaddr dst, gaddr src, unsigned int n) {
-    memmove(G(dst), G(src), n);
+    memmove(G(dst), G(src), openrac_guest_span(dst > src ? dst : src, n));
     return dst;
 }
 
 /* memchr */
 gaddr openrac_lib_memchr(gaddr s, int c, unsigned int n) {
     const unsigned char* host = (const unsigned char*)G(s);
-    const void* at = memchr(host, c & 0xFF, n);
+    const void* at = memchr(host, c & 0xFF, openrac_guest_span(s, n));
 
     return at == NULL ? 0 : s + (gaddr)((const unsigned char*)at - host);
 }
 
 /* memset */
 gaddr openrac_lib_memset(gaddr dst, int c, unsigned int n) {
-    memset(G(dst), c, n);
+    memset(G(dst), c, openrac_guest_span(dst, n));
     return dst;
 }
 
@@ -47,7 +48,7 @@ int openrac_lib_strcmp(gaddr a, gaddr b) {
 
 /* strcpy */
 gaddr openrac_lib_strcpy(gaddr dst, gaddr src) {
-    memmove(G(dst), G(src), strlen((const char*)G(src)) + 1);
+    memmove(G(dst), G(src), openrac_guest_span(dst, strlen((const char*)G(src)) + 1));
     return dst;
 }
 
@@ -63,7 +64,7 @@ int openrac_lib_strncmp(gaddr a, gaddr b, int n) {
 
 /* strncpy */
 gaddr openrac_lib_strncpy(gaddr dst, gaddr src, int n) {
-    strncpy((char*)G(dst), (const char*)G(src), (size_t)n);
+    strncpy((char*)G(dst), (const char*)G(src), openrac_guest_span(dst, (size_t)n));
     return dst;
 }
 

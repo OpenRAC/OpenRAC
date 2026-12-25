@@ -103,6 +103,31 @@ static long file_size(const char* path) {
 
 /* Checks the save folder's listing past the clutter beside it, and a save whose writer is
  * killed. */
+/* A name that leaves the card opens, makes and deletes nothing. `escaped` is where the climb would
+ * have led. */
+static void check_names_stay_on_card(const char* escaped) {
+    static const char* const names[] = {
+        "/../escaped.bin",
+        "../escaped.bin",
+        "/BASCUS-97268RATCHET/../../escaped.bin",
+        "/BASCUS-97268RATCHET/.. /../escaped.bin",
+        "/..\\escaped.bin",
+        "/C:escaped.bin",
+        "/a\nb",
+    };
+
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+        CHECK(openrac_lib_sceMcOpen(0, 0, name(names[i]), 0x203) == 0);
+        CHECK(result(MC_OPEN) < 0);
+        CHECK(openrac_lib_sceMcMkdir(0, 0, name(names[i])) == 0);
+        CHECK(result(MC_MKDIR) < 0);
+        CHECK(openrac_lib_sceMcDelete(0, 0, name(names[i])) == 0);
+        CHECK(result(MC_DELETE) < 0);
+    }
+
+    CHECK(file_size(escaped) == -1);
+}
+
 int main(void) {
     char card[512], path[700];
     const char* tmp = getenv("TMPDIR");
@@ -139,6 +164,8 @@ int main(void) {
     CHECK(result(MC_GET_INFO) == 0);
     CHECK(openrac_lib_sceMcMkdir(0, 0, name("/BASCUS-97268RATCHET")) == 0);
     CHECK(result(MC_MKDIR) == 0);
+    snprintf(path, sizeof path, "%s/../escaped.bin", card);
+    check_names_stay_on_card(path);
     static uint8_t save[4096];
 
     /* A pattern, so a byte out of place shows. */

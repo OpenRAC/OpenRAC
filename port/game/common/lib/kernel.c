@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "guest_span.h"
 #include "openrac/game_host.h"
 #include "openrac/game_lib.h"
 #include "openrac/guest.h"
@@ -606,7 +607,7 @@ int openrac_lib_sceSifCallRpc(
 
             /* A read past the IOP's memory leaves the receive buffer as it was. */
             if (from < IOP_BYTES && (uint32_t)rsize <= IOP_BYTES - from) {
-                memcpy(G(receive), iop_memory + from, (size_t)rsize);
+                memcpy(G(receive), iop_memory + from, openrac_guest_span(receive, (size_t)rsize));
             }
         }
 
@@ -889,7 +890,7 @@ void openrac_lib_GetOsdConfigParam2(gaddr config, int size, int offset) { /* Get
 
     /* A null pointer or no bytes asked for gets nothing written. */
     if (config != 0 && size > 0) {
-        memset(G(config), 0, (size_t)size);
+        memset(G(config), 0, openrac_guest_span(config, (size_t)size));
     }
 }
 

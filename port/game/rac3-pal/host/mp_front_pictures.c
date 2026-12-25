@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "mp_front.h"
+#include "mp_map_store.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/mp_front.h"
@@ -75,6 +76,8 @@ static uint32_t g_clock;
 /* The pictures the disc could not give: not asked for again until the program changes. */
 static uint8_t g_missing[PICTURES + 1];
 static uint8_t g_missing_texture[TEXTURE_COUNT];
+/* The room's own map whose pictures are held (rac3_map_store_serial). */
+static uint32_t g_own_map;
 
 /* Reads picture `id` into `out`, its bytes to `at`. Returns 0 when the disc does not have it. */
 static int read_picture(int id, uint32_t at, openrac_game_ui_image* out) {
@@ -152,16 +155,59 @@ static uint8_t* missing(int id) {
     return id >= RAC3_FRONT_TEXTURE ? &g_missing_texture[id - RAC3_FRONT_TEXTURE] : &g_missing[id];
 }
 
+/* Reads the photo or the plan of the room's own map into `out`, its bytes to `at`. Returns 0 while the
+ * map is not here, or has none. */
+static int read_own(int plan, uint32_t at, openrac_game_ui_image* out) {
+    static uint8_t picture[PICTURE_BYTES];
+    const uint32_t width = 256;
+    const uint32_t height = plan ? 256 : 128;
+
+    if (!rac3_map_store_picture(plan, picture)) {
+        return 0;
+    }
+
+    openrac_front_hand_over(at, picture, PALETTE_BYTES);
+    openrac_front_hand_over(at + PALETTE_BYTES, picture + PALETTE_BYTES, width * height);
+    memset(out, 0, sizeof *out);
+    out->palette = at;
+    out->pixels = at + PALETTE_BYTES;
+    out->width = (uint16_t)width;
+    out->height = (uint16_t)height;
+    out->bits = 8;
+
+    return 1;
+}
+
+/* Returns whether picture `id` is the room's own map's. Those of the last map are let go. */
+static int is_own(int id) {
+    const uint32_t map = rac3_map_store_serial();
+
+    if (id != RAC3_FRONT_CUSTOM_PHOTO && id != RAC3_FRONT_CUSTOM_PLAN) {
+        return 0;
+    }
+
+    for (int n = 0; g_own_map != map && n < HELD_PICTURES; n++) {
+        if (g_held[n].id == RAC3_FRONT_CUSTOM_PHOTO || g_held[n].id == RAC3_FRONT_CUSTOM_PLAN) {
+            memset(&g_held[n], 0, sizeof g_held[n]);
+        }
+    }
+
+    g_own_map = map;
+
+    return 1;
+}
+
 int rac3_front_picture(int id, openrac_game_ui_image* out) {
     uint32_t room;
     uint32_t at = openrac_front_image_room(&room);
     const int texture = id - RAC3_FRONT_TEXTURE;
     const int is_texture = texture >= 0 && texture < TEXTURE_COUNT;
+    const int own = is_own(id);
     const int first = is_texture ? HELD_PICTURES : 0;
     const int end = is_texture ? HELD : HELD_PICTURES;
     held_picture* free_place = &g_held[first];
 
-    if (id < 1 || (id > PICTURES && !is_texture) || room < HELD_BYTES + KEPT_BYTES) {
+    if (id < 1 || (id > PICTURES && !is_texture && !own) || room < HELD_BYTES + KEPT_BYTES) {
         return 0;
     }
 
@@ -175,12 +221,14 @@ int rac3_front_picture(int id, openrac_game_ui_image* out) {
             *out = held->image;
             return 1;
         }
+
         if (held->used < free_place->used) {
             free_place = held;
         }
     }
 
-    if (*missing(id)) {
+    /* The own map's come when it is ready, so one that is not there is asked for again. */
+    if (!own && *missing(id)) {
         return 0;
     }
 
@@ -190,7 +238,11 @@ int rac3_front_picture(int id, openrac_game_ui_image* out) {
     at += is_texture ? HELD_PICTURES * PICTURE_BYTES + (place - HELD_PICTURES) * TEXTURE_BYTES
                      : place * PICTURE_BYTES;
 
-    if (!(is_texture ? read_texture(texture, at, &image) : read_picture(id, at, &image))) {
+    if (own) {
+        if (!read_own(id == RAC3_FRONT_CUSTOM_PLAN, at, &image)) {
+            return 0;
+        }
+    } else if (!(is_texture ? read_texture(texture, at, &image) : read_picture(id, at, &image))) {
         *missing(id) = 1;
         return 0;
     }

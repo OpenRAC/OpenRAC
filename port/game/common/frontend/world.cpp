@@ -275,10 +275,14 @@ LevelSources level_sources(int wanted) {
         sources.prepare_geometry = g->render.profile->level_geometry_preparer();
     }
 
-    // An edited level's scenery (--mods): the editor's pack writes it beside its gameplay file.
-    if (openrac_game_mods_dir != nullptr) {
-        sources.edited = std::filesystem::path(openrac_game_mods_dir)
-                         / std::format("level_{:02d}", wanted) / "placements.json";
+    // A custom online map's scenery, else an edited level's (--mods): the editor's pack writes it
+    // beside its gameplay file.
+    const char* edits =
+        openrac_game_scene_dir != nullptr ? openrac_game_scene_dir : openrac_game_mods_dir;
+
+    if (edits != nullptr) {
+        sources.edited =
+            std::filesystem::path(edits) / std::format("level_{:02d}", wanted) / "placements.json";
     }
 
     // The loaded mods' assets for this level (MODS.md, section 3), searched before its own files.

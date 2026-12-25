@@ -37,6 +37,7 @@
  * answered here from the room (mp/libraries.tsv), for every admitted player. */
 #include <rac3_version.h>
 
+#include "mp_custom_map.h"
 #include "mp_net_internal.h"
 #include "mp_text.h"
 #include "openrac/game_host.h"
@@ -166,16 +167,20 @@ static void put_name(gaddr to, const char* text, size_t size) {
 static void take_name(player* p, int local, const char* sent) {
     const member* m = mp_net_room_member(p->p.session);
     char account[33] = "", name[33];
+
     if (m) {
         mp_text_account(account, sizeof account, m->name);
     }
+
     /* No account name: the game's own stays, unless it says nothing. */
     if (!*account) {
         if (*sent && strncmp(sent, "(null)", 6)) {
             mp_text_name(p->p.name, sizeof p->p.name, sent, p->p.name);
         }
+
         return;
     }
+
     snprintf(name, sizeof name, local ? "%.13s 2" : "%.15s", account);
     mp_text_name(p->p.name, sizeof p->p.name, name, NULL);
 }
@@ -184,11 +189,14 @@ static void take_name(player* p, int local, const char* sent) {
  * the same stable client slot starts with empty votes and no pending edits. */
 static void read_members(void) {
     stage.width = room.capacity;
+
     for (int c = 0; c < RAC3_ROOM_MAX; c++) {
         const member* m = mp_net_room_member_at(c);
         player* pair = stage.players[c];
+
         if (!m || m->excluded || pair[0].p.session != m->id) {
             memset(pair, 0, sizeof stage.players[c]);
+
             if (m && !m->excluded) {
                 for (int local = 0; local < 2; local++) {
                     pair[local].p.present = 1;
@@ -196,6 +204,7 @@ static void read_members(void) {
                 }
             }
         }
+
         /* The server may name a player after they came in. */
         for (int local = 0; local < 2 && pair[local].p.present; local++) {
             take_name(&pair[local], local, "");
@@ -206,10 +215,13 @@ static void read_members(void) {
 /* func_0019A4D0 and channel 9 both count matching settings slots from zero. */
 static void read_slots(void) {
     int used[RAC3_ROOM_MAX] = {0};
+
     for (int s = 0; s < RAC3_ROOM_MAX; s++) {
         const gaddr client = s < stage.width ? at(GS_CLIENT, s) : 0;
         const int c = client ? GREF(int16_t, client) : -1;
+
         stage.slot_client[s] = -1;
+
         if (c >= 0 && c < stage.width && used[c] < 2) {
             stage.slot_client[s] = c;
             stage.local[s] = used[c]++;
@@ -219,6 +231,7 @@ static void read_slots(void) {
 
 static player* player_at(int slot) {
     const int c = rac3_room_slot_client(slot);
+
     return c >= 0 && stage.players[c][0].p.present ? &stage.players[c][stage.local[slot]] : NULL;
 }
 
@@ -261,9 +274,11 @@ static void write_slot(int slot, const player* p, int with_state) {
  * slot. Siege and CTF have exactly two sides. */
 static int team_for(int slot, int team) {
     const int mode = GREF(int32_t, gs() + 0x180);
+
     if (mode == 2 && !rac3_room_team_play()) {
         return slot;
     }
+
     return team >= 0 && team < (mode == 2 ? 8 : 2) ? team : 0;
 }
 
@@ -274,11 +289,13 @@ static int staging(void) {
 /* A clan tag is four letters. One with a code that draws a button icon is left out. */
 static void take_clan(player* p, const char* tag) {
     memset(p->p.clan, 0, sizeof p->p.clan);
+
     for (int i = 0; i < 4 && tag[i]; i++) {
         if ((uint8_t)tag[i] < 32 || tag[i] == 127) {
             memset(p->p.clan, 0, sizeof p->p.clan);
             return;
         }
+
         p->p.clan[i] = tag[i];
     }
 }
@@ -286,26 +303,35 @@ static void take_clan(player* p, const char* tag) {
 /* Take each initial name, tag, team and skin from its own retail admission. */
 static void admit(int slot, player* p, int balance) {
     char name[RAC3_ROOM_NAME] = {0};
+
     memcpy(name, G(at(GS_NAME, slot)), sizeof name - 1);
     take_name(p, stage.local[slot], name);
     take_clan(p, G(at(GS_CLAN, slot)));
     p->p.skin = GREF(int16_t, at(GS_SKIN, slot));
+
     if (p->p.skin < 0 || p->p.skin >= 22) {
         p->p.skin = 0;
     }
+
     p->p.team = team_for(slot, GREF(int16_t, at(GS_TEAM, slot)));
     p->p.ready = GREF(int16_t, at(GS_STATE, slot)) == STATE_READY;
+
     if (balance && rac3_room_team_play()) {
         int sides[2] = {0};
+
         for (int s = 0; s < stage.width; s++) {
             const player* other = player_at(s);
+
             if (other && other != p && other->admitted && (unsigned)other->p.team < 2) {
                 sides[other->p.team]++;
             }
         }
+
         p->p.team = sides[1] < sides[0];
     }
+
     p->admitted = 1;
+
     if (mp_net_log()) {
         rac3_mp_log(
             "[info] rac3: admit session=%d client=%d local=%d slot=%d team=%d skin=%d\n",
@@ -322,10 +348,12 @@ static void admit(int slot, player* p, int balance) {
 /* Update votes only in staging. Counts and the start deadline belong to the map after START. */
 static void host_frame(void) {
     int fresh = 0;
+
     for (int c = 0; c < stage.width; c++) {
         for (int local = 0; local < 2; local++) {
             player* p = &stage.players[c][local];
             const int slot = slot_of(c, local);
+
             if (slot < 0) {
                 p->admitted = 0;
             } else if (p->p.present && !p->admitted) {
@@ -334,12 +362,15 @@ static void host_frame(void) {
             }
         }
     }
+
     for (int s = 0; s < stage.width; s++) {
         player* p = player_at(s);
+
         if (p) {
             if (fresh) {
                 p->p.ready = 0;
             }
+
             p->p.team = team_for(s, p->p.team);
             write_slot(s, p, 1);
         }
@@ -353,29 +384,38 @@ void rac3_room_host_changed(int locked) {
     if (!gs()) {
         return;
     }
+
     read_members();
     read_slots();
     stage.members_changed = 1;
+
     if (locked) {
         return;
     }
+
     const int slot = slot_of(mp_net_room_index_of(room.host), 0);
+
     if (slot > 0 && stage.slot_client[0] < 0) {
         static const uint16_t offsets[] =
             {0, 0x80, 0xC0, 0xD0, 0xE0, 0xF0, 0x100, 0x110, 0x130, 0x150};
         static const uint8_t strides[] = {16, 8, 2, 2, 2, 2, 2, 4, 4, 4};
+
         for (unsigned i = 0; i < sizeof strides; i++) {
             uint8_t tmp[16];
             void* a = G(at(offsets[i], 0));
             void* b = G(at(offsets[i], slot));
+
             memcpy(tmp, a, strides[i]);
             memcpy(a, b, strides[i]);
             memcpy(b, tmp, strides[i]);
         }
+
         read_slots();
     }
+
     for (int s = 0; s < stage.width; s++) {
         player* p = player_at(s);
+
         if (p) {
             admit(s, p, 0);
             p->sent = p->ack;
@@ -388,6 +428,7 @@ void rac3_room_host_changed(int locked) {
 static const player* packed_at(int slot) {
     const player* p = player_at(slot);
     const member* m = p ? mp_net_room_member_at(stage.slot_client[slot]) : NULL;
+
     return m && !m->away && p->admitted ? p : NULL;
 }
 
@@ -396,13 +437,17 @@ static const player* packed_at(int slot) {
 static int pack(uint8_t* out) {
     int count = 0;
     int n = STATE_HEADER_BYTES;
+
     out[0] = STATE_VERSION;
     out[1] = (uint8_t)stage.width;
+
     for (int slot = 0; slot < stage.width; slot++) {
         const player* p = packed_at(slot);
+
         if (!p) {
             continue;
         }
+
         out[n + RECORD_CLIENT] = (uint8_t)(stage.slot_client[slot] | stage.local[slot] << 7);
         out[n + RECORD_READY] = p->p.ready;
         put16(out + n + RECORD_TEAM, p->p.team);
@@ -412,15 +457,19 @@ static int pack(uint8_t* out) {
         n += STATE_PLAYER_BYTES;
         count++;
     }
+
     out[STATE_COUNT_AT] = (uint8_t)count;
+
     for (int slot = 0; slot < stage.width; slot++) {
         const player* p = packed_at(slot);
+
         if (p) {
             put32(out + n, p->p.session);
             put32(out + n + 4, (int32_t)p->ack);
             n += 8;
         }
     }
+
     return n;
 }
 
@@ -432,32 +481,40 @@ static void unpack(const uint8_t* in, int length) {
         mp_net_drop(room.host, RELAY_ROOM_STATE, -1, "room-header");
         return;
     }
+
     const int count = in[STATE_COUNT_AT];
     const int end = STATE_HEADER_BYTES + count * STATE_PLAYER_BYTES;
+
     if (count > stage.width || (length != end && length != end + 8 * count)) {
         mp_net_drop(room.host, RELAY_ROOM_STATE, -1, "room-length");
         return;
     }
+
     for (int k = 0; k < count; k++) {
         const int n = STATE_HEADER_BYTES + k * STATE_PLAYER_BYTES;
         const int c = in[n + RECORD_CLIENT] & 127;
         const int local = in[n + RECORD_CLIENT] >> 7;
+
         if (c >= stage.width || !stage.players[c][local].p.present) {
             mp_net_drop(room.host, RELAY_ROOM_STATE, -1, "room-client");
             return;
         }
+
         player* p = &stage.players[c][local];
         const uint32_t ack = length == end ? p->sent : (uint32_t)get32(in + end + 8 * k + 4);
+
         if (length > end && (get32(in + end + 8 * k) != p->p.session || ack < p->ack)) {
             mp_net_drop(room.host, RELAY_ROOM_STATE, -1, "room-stale");
             return;
         }
     }
+
     /* Commit only after every sibling and acknowledgement checked out. */
     for (int k = 0; k < count; k++) {
         const int n = STATE_HEADER_BYTES + k * STATE_PLAYER_BYTES;
         const unsigned tag = in[n + RECORD_CLIENT];
         player* p = &stage.players[tag & 127][tag >> 7];
+
         p->ack = length == end ? p->sent : (uint32_t)get32(in + end + 8 * k + 4);
         p->admitted = 1;
         p->p.ready = in[n + RECORD_READY] != 0;
@@ -465,6 +522,7 @@ static void unpack(const uint8_t* in, int length) {
         memcpy(&p->p.skin, in + n + RECORD_SKIN, 2);
         take_clan(p, (const char*)in + n + RECORD_CLAN);
         char name[RAC3_ROOM_NAME] = {0};
+
         memcpy(name, in + n + RECORD_NAME, sizeof name - 1);
         take_name(p, tag >> 7, name);
     }
@@ -500,12 +558,16 @@ static void repair_slot_names(void) {
         const player* p = player_at(s);
         const gaddr field = at(GS_NAME, s);
         char name[RAC3_ROOM_NAME + 1] = {0}, clean[RAC3_ROOM_NAME];
+
         memcpy(name, G(field), RAC3_ROOM_NAME);
+
         /* Nobody plays here, or there is no name to write yet. */
         if (!p || (!*name && !*p->p.name)) {
             continue;
         }
+
         mp_text_name(clean, sizeof clean, *p->p.name ? p->p.name : name, NULL);
+
         if (strcmp(name, clean) != 0) {
             put_name(field, clean, RAC3_ROOM_NAME);
         }
@@ -517,29 +579,37 @@ void rac3_room_frame(void) {
         memset(&stage, 0, sizeof stage);
         return;
     }
+
     read_members();
     read_slots();
     repair_slot_names();
+
     if (!staging()) {
         if (gs() && mp_net_match_locked()) {
             stage.started_logged = 1;
         }
+
         return;
     }
+
     stage.results = 0;
+
     if (stage.started_logged) {
         stage.started_logged = 0;
         mp_net_obj_end_match();
         /* A host that changed in the match is no reason to leave the staging. */
         GREF(uint8_t, NET_BLOCK + 0x169) = 0;
+
         for (int s = 0; s < stage.width; s++) {
             player* p = player_at(s);
+
             if (p) {
                 p->p.ready = 0;
                 p->sent = p->ack;
             }
         }
     }
+
     if (rac3_room_is_host()) {
         host_frame();
         host_send();
@@ -551,26 +621,34 @@ void rac3_room_frame(void) {
 static int apply_slot(int client, int local, const rac3_room_player* edit, int mask, uint32_t seq) {
     const int slot = slot_of(client, local);
     player* p = player_at(slot);
+
     if (!staging() || !p || !p->admitted || (seq && seq <= p->ack) || !mask
         || (mask & ~(EDIT_TEAM | EDIT_SKIN | EDIT_READY | EDIT_IDENTITY))) {
         return 0;
     }
+
     const int state = GREF(int16_t, at(GS_STATE, slot));
+
     if ((state != STATE_JOINED && state != STATE_READY)
         || ((mask & EDIT_SKIN) && (unsigned)edit->skin >= 22)) {
         return 0;
     }
+
     const rac3_room_player before = p->p;
+
     if (mask & EDIT_TEAM) {
         p->p.team = team_for(slot, edit->team);
     }
+
     if (mask & EDIT_SKIN) {
         p->p.skin = edit->skin;
     }
+
     if (mask & EDIT_IDENTITY) {
         take_name(p, local, edit->name);
         take_clan(p, edit->clan);
     }
+
     /* A legacy request carries the entire tuple. A simultaneous change
      * takes precedence over READY, as in func_L39_006C1730. */
     if (p->p.team != before.team || p->p.skin != before.skin || strcmp(p->p.name, before.name)
@@ -579,10 +657,13 @@ static int apply_slot(int client, int local, const rac3_room_player* edit, int m
     } else if (mask & EDIT_READY) {
         p->p.ready = edit->ready;
     }
+
     if (seq) {
         p->ack = seq;
     }
+
     write_slot(slot, p, 1);
+
     if (mp_net_log()) {
         rac3_mp_log(
             "[info] rac3: edit session=%d client=%d slot=%d local=%d ready=%d seq=%u\n",
@@ -594,6 +675,7 @@ static int apply_slot(int client, int local, const rac3_room_player* edit, int m
             seq
         );
     }
+
     return 1;
 }
 
@@ -610,9 +692,11 @@ static void reopen(void) {
     for (int s = 0; s < stage.width; s++) {
         GREF(int16_t, at(GS_STATE, s)) = STATE_JOINED;
     }
+
     GREF(int32_t, gs() + GS_MAP_START) = -1;
     GREF(int32_t, gs() + GS_MATCH_START) = -1;
     GFN(void (*)(int), SET_WORLD_STATUS)(WORLD_STAGING);
+
     if (mp_net_log()) {
         rac3_mp_log("[info] rac3: room open again, host=%d\n", room.host);
     }
@@ -621,43 +705,52 @@ static void reopen(void) {
 void rac3_room_receive(int kind, int32_t from, const uint8_t* bytes, int length) {
     read_members();
     read_slots();
+
     if (kind == RELAY_ROOM_REQUEST && rac3_room_is_host() && rac3_room_after_match()
         && length == REQUEST_LEGACY_BYTES && bytes[0] == REQUEST_SLOT) {
         reopen();
         return;
     }
+
     if (kind == RELAY_ROOM_STATE && from == room.host && !rac3_room_is_host()) {
         if (!mp_net_match_locked()) {
             unpack(bytes, length);
         } else {
             mp_net_drop(from, kind, -1, "staging-closed");
         }
+
         return;
     }
+
     if (kind == RELAY_ROOM_REQUEST && rac3_room_is_host() && staging()
         && (length == REQUEST_LEGACY_BYTES || length == REQUEST_BYTES)
         && bytes[0] == REQUEST_SLOT) {
         rac3_room_player edit = {0};
         int16_t state;
+
         memcpy(&edit.team, bytes + REQUEST_TEAM, 2);
         memcpy(&edit.skin, bytes + REQUEST_SKIN, 2);
         memcpy(&state, bytes + REQUEST_STATE, 2);
         edit.ready = state == STATE_READY;
         int mask = EDIT_TEAM | EDIT_SKIN | EDIT_READY;
         uint32_t seq = 0;
+
         if (length == REQUEST_BYTES) {
             mask = bytes[8];
             seq = (uint32_t)get32(bytes + 9);
             memcpy(edit.name, bytes + 13, RAC3_ROOM_NAME - 1);
             memcpy(edit.clan, bytes + 29, 4);
         }
+
         host_frame();
+
         if ((length == REQUEST_LEGACY_BYTES || seq)
             && (state == STATE_READY || state == STATE_JOINED)
             && apply_slot(mp_net_room_index_of(from), bytes[REQUEST_LOCAL], &edit, mask, seq)) {
             return;
         }
     }
+
     mp_net_drop(from, kind, -1, "staging-request");
 }
 
@@ -666,18 +759,23 @@ void rac3_room_receive(int kind, int32_t from, const uint8_t* bytes, int length)
 static int request_slot(int local, rac3_room_player edit, int mask) {
     const int client = rac3_room_my_client();
     player* p = player_at(slot_of(client, local));
+
     if (!staging() || !p) {
         return 0;
     }
+
     if (rac3_room_is_host()) {
         if (!p->admitted) {
             host_frame();
         }
+
         return apply_slot(client, local, &edit, mask, 0);
     }
+
     p->pending = edit;
     p->sent++;
     uint8_t bytes[REQUEST_BYTES] = {REQUEST_SLOT, (uint8_t)local};
+
     put16(bytes + REQUEST_TEAM, edit.team);
     put16(bytes + REQUEST_SKIN, edit.skin);
     put16(bytes + REQUEST_STATE, edit.ready ? STATE_READY : STATE_JOINED);
@@ -686,6 +784,7 @@ static int request_slot(int local, rac3_room_player edit, int mask) {
     memcpy(bytes + 13, edit.name, RAC3_ROOM_NAME);
     memcpy(bytes + 29, edit.clan, RAC3_ROOM_CLAN);
     rac3_mp_net_room_send(room.host, RELAY_ROOM_REQUEST, bytes, sizeof bytes);
+
     return 1;
 }
 
@@ -700,6 +799,7 @@ int rac3_room_reopen(void) {
     if (!rac3_room_after_match()) {
         return staging();
     }
+
     if (rac3_room_is_host()) {
         reopen();
         return 1;
@@ -725,27 +825,39 @@ int rac3_room_reopen(void) {
 int rac3_room_ready_here(void) {
     const rac3_room_player* first = local_choice(0);
     const rac3_room_player* second = local_choice(1);
+
     return first && first->ready && (!second || second->ready);
 }
 
 int rac3_room_toggle_ready(void) {
     const int ready = !rac3_room_ready_here();
     int taken = 0;
+
+    /* The room's custom map is still on its way. */
+    if (ready && !mp_custom_ready()) {
+        return 0;
+    }
+
     for (int local = 0; local < 2; local++) {
         const rac3_room_player* p = local_choice(local);
+
         if (p && p->ready != ready) {
             rac3_room_player edit = *p;
+
             edit.ready = ready;
             taken |= request_slot(local, edit, EDIT_READY);
         }
     }
+
     return taken;
 }
 
 void rac3_room_team_local(int local, int team) {
     const rac3_room_player* p = local_choice(local);
+
     if (p && rac3_room_team_play()) {
         rac3_room_player edit = *p;
+
         edit.team = (int16_t)team;
         edit.ready = 0;
         request_slot(local, edit, EDIT_TEAM);
@@ -754,8 +866,10 @@ void rac3_room_team_local(int local, int team) {
 
 void rac3_room_skin_local(int local, int skin) {
     const rac3_room_player* p = local_choice(local);
+
     if (p && (unsigned)skin < 22) {
         rac3_room_player edit = *p;
+
         edit.skin = (int16_t)skin;
         edit.ready = 0;
         request_slot(local, edit, EDIT_SKIN);
@@ -764,43 +878,53 @@ void rac3_room_skin_local(int local, int skin) {
 
 int rac3_room_ready_count(void) {
     int ready = 0;
+
     for (int s = 0; s < stage.width; s++) {
         const player* p = player_at(s);
+
         if (p && p->admitted && (p->p.ready || p->p.session == room.host)) {
             ready++;
         }
     }
+
     return ready;
 }
 
 /* Reject pending admissions and removals before the game's START writes the four-second
  * deadline. */
 int rac3_room_start(void) {
-    if (!rac3_room_is_host() || !staging() || !mp_net_party_ready()) {
+    if (!rac3_room_is_host() || !staging() || !mp_net_party_ready() || !mp_custom_all_ready()) {
         return 0;
     }
+
     read_members();
     read_slots();
     host_frame();
     const int count = rac3_room_count();
+
     if (!count || stage.slot_client[0] != rac3_room_my_client()
         || count != rac3_room_ready_count()) {
         return 0;
     }
+
     for (int i = 0; i < room.count; i++) {
         if (!room.m[i].excluded && slot_of(room.m[i].index, 0) < 0) {
             return 0;
         }
     }
+
     for (int s = 0; s < stage.width; s++) {
         const int state = GREF(int16_t, at(GS_STATE, s));
+
         if (GREF(int16_t, at(GS_CLIENT, s)) != stage.slot_client[s]
             || (stage.slot_client[s] >= 0 && state != STATE_READY && state != STATE_JOINED)) {
             return 0;
         }
     }
+
     GREF(int32_t, gs() + GS_PLAYERS) = count;
     GREF(int32_t, NET_BLOCK + 0x130) = count;
+
     return 1;
 }
 
@@ -862,9 +986,11 @@ int rac3_room_slot_client(int slot) {
 
 const rac3_room_player* rac3_room_player_at(int slot) {
     const player* p = player_at(slot);
+
     if (p && stage.slot_client[slot] == rac3_room_my_client() && p->sent > p->ack) {
         return &p->pending;
     }
+
     return p ? &p->p : NULL;
 }
 
@@ -1007,28 +1133,37 @@ int mp_func_L39_006D4ED8(
         if (rac3_room_is_host()) {
             return mp_func_L39_006D4ED8__game(screen, local, name, skin, team, state, clan);
         }
+
         rac3_mp_net_slot_update(local, team, skin, state, (gaddr)name, (gaddr)clan);
         return 1;
     }
+
     const rac3_room_player* choice = local_choice(local);
+
     if (!choice || !staging()) {
         return 0;
     }
+
     rac3_room_player edit = *choice;
+
     edit.team = (int16_t)team;
     edit.skin = (int16_t)skin;
     edit.ready = state == STATE_READY;
     snprintf(edit.clan, sizeof edit.clan, "%.4s", clan ? (const char*)G((gaddr)clan) : "");
     int mask = EDIT_READY;
+
     if (edit.team != choice->team) {
         mask |= EDIT_TEAM;
     }
+
     if (edit.skin != choice->skin) {
         mask |= EDIT_SKIN;
     }
+
     /* `name` is the memory card profile's. The room already has the account's (take_name). */
     if (strcmp(edit.clan, choice->clan)) {
         mask |= EDIT_IDENTITY;
     }
+
     return request_slot(local, edit, mask);
 }

@@ -1394,6 +1394,10 @@
       "is": "0025D7C0",
       "why": "the same instruction of the same code: func_L01_00403168 (NTSC-U func_L01_00400DF8) +0xB4, 11 of 11 places agree"
     },
+    "L39:0025F680": {
+      "is": "0025F780",
+      "why": "memory_slots_mp: NTSC-U's own name table (config/us/levels/names.tsv, level 39)"
+    },
     "L39:0025F740": {
       "is": "0025F840",
       "why": "coll_line hit record, between the verified +0x100 pairs at 0025F580 and 00268F00"

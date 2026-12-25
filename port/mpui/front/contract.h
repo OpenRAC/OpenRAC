@@ -117,6 +117,7 @@ typedef struct openrac_front_person {
     int skin;
     int rank;        /* 0 unranked */
     int volume;      /* their voice here, 0 to 200 per cent */
+    int download;    /* with OPENRAC_FRONT_LOADING: per cent of the room's map, -1 failed */
     int games, wins; /* played with this player, -1 not known */
     char name[33];
     char tag[8]; /* the key's short tag, "7F3A" */
@@ -325,6 +326,14 @@ typedef struct openrac_front_invitation {
     char text[96]; /* "Bakisi Isles, Siege, 6/8" */
 } openrac_front_invitation;
 
+/* What a room waits for before its map can be played (openrac_front_match::map_wait). */
+enum {
+    OPENRAC_FRONT_MAP_HERE,   /* everyone has it */
+    OPENRAC_FRONT_MAP_OWN,    /* this player's download */
+    OPENRAC_FRONT_MAP_FAILED, /* the same, which failed and is tried again */
+    OPENRAC_FRONT_MAP_OTHERS  /* somebody else's download */
+};
+
 /* The room this player is in. */
 typedef struct openrac_front_match {
     int host, can_start, can_ready;
@@ -334,6 +343,8 @@ typedef struct openrac_front_match {
     int locked, map, mode;
     int minutes;
     int my_team;
+    int map_wait; /* OPENRAC_FRONT_MAP_* */
+    int download; /* this player's per cent of the map, with OPENRAC_FRONT_MAP_OWN */
     char name[64];
     char map_name[32];
     char mode_name[32];

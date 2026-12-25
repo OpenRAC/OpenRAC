@@ -9,6 +9,7 @@
  * lists to the game's lobby (mp_lobby.c) and the objects the room shares (mp_netobj.c). */
 
 #include "mp_chat_feed.h"
+#include "mp_custom_map.h"
 #include "mp_net_internal.h"
 #include "mp_text.h"
 #include "openrac/game_host.h"
@@ -58,16 +59,20 @@ static int room_add(int32_t id, const char* name) {
     if (id <= 0 || pending.count >= ROOM_MAX) {
         return 0;
     }
+
     for (int i = 0; i < pending.count; i++) {
         if (pending.m[i].id == id) {
             return 0;
         }
     }
+
     member* m = &pending.m[pending.count++];
+
     memset(m, 0, sizeof *m);
     m->id = id;
     m->index = -1;
     mp_chat_name(m->name, sizeof m->name, name);
+
     return 1;
 }
 
@@ -76,10 +81,13 @@ static int room_add(int32_t id, const char* name) {
 void mp_net_player_label(int32_t id, const char* label) {
     member* m = mp_net_room_member(id);
     char name[33];
+
     if (m && label[0]) {
         snprintf(m->name, sizeof m->name, "%s", label);
     }
+
     mp_text_account(name, sizeof name, label);
+
     /* This player logged in without a name and has one now. */
     if (id == srv.session && !strncmp(net_login.name, "Player #", 8)
         && strncmp(name, "Player #", 8)) {
@@ -125,7 +133,9 @@ static void party_end(int error) {
     lobby.create_echo = 0;
     lobby.own_valid = 0;
     server_clock.last = 0;
+    mp_custom_left();
     rac3_room_frame();
+
     /* A match that plays on offline keeps the room's width (rac3_mp_wide_play_offline). */
     if (!rac3_mp_wide_offline()) {
         rac3_mp_wide_set_slots(8);
@@ -139,6 +149,7 @@ void mp_net_party_cancel(void) {
             mp_net_srv_begin(PACKET_PARTY, PARTY_LEAVE);
             mp_net_srv_end();
         }
+
         party_end(0);
     }
 }
@@ -149,6 +160,7 @@ void mp_net_party_cancel_match(void) {
         mp_net_srv_begin(PACKET_PARTY, PARTY_LEAVE);
         mp_net_srv_end();
     }
+
     mp_net_party_cancel();
 }
 
@@ -173,6 +185,7 @@ void mp_net_party_leave(void) {
         mp_net_srv_begin(PACKET_PARTY, PARTY_LEAVE);
         mp_net_srv_end();
     }
+
     if (room.in || dme.connected) {
         party_end(0);
     }
@@ -184,20 +197,26 @@ static void successors(void) {
     if (!room.in || room.host != srv.session || srv.stream == NULL) {
         return;
     }
+
     int32_t next[ROOM_MAX];
     int n = 0;
+
     for (int i = 0; i < room.capacity; i++) {
         const member* m = mp_net_room_member_at(i);
+
         if (m && m->id != room.host && !m->away && !m->excluded) {
             next[n++] = m->id;
         }
     }
+
     mp_net_srv_begin(PACKET_PARTY, PARTY_HOST_CHANGED);
     mp_net_srv_u8(0);
     mp_net_srv_u8(n);
+
     for (int i = 0; i < n; i++) {
         mp_net_srv_i32(next[i]);
     }
+
     mp_net_srv_end();
 }
 
@@ -205,6 +224,7 @@ static void successors(void) {
  * the map changes and its handlers are uninstalled. */
 int mp_net_match_locked(void) {
     const gaddr gs = GREF(gaddr, RAC3_MADDR(0x00241640u));
+
     return room.started || (gs && GREF(int16_t, gs + 0xF0) >= 7);
 }
 
@@ -213,11 +233,13 @@ int mp_net_party_ready(void) {
     if (pending.count || !room.in || !dme.joined) {
         return 0;
     }
+
     for (int i = 0; i < room.count; i++) {
         if (room.m[i].away && !room.m[i].excluded) {
             return 0;
         }
     }
+
     return 1;
 }
 
@@ -227,12 +249,14 @@ static void publish_match(void) {
     if (room.host != srv.session) {
         return;
     }
+
     if (room.controls) {
         mp_net_srv_begin(PACKET_PARTY, PARTY_STATE);
         mp_net_srv_u8(room.started);
         mp_net_srv_u8(0);
         mp_net_srv_end();
     }
+
     if (mp_net_log()) {
         rac3_mp_log(
             "[info] rac3: match host=%d started=%d controls=%d\n",
@@ -241,7 +265,9 @@ static void publish_match(void) {
             room.controls
         );
     }
+
     lobby.own.status = room.started ? 2 : 1;
+
     /* STATE already hides a started match. Save the party budget for LOADING. */
     if (!room.controls || !room.started) {
         mp_net_lobby_send_advert();
@@ -254,14 +280,18 @@ void mp_net_loading(int active) {
     if (!room.in || !srv.stream || room.loading == active) {
         return;
     }
+
     room.loading = active;
+
     if (room.controls) {
         mp_net_srv_begin(PACKET_PARTY, PARTY_LOADING);
         mp_net_srv_u8(0);
         mp_net_srv_u8(active ? 120 : 0);
         mp_net_srv_end();
     }
+
     mp_net_link_flush(&srv);
+
     if (mp_net_log()) {
         rac3_mp_log(
             "[info] rac3: loading session=%d client=%d active=%d controls=%d\n",
@@ -276,6 +306,7 @@ void mp_net_loading(int active) {
 /* Poll the game's actual START sentinel, including the path through the stock GUI. */
 void mp_net_party_frame(void) {
     const gaddr gs = GREF(gaddr, RAC3_MADDR(0x00241640u));
+
     if (!room.in || !gs) {
         return;
     }
@@ -284,18 +315,23 @@ void mp_net_party_frame(void) {
      * (mp_net_integrity_ready), so a match left STARTED there would be voted out as missing. */
     const int overlay = openrac_game_loaded_overlay();
     const int state = GREF(int16_t, gs + 0xF0) >= 7;
+
     room.played = state && (room.played || (overlay >= 40 && overlay <= 55));
     const int started = state && !(room.played && (overlay < 40 || overlay > 55));
     const int changed = started != room.started;
+
     room.started = started;
+
     if (!started && changed) {
         memset(&room.results, 0, sizeof room.results);
         memset(&room.integrity, 0, sizeof room.integrity);
+
         /* A host elected in play kept its original hero slot. Staging
          * needs its primary player in slot zero for the next countdown. */
         if (room.host == srv.session) {
             rac3_room_host_changed(0);
         }
+
         for (int i = 0; i < room.count; i++) {
             if (!room.m[i].away && room.m[i].excluded) {
                 room.m[i].excluded = 0;
@@ -304,13 +340,16 @@ void mp_net_party_frame(void) {
             }
         }
     }
+
     if (changed) {
         mp_net_scores_clear();
         publish_match();
     }
+
     if (changed || room.loading) {
         mp_net_loading(started && !dme.heroes_ready);
     }
+
     mp_net_results_tick();
     mp_net_lobby_refresh_advert();
 }
@@ -320,6 +359,7 @@ void mp_net_party_frame(void) {
  * Older peers ignore the optional byte and still recognize typed DME. */
 static void announce_kinds(int32_t to) {
     const uint8_t controls = 1;
+
     rac3_mp_net_room_send(to, RELAY_KINDS, &controls, room.host == srv.session && room.controls);
 }
 
@@ -329,52 +369,69 @@ static void admit_roster(void) {
     if (!server_clock.known || !pending.count || slots.count != pending.count) {
         return;
     }
+
     if (slots.capacity) {
         if (slots.capacity > mp_net_max_players() || slots.capacity < slots.count
             || (room.in && room.capacity != slots.capacity)) {
             mp_net_drop(0, PARTY_SLOTS, -1, "room-capacity");
+
             if (!room.in) {
                 mp_net_party_gone();
             }
+
             return;
         }
+
         pending.capacity = slots.capacity;
         pending.controls = 1;
     }
+
     int self = 0, host = 0;
+
     for (int i = 0; i < pending.count; i++) {
         member* m = &pending.m[i];
         int slot = 0;
+
         while (slot < pending.capacity && slots.id[slot] != m->id) {
             slot++;
         }
+
         if (slot >= pending.capacity || (m->index >= 0 && m->index != slot)) {
             return;
         }
+
         self |= m->id == srv.session;
         host |= m->id == pending.host;
     }
+
     if (!self || !host) {
         return;
     }
+
     const int restoring = room.in && mp_resume_snapshot();
+
     if (restoring) {
         for (int i = 0; i < room.count; ++i) {
             const member* old = room.m + i;
+
             for (int j = 0; j < pending.count; ++j) {
                 if (old->id == pending.m[j].id && slots.id[old->index] != old->id) {
                     return;
                 }
             }
         }
+
         if (pending.epoch < room.epoch
             || (pending.host != room.host && pending.epoch == room.epoch)) {
             return;
         }
     }
+
     const int first = !room.in;
+
     struct net_room_state previous = room;
     const int locked = !first && mp_net_match_locked();
+
     if (!first) {
         pending.former_host = room.former_host;
         pending.controls |= room.controls;
@@ -387,18 +444,24 @@ static void admit_roster(void) {
         pending.advert_due = room.advert_due;
         pending.next_advert = room.next_advert;
     }
+
     room = pending;
     room.in = 1;
+
     for (int i = 0; i < room.count; i++) {
         int slot = 0;
+
         while (slots.id[slot] != room.m[i].id) {
             slot++;
         }
+
         room.m[i].index = slot;
         int known = 0;
+
         for (int k = 0; k < previous.count; k++) {
             if (previous.m[k].id == room.m[i].id) {
                 known = 1;
+
                 if (restoring) {
                     room.m[i].excluded = previous.m[k].excluded && locked;
                 } else {
@@ -406,44 +469,57 @@ static void admit_roster(void) {
                 }
             }
         }
+
         if (locked && !known) {
             room.m[i].excluded = 1;
         }
     }
+
     memset(&slots, 0, sizeof slots);
     memset(&pending, 0, sizeof pending);
+
     if (restoring) {
         mp_resume_complete(1);
+
         if (previous.host != room.host) {
             const int32_t elected = room.host;
             const int32_t epoch = room.epoch;
+
             room.host = previous.host;
             room.epoch = previous.epoch;
             elect_host(elected, epoch);
         }
     }
+
     if (first) {
         /* Match the original port's low 31 bits except when a room might
          * straddle the signed wrap. Reserve a day for play and carry the
          * chosen epoch in settings, including after a host change. */
         const int64_t now = mp_net_host_ms() + server_clock.offset;
+
         room.origin = now & ~INT64_C(0x7fffffff);
+
         if (now - room.origin > INT32_MAX - 86400000) {
             room.origin += INT64_C(1) << 30;
         }
+
         server_clock.last = 0;
         mp_net_heartbeat_start();
         rac3_mp_wide_set_slots(room.capacity);
         lobby.own.max_players = room.capacity;
     }
+
     rac3_room_members_changed();
     mp_net_dme_conn_refresh();
     mp_net_dme_report_members();
+
     for (int i = 0; i < room.count; i++) {
         int seen = 0;
+
         for (int j = 0; j < previous.count; j++) {
             seen |= previous.m[j].id == room.m[i].id;
         }
+
         if (!seen && mp_net_log()) {
             rac3_mp_log(
                 "[info] rac3: joined session=%d client=%d host=%d excluded=%d\n",
@@ -453,6 +529,7 @@ static void admit_roster(void) {
                 room.m[i].excluded
             );
         }
+
         if ((!seen || restoring) && !room.m[i].excluded && !room.m[i].away && dme.joined
             && room.m[i].id != srv.session) {
             mp_net_obj_send_all_to(room.m[i].id);
@@ -460,13 +537,17 @@ static void admit_roster(void) {
     }
     /* Old ports ignore this kind. Never send them the typed DME envelope. */
     announce_kinds(0);
+
     if (!first) {
         successors();
+
         if (locked && !previous.controls && room.controls) {
             publish_match();
         }
+
         return;
     }
+
     rac3_mp_log(
         "[info] rac3: party %s gen=%u session=%d client=%d host=%d capacity=%d\n",
         room.code,
@@ -488,6 +569,7 @@ static void admit_roster(void) {
             put32(reply + M_BODY, M_WORLD_OWN);
             mp_net_lobby_push(rr->reply_cls, rr->reply_type, reply, rr->size);
         }
+
         lobby.create_waiting = 0;
         mp_net_lobby_send_advert();
     }
@@ -509,11 +591,15 @@ static int member_label(reader* r, char* name, size_t capacity) {
     if (r->n < 2) {
         return 0;
     }
+
     const size_t n = r->p[0] * 256u + r->p[1];
+
     if (n > r->n - 2 || n >= capacity || !mp_label_valid(r->p + 2, n)) {
         return 0;
     }
+
     mp_net_rd_text(r, name, capacity);
+
     return 1;
 }
 
@@ -521,15 +607,19 @@ static int member_label(reader* r, char* name, size_t capacity) {
  * the current JOIN, even if its operation happened on this server connection. */
 static void on_info(reader* r) {
     char code[8];
+
     if (!mp_net_field(r, code, sizeof code) || r->n < 5) {
         return;
     }
+
     const int32_t host = mp_net_rd_i32(r);
     const int count = mp_net_rd_u8(r);
     const int restoring = room.in && mp_resume_snapshot();
+
     if (room.in && (!restoring || strcmp(code, room.code))) {
         return;
     }
+
     if (!restoring
         && ((!lobby.create_waiting && !lobby.join_waiting) || !code[0]
             || (lobby.join_waiting && strcmp(lobby.join_code, code))
@@ -538,39 +628,50 @@ static void on_info(reader* r) {
         mp_net_srv_end();
         return;
     }
+
     pending = (struct net_room_state){.host = host,
                                       .world = lobby.create_waiting ? M_WORLD_OWN
                                                                     : get32(lobby.join_req + 0x28),
                                       .capacity = lobby.create_waiting ? lobby.own.max_players
                                                                        : lobby.join_capacity};
+
     if (restoring) {
         memset(&slots, 0, sizeof slots);
         pending.world = room.world;
         pending.capacity = room.capacity;
     }
+
     snprintf(pending.code, sizeof pending.code, "%s", code);
+
     for (int i = 0; i < count; i++) {
         char name[33];
         const int32_t id = mp_net_rd_i32(r);
+
         if (!member_label(r, name, sizeof name) || !room_add(id, name)) {
             pending.count = 0;
             return;
         }
     }
+
     char description[513];
+
     if (!mp_net_field(r, description, sizeof description) || (r->n && r->n < 5)) {
         pending.count = 0;
         return;
     }
+
     if (r->n >= 5) {
         pending.epoch = mp_net_rd_i32(r);
         int away = mp_net_rd_u8(r);
+
         if (away > count || r->n != (size_t)away * 4) {
             pending.count = 0;
             return;
         }
+
         while (away--) {
             const int32_t id = mp_net_rd_i32(r);
+
             for (int k = 0; k < pending.count; k++) {
                 if (id == pending.m[k].id) {
                     pending.m[k].away = pending.m[k].excluded = 1;
@@ -578,38 +679,47 @@ static void on_info(reader* r) {
             }
         }
     }
+
     if (pending.capacity < 1 || pending.capacity > mp_net_max_players()
         || count > pending.capacity) {
         mp_net_party_gone();
         return;
     }
+
     admit_roster();
 }
 
 /* Reject a short, duplicate or out-of-range snapshot without changing any live mapping. */
 static void on_slots(reader* r) {
     const int n = mp_net_rd_u8(r);
+
     memset(&slots, 0, sizeof slots);
     const int limit = pending.count ? pending.capacity : room.in ? room.capacity : mp_net_width();
+
     if (n < 1 || n > limit || r->n < (size_t)n * 5 || r->n > (size_t)n * 5 + 1) {
         mp_net_drop(0, PARTY_SLOTS, -1, "slot-count");
         return;
     }
+
     for (int i = 0; i < n; i++) {
         const int32_t id = mp_net_rd_i32(r);
         const int slot = mp_net_rd_u8(r);
+
         if (slot >= limit || id <= 0 || slots.id[slot]) {
             mp_net_drop(id, PARTY_SLOTS, -1, "slot-assignment");
             return;
         }
+
         for (int j = 0; j < ROOM_MAX; j++) {
             if (slots.id[j] == id) {
                 mp_net_drop(id, PARTY_SLOTS, -1, "duplicate-session");
                 return;
             }
         }
+
         slots.id[slot] = id;
     }
+
     slots.capacity = r->n ? mp_net_rd_u8(r) : 0;
     slots.count = n;
     admit_roster();
@@ -621,9 +731,11 @@ static void on_list(reader* r, int extended) {
         mp_net_drop(srv.session, PARTY_LIST2, -1, "list-format");
         return;
     }
+
     if (extended) {
         mp_net_rd_u8(r);
     }
+
     const int count = mp_net_rd_u8(r);
 
     /* Retain ids only for worlds still on this server. Never recycle an id
@@ -640,9 +752,11 @@ static void on_list(reader* r, int extended) {
         char description[64];
 
         mp_net_rd_text(r, g.code, sizeof g.code);
+
         if (!member_label(r, g.host, sizeof g.host)) {
             return;
         }
+
         mp_text_label(g.host, sizeof g.host, g.host);
         g.players = mp_net_rd_u8(r);
         g.max = mp_net_rd_u8(r);
@@ -653,13 +767,17 @@ static void on_list(reader* r, int extended) {
         if (g.ad.max_players > 0 && g.max > g.ad.max_players) {
             g.max = g.ad.max_players;
         }
+
         if (extended) {
-            const size_t bytes = mp_listing_decode(&g.policy, r->p, r->n, srv.admin);
+            const size_t bytes = mp_custom_listing(&g.policy, r->p, r->n, srv.admin);
+
             r->p += bytes;
             r->n -= bytes;
+
             if (g.players + g.policy.reserved >= g.max) {
                 g.policy.flags |= MP_FULL;
             }
+
             if (!mp_filters_show(&g.policy, g.max)) {
                 continue;
             }
@@ -667,6 +785,7 @@ static void on_list(reader* r, int extended) {
 
         g.policy.map = 39 + (((uint32_t)g.ad.field3 >> 3) & 31);
         g.policy.mode = ((uint32_t)g.ad.field3 >> 11) & 3;
+
         /* A party of this game whose host has not described its game yet is not shown. */
         if (!ok || found == 32 || g.players < 1 || g.players > g.max
             || !mp_advert_valid(
@@ -685,18 +804,22 @@ static void on_list(reader* r, int extended) {
         }
 
         g.ad.max_players = g.max;
+
         for (int j = 0; j < lobby.games_count; j++) {
             if (!strcmp(g.code, lobby.games[j].code)) {
                 g.world = lobby.games[j].world;
                 break;
             }
         }
+
         if (!g.world) {
             g.world = next_world;
             next_world = next_world == INT32_MAX ? M_WORLD_LISTED : next_world + 1;
         }
+
         listed[found++] = g;
     }
+
     memcpy(lobby.games, listed, (size_t)found * sizeof listed[0]);
 
     if (mp_net_log() && (count > 0 || lobby.games_count > 0)) {
@@ -726,27 +849,35 @@ static void remove_member(struct net_room_state* list, int32_t id) {
 
 static void remove_session(int32_t id) {
     const int was_pending = pending.count;
+
     remove_member(&pending, id);
     const member* m = mp_net_room_member(id);
+
     if (m || pending.count != was_pending) {
         /* A sender may leave between JOINED and SLOTS. Its queued frames
          * cannot acquire a slot in this generation. */
         dme.retired[dme.retired_next++ % ROOM_MAX] = id;
     }
+
     if (!m) {
         return;
     }
+
     const int index = m->index;
+
     remove_member(&room, id);
     rac3_room_members_changed();
     mp_net_dme_report_members();
+
     if (id == room.former_host) {
         room.former_host = 0;
         rac3_room_host_changed(mp_net_match_locked());
     }
+
     if (mp_net_log()) {
         rac3_mp_log("[info] rac3: left session=%d client=%d host=%d\n", id, index, room.host);
     }
+
     successors();
 }
 
@@ -755,6 +886,7 @@ static void remove_session(int32_t id) {
 static void change_host(reader* r) {
     const int32_t id = mp_net_rd_i32(r);
     const int32_t epoch = r->n >= 4 ? mp_net_rd_i32(r) : room.epoch + 1;
+
     elect_host(id, epoch);
 }
 
@@ -766,7 +898,9 @@ static void elect_host(int32_t id, int32_t epoch) {
         pending.host = id == srv.session ? 0 : id;
         pending.epoch = epoch;
     }
+
     const member* next = mp_net_room_member(id);
+
     if (id == srv.session && epoch > room.epoch && id != room.host
         && (!next || next->excluded || next->away || !dme.joined || !dme.cb_host
             || !GREF(gaddr, RAC3_MADDR(0x00241640u)))) {
@@ -776,6 +910,7 @@ static void elect_host(int32_t id, int32_t epoch) {
             mp_net_srv_u8(0);
             mp_net_srv_end();
         }
+
         if (mp_net_log()) {
             rac3_mp_log(
                 "[info] rac3: decline session=%d client=%d epoch=%d\n",
@@ -784,19 +919,24 @@ static void elect_host(int32_t id, int32_t epoch) {
                 epoch
             );
         }
+
         return;
     }
+
     if (!room.in && pending.count) {
         return;
     }
+
     if (!next || next->excluded || next->away || epoch <= room.epoch || id == room.host) {
         mp_net_drop(id, PARTY_HOST_CHANGED, -1, "invalid-host");
         return;
     }
+
     const int32_t old = room.host;
     const int before = mp_net_room_index_of(old);
     const int after = next->index;
     const int locked = mp_net_match_locked();
+
     mp_net_scores_clear();
     room.host = id;
     room.epoch = epoch;
@@ -806,6 +946,7 @@ static void elect_host(int32_t id, int32_t epoch) {
     /* LEFT follows a departure, but never a decline. An away client's slot is
      * reserved too. Transfer GameSettings before LEFT can retire its creator. */
     room.former_host = old;
+
     if (dme.joined) {
         mp_net_dme_callback(dme.cb_host, before, after, 0);
         GREF(uint8_t, NET_BLOCK + 0x169) = 0;
@@ -818,6 +959,7 @@ static void elect_host(int32_t id, int32_t epoch) {
         lobby.own_valid = id == srv.session;
         rac3_room_host_changed(locked);
         mp_net_obj_host(old);
+
         /* The original state-17 notification is one-shot. Repeat it to the
          * elected host if this map had already completed its attachment pass. */
         if (locked && dme.heroes_ready && room.host != srv.session) {
@@ -826,11 +968,13 @@ static void elect_host(int32_t id, int32_t epoch) {
             }
         }
     }
+
     if (mp_net_log()) {
         rac3_mp_log(
             "[info] rac3: host session=%d client=%d previous=%d epoch=%d\n", id, after, old, epoch
         );
     }
+
     successors();
     publish_match();
 }
@@ -847,26 +991,34 @@ void mp_net_on_party(reader* r) {
         case PARTY_JOINED: {
             char name[33];
             const int32_t id = mp_net_rd_i32(r);
+
             if (!member_label(r, name, sizeof name) || r->n > 1) {
                 mp_net_drop(id, PARTY_JOINED, -1, "join-name");
                 break;
             }
+
             if (room.in && !pending.count) {
                 pending = room;
             }
+
             const int slot = r->n ? mp_net_rd_u8(r) : -1;
+
             if (!pending.count || !name[0] || slot >= pending.capacity
                 || pending.count >= pending.capacity || !room_add(id, name)) {
                 mp_net_drop(id, PARTY_JOINED, -1, "join-assignment");
+
                 if (room.in && pending.count == room.count) {
                     memset(&pending, 0, sizeof pending);
                 }
+
                 break;
             }
+
             if (slot >= 0) {
                 pending.controls = 1;
                 pending.m[pending.count - 1].index = slot;
             }
+
             admit_roster();
             break;
         }
@@ -877,6 +1029,7 @@ void mp_net_on_party(reader* r) {
         case PARTY_KICKED:
             rac3_mp_log("[info] rac3: online: the party is gone\n");
             mp_net_party_gone();
+
             /* The server removed this console (a host's PARTY_KICK, or the game data check):
              * told in the game's words, as its staging room tells a kick (func_L39_006C1730 ->
              * func_L39_006C3778 with text 0x1600). A match running shows the game's network-error
@@ -884,6 +1037,7 @@ void mp_net_on_party(reader* r) {
             if (op == PARTY_KICKED) {
                 rac3_mp_ui_game_notice(TEXT_KICKED);
             }
+
             break;
         case PARTY_HOST_CHANGED:
             change_host(r);
@@ -892,20 +1046,26 @@ void mp_net_on_party(reader* r) {
             const int32_t id = mp_net_rd_i32(r);
             const int back = mp_net_rd_u8(r);
             member* m = mp_net_room_member(id);
+
             if (m && id != srv.session) {
                 /* A held slot stays in the guest roster. Ignore its packets until it returns. */
                 m->away = !back;
+
                 if (!srv.rooms || (back && !mp_net_match_locked())) {
                     m->excluded = !back || mp_net_match_locked();
                 }
+
                 m->kinds = 0;
                 mp_net_dme_report_members();
+
                 if (back && !m->excluded) {
                     announce_kinds(id);
                     mp_net_obj_send_all_to(id);
                 }
+
                 rac3_room_members_changed();
                 successors();
+
                 if (mp_net_log()) {
                     rac3_mp_log(
                         "[info] rac3: resume session=%d client=%d back=%d excluded=%d\n",
@@ -916,6 +1076,7 @@ void mp_net_on_party(reader* r) {
                     );
                 }
             }
+
             break;
         }
         case PARTY_SLOTS:

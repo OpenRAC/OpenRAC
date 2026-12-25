@@ -126,6 +126,7 @@ openrac_write_versions("${OPENRAC_GENERATED}/assets_versions.inc")
 #   assets/world/     what the game reads about a level: collision,
 #                     occlusion, cameras, the gameplay file, water, fonts, HUD
 #   assets/sound/     sound banks, VAG, PSS movies (containers)
+# assets/online_map/ is not one of them: it changes a level's data instead of reading it.
 openrac_add_module(openrac_assets_core assets)
 target_include_directories(openrac_assets_core PRIVATE "${OPENRAC_GENERATED}")
 add_library(openrac_assets INTERFACE)
@@ -152,6 +153,10 @@ foreach(part geometry world)
     target_link_libraries(openrac_assets_${part} PUBLIC openrac_assets_disc)
   endif()
 endforeach()
+
+# A custom map for Up Your Arsenal's online play, checked and put over its base map.
+openrac_add_module(openrac_online_map assets/online_map openrac_assets_core openrac_assets_disc)
+openrac_add_module_tests(online_map openrac_online_map)
 
 openrac_add_module(openrac_media media openrac_assets)
 openrac_add_module_tests(media openrac_media)

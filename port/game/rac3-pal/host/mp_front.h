@@ -20,6 +20,8 @@ enum {
     RAC3_FRONT_COMMAND_ART = 1,
     RAC3_FRONT_MAP_PHOTO = 8,
     RAC3_FRONT_MAP_PLAN = 18,
+    RAC3_FRONT_CUSTOM_PHOTO = 0xF0, /* the room's own map (mp_custom_map.h), not the disc's */
+    RAC3_FRONT_CUSTOM_PLAN,
     RAC3_FRONT_TEXTURE = 0x100, /* a texture of the lobby's level */
 };
 

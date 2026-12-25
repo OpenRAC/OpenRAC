@@ -48,6 +48,7 @@ in [port/](../../port/README.md).
 | [MOD_API.md](MOD_API.md) | Adding a call to the mods' interface: where each part goes, naming, tests, the version |
 | [TEXTURE_PACKS.md](TEXTURE_PACKS.md) | Replacing the game's textures with your own pictures |
 | [SHARED_MAPS.md](SHARED_MAPS.md) | Maps made in OpenRAC Editor: adding one in the launcher, the file, the built-in player of their cutscenes ([CUTSCENE_FORMAT.md](https://git.openrac.dev/OpenRAC/openrac-editor/src/branch/main/docs/CUTSCENE_FORMAT.md)) and moving objects ([BEHAVIOUR_FORMAT.md](https://git.openrac.dev/OpenRAC/openrac-editor/src/branch/main/docs/BEHAVIOUR_FORMAT.md)) |
+| [MULTIPLAYER_MAPS.md](MULTIPLAYER_MAPS.md) | Players' own maps for Up Your Arsenal's online play: how they work, what keeps them safe, the file |
 | [HDR.md](HDR.md) | HDR output |
 | [speedrun/](speedrun/README.md) | Timing, LiveSplit, practice tools, save states, the game's speedrun meta |
 | [ANDROID.md](ANDROID.md) | The port and the launcher on Android; building and device tests in [port/android](../../port/android/README.md) |

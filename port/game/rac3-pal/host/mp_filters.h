@@ -37,6 +37,7 @@ typedef struct {
     int host_platform, host_input; /* -1 for a private or missing card. */
     int max_ping, voice_mode, remove_idle, denial;
     int map, mode; /* The map overlay and game mode from the advert. */
+    int custom;    /* The server's number of a custom map, 0 for one of the disc. */
 } mp_listing;
 
 /* LIST2 follows the v1 advert with this exact public suffix. Validate lengths
@@ -45,18 +46,23 @@ static inline size_t mp_listing_read(mp_listing* out, const uint8_t* data, size_
     if (size < 15) {
         return 0;
     }
+
     const int len = data[13] << 8 | data[14];
     const size_t n = len == 0xFFFF ? 0 : (size_t)len;
+
     if ((n && n != 64) || size < 15 + n || (data[4] & ~63) || data[5] > 1 || data[6] > 24
         || !data[7] || data[7] > 31 || !data[8] || data[8] > 63) {
         return 0;
     }
+
     for (size_t i = 0; i < n; ++i) {
         const int c = data[15 + i];
+
         if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
             return 0;
         }
     }
+
     memset(out, 0, sizeof *out);
     out->host_platform = out->host_input = -1;
     out->voice_mode = !!(data[4] & MP_VOICE);
@@ -70,6 +76,7 @@ static inline size_t mp_listing_read(mp_listing* out, const uint8_t* data, size_
     out->latency_ms = (int16_t)(data[11] << 8 | data[12]);
     memcpy(out->host_key, data + 15, n);
     out->host_key[n] = 0;
+
     return out->revision && out->host_ms >= -1 && out->latency_ms >= -1 ? 15 + n : 0;
 }
 
@@ -78,21 +85,26 @@ static inline size_t mp_listing_decode(
     mp_listing* out, const uint8_t* data, size_t size, int admin
 ) {
     const size_t used = mp_listing_read(out, data, size);
+
     if (!admin || !used) {
         return used;
     }
+
     const uint8_t* p = data + used;
+
     if (size - used < 7 || !((p[0] < 5 && p[1] < 6) || (p[0] == 255 && p[1] == 255))
         || (p[2] << 8 | p[3]) > 2000 || p[4] > 2 || !!p[4] != out->voice_mode || p[5] > 1
         || p[6] > 7) {
         return 0;
     }
+
     out->host_platform = p[0] == 255 ? -1 : p[0];
     out->host_input = p[1] == 255 ? -1 : p[1];
     out->max_ping = p[2] << 8 | p[3];
     out->voice_mode = p[4];
     out->remove_idle = p[5];
     out->denial = p[6];
+
     return used + 7;
 }
 
@@ -100,22 +112,27 @@ static inline size_t mp_listing_decode(
 static inline int mp_label_valid(const uint8_t* text, size_t size) {
     if (size >= 7 && size <= 22 && text[size - 6] == ' ' && text[size - 5] == '#') {
         size_t i = size - 4;
+
         while (i < size
                && ((text[i] >= '0' && text[i] <= '9') || (text[i] >= 'A' && text[i] <= 'F'))) {
             ++i;
         }
+
         if (i == size) {
             size -= 6;
         }
     }
+
     if (!size || size > 16 || text[0] == ' ' || text[size - 1] == ' ') {
         return 0;
     }
+
     for (size_t i = 0; i < size; ++i) {
         if (text[i] < 32 || text[i] > 126) {
             return 0;
         }
     }
+
     return 1;
 }
 
@@ -124,6 +141,7 @@ static inline int mp_advert_valid(
     int min, int max, int level, int rules, uint32_t packed, int status, int capacity
 ) {
     const int map = (packed >> 3) & 31;
+
     return map >= 1 && map <= 16 && min >= 0 && min <= capacity && min <= max && max > 0
            && max <= 24 && capacity > 0 && capacity <= 24 && level >= 0 && rules >= 0 && rules <= 2
            && ((packed >> 11) & 3) < 3 && status >= 0 && status <= 3;
@@ -150,6 +168,7 @@ enum {
 /* Bit sets on the wire. Card inputs 0-3 are pads, 4 is keyboard and mouse, 5 is touch. */
 static inline int mp_filter_inputs(int choice) {
     static const int masks[] = {63, 47, 16, 15, 32};
+
     return (unsigned)choice < 5 ? masks[choice] : 0;
 }
 
@@ -184,10 +203,12 @@ int mp_filter_protocol(int* lower, int* upper);
  * adjacent spectator password, host type or stack padding. */
 static inline void mp_password_read(char out[33], const uint8_t* field) {
     size_t n = 0;
+
     while (n < MP_PASSWORD_BYTES && field[n]) {
         out[n] = (char)field[n];
         ++n;
     }
+
     out[n] = 0;
 }
 

@@ -299,6 +299,9 @@ namespace {
 std::vector<std::string> g_destination_mounts;
 std::string g_campaign_mount;
 
+// What openrac_game_scene_dir points to.
+std::string g_scene_dir;
+
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 }  // namespace
 
@@ -311,6 +314,20 @@ const struct openrac_map_config* openrac_game_destinations = nullptr;
 unsigned openrac_game_destination_count = 0;
 int openrac_game_active_destination = -1;
 unsigned openrac_game_mods_generation = 0;
+const char* openrac_game_scene_dir = nullptr;
+
+void openrac_game_set_scene_dir(const char* dir) {
+    const std::string wanted = dir != nullptr ? dir : "";
+
+    // The same folder again, as for a rematch, must not read the level again.
+    if (wanted == g_scene_dir) {
+        return;
+    }
+
+    g_scene_dir = wanted;
+    openrac_game_scene_dir = g_scene_dir.empty() ? nullptr : g_scene_dir.c_str();
+    ++openrac_game_mods_generation;
+}
 
 void openrac_game_select_destination(int index) {
     // An index the registry does not hold is a caller's bug, so the program stops.

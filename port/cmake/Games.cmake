@@ -622,6 +622,11 @@ function(openrac_add_game config)
     if(MINGW)
       target_link_libraries(${target} PRIVATE winmm)
     endif()
+    # Up Your Arsenal's custom online maps, which its host C asks for (mp_map_store.h).
+    if(host MATCHES "(^|/|;)mp_custom_map[.]c(;|$)")
+      target_sources(${target} PRIVATE "${OPENRAC_GAME_DIR}/rac3-pal/mp_map_store.cpp")
+      target_link_libraries(${target} PRIVATE openrac_online_map)
+    endif()
     # The window: the renderer draws what the game holds in memory (game/common/frontend.h).
     if(TARGET openrac_scene_renderer AND TARGET openrac_platform AND NOT target MATCHES "-states$")
       target_sources(${target} PRIVATE "${OPENRAC_GAME_DIR}/common/frontend.cpp"

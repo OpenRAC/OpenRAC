@@ -7,9 +7,10 @@ The clients are hidden and muted, start from the boot screens with an empty memo
 profile, log in and are then pressed by script. Nothing leaves this computer: the server is the
 OpenRAC Server's jar on loopback ports.
 
-    online.py match --server-jar JAR --exe GAME --data DATA [--out DIR]
+    online.py match --server-jar JAR --exe GAME --data DATA [--out DIR] [--map FILE]
         One client hosts a Siege game from CREATE GAME, the other joins it from FIND GAME, both get
-        ready and the host starts. Fails unless both see both players in the match.
+        ready and the host starts. Fails unless both see both players in the match. FILE is a custom
+        map (docs/port/MULTIPLAYER_MAPS.md) that the server offers and the host plays.
 
     online.py serve --server-jar JAR [--ui FOLDER] [--out DIR]
         Starts a server that stays up (its port is printed). FOLDER holds pages of its own to try,
@@ -45,6 +46,10 @@ import menus
 # READY and START; the guest's through FIND GAME to the first game, then READY.
 HOST = "0:down,20:down,40:cross,160:circle,1200:start"
 GUEST = "0:down,520:cross,700:cross,1000:circle"
+# The same with the server's own map: MAP is CREATE GAME's second option, and the server's maps are
+# before the first of the disc's. The guest and the host wait for the download.
+HOST_MAP = "0:down,20:down,40:cross,100:down,130:left,200:circle,1500:start"
+GUEST_MAP = "0:down,560:cross,740:cross,1300:circle"
 MATCH_FRAMES = 2700
 # The room's players in the match (host/mp_netobj.c): how many this client drives and how many it
 # should.
@@ -110,12 +115,13 @@ def in_match(log: Path) -> bool:
 
 
 def match(a: argparse.Namespace) -> int:
-    server = menus.LocalServer(a.server_jar, a.java, a.out / "server")
+    host, guest = (HOST_MAP, GUEST_MAP) if a.map else (HOST, GUEST)
+    server = menus.LocalServer(a.server_jar, a.java, a.out / "server", custom_map=a.map)
     server.start()
     try:
         with ThreadPoolExecutor(2) as pool:
             runs = [pool.submit(play, name, spec, a, server.port)
-                    for name, spec in (("host", HOST), ("guest", GUEST))]
+                    for name, spec in (("host", host), ("guest", guest))]
             done = [run.result() for run in runs]
     finally:
         server.stop()
@@ -167,6 +173,9 @@ def main(argv: list[str]) -> int:
             p.add_argument("--timeout", type=float, default=300)
             p.add_argument("--ask-rules", action="store_true",
                            help="do not accept the server's rules beforehand: the game shows them")
+        if name == "match":
+            p.add_argument("--map", type=Path, metavar="FILE",
+                           help="a .openrac-map: the server offers it, the host plays it and the guest gets it")
         if name == "play":
             p.add_argument("name")
             p.add_argument("presses")

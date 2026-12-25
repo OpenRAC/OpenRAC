@@ -691,11 +691,13 @@ def free_port_block(base: int = 20000) -> int:
 class LocalServer:
     """The OpenRAC Server's jar, run on loopback ports of its own (hub and game server in one
     process, no accounts) with fresh state, and ended by its pid. `ui` is the folder with its menu
-    descriptions, none by default."""
+    descriptions, none by default; `custom_map` is the one map file it offers."""
 
-    def __init__(self, jar: Path, java: str, where: Path, ui: Path | None = None):
+    def __init__(self, jar: Path, java: str, where: Path, ui: Path | None = None,
+                 custom_map: Path | None = None):
         self.jar, self.java, self.where = jar, java, where
         self.ui = ui.resolve() if ui else where / "ui"
+        self.custom_map = custom_map
         self.proc: subprocess.Popen | None = None
         self.port = 0
 
@@ -713,6 +715,12 @@ class LocalServer:
             shutil.rmtree(self.where)
         (self.where / "ui").mkdir(parents=True)
         shutil.copyfile(defaults, self.where / ".env.defaults")
+        settings = {}
+        if self.custom_map:
+            (self.where / "maps").mkdir()
+            shutil.copy(self.custom_map, self.where / "maps")
+            # Nothing listens on that proxy: the maps of openrac.dev/mods stay out.
+            settings = {"CUSTOM_MAPS": "true", "JAVA_TOOL_OPTIONS": "-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=1"}
         self.port = free_port_block()
         with (self.where / "server.log").open("w") as log:
             self.proc = subprocess.Popen(
@@ -721,7 +729,7 @@ class LocalServer:
                  "--ui-directory", str(self.ui), "--debugging", "true"],
                 cwd=self.where, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                 # Its website takes any free ports, so that several servers can run at once.
-                env={**os.environ, "API_PORT": "0", "ADMIN_WEB_PORT": "0"})
+                env={**os.environ, "API_PORT": "0", "ADMIN_WEB_PORT": "0", **settings})
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
             if self.proc.poll() is not None:

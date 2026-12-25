@@ -68,9 +68,11 @@ static unsigned game_code(uint32_t code) {
     if (code > 32 && code < 127) {
         return code;
     }
+
     if (code == UNICODE_CAPITAL_OE || code == UNICODE_OE) {
         return code == UNICODE_OE ? GAME_OE : GAME_CAPITAL_OE;
     }
+
     if (code < 0xA1 || code > 0xFF) {
         return 0;
     }
@@ -647,9 +649,10 @@ int rac3_front_draw(void) {
     }
 
     /* The map a screen shows, over the menus' own picture and under every panel. */
-    rac3_backdrop_draw(
-        g_state.map_picture ? RAC3_BACKDROP_FIRST + g_state.map_picture - RAC3_FRONT_MAP_PHOTO : -1
-    );
+    const int own_map = g_state.map_picture == RAC3_FRONT_CUSTOM_PHOTO;
+    const int shown_map = own_map ? g_state.match.map : g_state.map_picture - RAC3_FRONT_MAP_PHOTO;
+
+    rac3_backdrop_draw(g_state.map_picture ? RAC3_BACKDROP_FIRST + shown_map : -1);
 
     const openrac_front_input input = read_input();
     const uint32_t sounds = openrac_front_frame(&g_state, &input);

@@ -626,6 +626,8 @@
 #define RAC3_LADDR_39_0x0025DDC0u 0x0025DEC0u
 /* the same instruction of the same code: func_L39_005B25C8 (NTSC-U func_L39_005B06C8) +0xE8, 1 of 1 places agree */
 #define RAC3_LADDR_39_0x0025F580u 0x0025F680u
+/* memory_slots_mp: NTSC-U's own name table (config/us/levels/names.tsv, level 39) */
+#define RAC3_LADDR_39_0x0025F680u 0x0025F780u
 /* coll_line hit record, between the verified +0x100 pairs at 0025F580 and 00268F00 */
 #define RAC3_LADDR_39_0x0025F740u 0x0025F840u
 /* the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree */

@@ -30,10 +30,12 @@ void draw_game(Front& front, Area area) {
     Ui& ui = front.ui();
     Painter& paint = front.paint();
     CommandBox commands(ui, area.cut_right(front.wide() ? 196.0f : 168.0f), 4);
+
     area.cut_right(theme::kGap);
     Area box = draw_text_box(ui, area);
 
     Area title = box.cut_top(theme::kRow);
+
     const float wide = paint.text(
         {title.x, title.y, title.w - 16.0f, title.h}, match.name, kNameText, theme::kBright
     );
@@ -57,6 +59,7 @@ void draw_game(Front& front, Area area) {
     const std::string host = say("Host: {0}", match.host_name);
     const std::string voice = match.voice[0] != 0 ? say("Voice: {0}", match.voice) : std::string();
     const float both = paint.width(host, kSmallText) + theme::kPad + paint.width(voice, kSmallText);
+
     paint.text(last, host, kSmallText, theme::kMuted);
 
     if (both <= last.w) {
@@ -65,6 +68,7 @@ void draw_game(Front& front, Area area) {
 
     if (state.voice_trouble[0] != 0 && box.h >= 14.0f) {
         Area line = box.cut_bottom(15.0f);
+
         paint.icon(Icon::MICROPHONE_OFF, line.cut_left(15.0f), 11.0f, theme::kWarning);
         paint.text(line, state.voice_trouble, kSmallText, theme::kWarning);
     }
@@ -84,6 +88,7 @@ void draw_game(Front& front, Area area) {
         }
     } else {
         const char* label = say(ready ? "NOT READY" : "READY");
+
         ui.focus_first(make_id(label));
 
         if (ui.command(
@@ -92,13 +97,16 @@ void draw_game(Front& front, Area area) {
             front.send(OPENRAC_FRONT_DO_READY);
         }
     }
+
     if (ui.command(commands.row(), say("INVITE PLAYER"), state.social != 0)) {
         front.show(Popup::INVITE);
     }
+
     if (ui.command(commands.row(), say("TEAM AND SKIN"))) {
         front.memory().person_seat = 0;
         front.show(Popup::PICKER);
     }
+
     if (ui.command(commands.row(), say("LEAVE GAME"))) {
         front.back();
     }
@@ -128,8 +136,20 @@ void draw_seat(
         paint.icon(Icon::CHECK, ready, 14.0f, theme::kFriend);
     }
 
-    paint.text(line.cut_right(columns.skin), person->skin_name, kBodyText, tone, Align::CENTRE);
+    const Area skin = line.cut_right(columns.skin);
+
+    // Who still gets the room's map shows how far that is where the skin stands.
+    if (has(*person, OPENRAC_FRONT_LOADING)) {
+        const std::string part = person->download < 0
+                                     ? std::string(say("No map"))
+                                     : say("Map {0}%", std::to_string(person->download));
+        paint.text(skin, part, kBodyText, theme::kWarning, Align::CENTRE);
+    } else {
+        paint.text(skin, person->skin_name, kBodyText, tone, Align::CENTRE);
+    }
+
     const Area team = line.cut_right(columns.team);
+
     draw_team(front, {team.middle_x(), team.middle_y()}, person->team, 10.0f);
 
     if (columns.ping > 0.0f) {
@@ -147,6 +167,7 @@ void draw_seat(
 
     Colour colour;
     const Icon mark = person_mark(*person, colour);
+
     paint.icon(mark, line.cut_left(16.0f), 13.0f, colour);
     line.cut_left(4.0f);
     draw_name(
@@ -155,6 +176,20 @@ void draw_seat(
         *person,
         has(*person, OPENRAC_FRONT_AWAY) ? theme::kMuted : name_colour(person->flags, lit)
     );
+}
+
+// What the room waits for before its map can be played, "" when everyone has it.
+std::string map_wait_text(const openrac_front_match& match) {
+    switch (match.map_wait) {
+        case OPENRAC_FRONT_MAP_OWN:
+            return say("Getting the map: {0}%", std::to_string(match.download));
+        case OPENRAC_FRONT_MAP_FAILED:
+            return say("Could not get the map. Trying again");
+        case OPENRAC_FRONT_MAP_OTHERS:
+            return say("Waiting for others to get the map");
+        default:
+            return "";
+    }
 }
 
 // The line under the table: how many are ready, or the seconds until the start.
@@ -177,15 +212,19 @@ void draw_footer(Front& front, Area line) {
 
     const std::string ready = say("READY {0}", of_text(match.ready, match.players));
     const bool all = match.players > 0 && match.ready >= match.players;
+
     line.cut_left(
         paint.text(line.inset(3.0f, 0.0f), ready, kHeadingText, all ? theme::kFriend : theme::kGold)
         + 14.0f
     );
 
+    const std::string map_wait = map_wait_text(match);
+
     // At 4:3 the newest line of talk stands here, with the way to the rest.
     if (!front.wide()) {
         const Item open = ui.item(make_id("open talk"), line);
         const float wide = paint.width(say("CHAT"), kHeadingText);
+
         paint.text(
             line.cut_right(wide + 3.0f),
             say("CHAT"),
@@ -194,20 +233,30 @@ void draw_footer(Front& front, Area line) {
         );
         const float cue = ui.prompt_width(14.0f, PRESS_CHAT);
         const Area place = line.cut_right(cue + 5.0f);
+
         ui.prompt({place.x, place.middle_y() - 7.0f}, 14.0f, PRESS_CHAT);
         line.cut_right(6.0f);
 
-        if (state.line_count > 0) {
+        if (!map_wait.empty()) {
+            paint.text(line, map_wait, kSmallText, theme::kWarning);
+        } else if (state.line_count > 0) {
             const openrac_front_line& last = state.lines[state.line_count - 1];
             const bool fresh = last.id > front.memory().seen_line;
+
             const std::string text = last.name[0] != 0 ? std::string(last.name) + ": " + last.text
                                                        : std::string(last.text);
             paint.text(line, text, kSmallText, fresh ? theme::kFriend : theme::kMuted);
         }
+
         if (open.chosen) {
             front.show(Popup::CHAT);
         }
 
+        return;
+    }
+
+    if (!map_wait.empty()) {
+        paint.text(line.inset(3.0f, 0.0f), map_wait, kSmallText, theme::kWarning, Align::RIGHT);
         return;
     }
 
@@ -229,14 +278,17 @@ void draw_staging(Front& front, Area body) {
     const bool wide = front.wide();
 
     Area top = body.cut_top(106.0f);
+
     body.cut_top(theme::kGap);
     const Area picture = top.cut_right(wide ? 236.0f : 150.0f);
+
     top.cut_right(theme::kGap);
     draw_game(front, top);
     draw_framed_picture(front, picture, state.map_picture);
 
     if (wide) {
         Area talk = body.cut_right(236.0f);
+
         body.cut_right(theme::kGap);
         talk = draw_heading(
             ui,
@@ -245,6 +297,7 @@ void draw_staging(Front& front, Area body) {
             front.memory().team_chat ? say("Your team") : say("Everyone")
         );
         const Area entry = talk.cut_bottom(23.0f);
+
         talk.cut_bottom(4.0f);
         draw_chat_lines(front, talk, "room talk");
         draw_chat_entry(front, entry, "room entry");
@@ -255,12 +308,15 @@ void draw_staging(Front& front, Area body) {
     const Columns columns = wide ? Columns{22.0f, 98.0f, 80.0f, 44.0f, 36.0f}
                                  : Columns{24.0f, 96.0f, 80.0f, 46.0f, 40.0f};
     Area table = draw_box(ui, body);
+
     draw_footer(front, table.cut_bottom(23.0f));
     table.cut_bottom(3.0f);
     Area head = Area{table.x, table.y, table.w, theme::kRow}.inset(theme::kPad * 0.35f, 0.0f);
     const Area rows = draw_heading(ui, table, "");
+
     head.cut_right(columns.ready);
     constexpr TextStyle kColumn{Font::WIDE, 13.0f};
+
     paint.text(
         head.cut_right(columns.skin).inset(3.0f, 0.0f),
         say("SKIN"),
@@ -280,6 +336,7 @@ void draw_staging(Front& front, Area body) {
     );
 
     ListSpec spec;
+
     spec.name = "seats";
     spec.count = std::max(state.people_count, std::clamp(match.most, 1, 10));
     spec.pitch = std::min(theme::kRow, rows.h / 8.0f);
@@ -316,6 +373,7 @@ void draw_staging(Front& front, Area body) {
         ui.sound(SOUND_SELECT);
         front.send(OPENRAC_FRONT_DO_READY);
     }
+
     if (ui.take(PRESS_START) && match.host != 0) {
         ui.sound(match.can_start != 0 ? SOUND_SELECT : SOUND_DENIED);
 
@@ -323,9 +381,11 @@ void draw_staging(Front& front, Area body) {
             front.send(OPENRAC_FRONT_DO_START);
         }
     }
+
     if (ui.take(PRESS_SQUARE)) {
         front.show(Popup::QUICK);
     }
+
     if (ui.take(PRESS_CHAT)) {
         if (wide) {
             ui.focus(make_id("room entry"));
@@ -340,6 +400,7 @@ void draw_staging(Front& front, Area body) {
                                                               : say("OPEN CARD");
     // At 4:3 the longer words do not fit beside QUICK CHAT.
     const char* unready = wide ? "NOT READY" : "UNREADY";
+
     ui.hints(
         {{PRESS_ACCEPT, choose},
          {PRESS_CIRCLE, say(ready ? unready : "READY"), match.can_ready != 0},
@@ -381,9 +442,11 @@ void draw_picker_popup(Front& front) {
             }
 
             const Area cell = strip.cut_left(wide).inset(2.0f, 1.0f);
+
             const Item it =
                 ui.item(make_id("team", static_cast<std::uint64_t>(team)), cell, true, false);
             const bool mine = own->team == team;
+
             const auto count_on = std::count_if(
                 state.people, state.people + state.people_count, [team](const auto& person) {
                     return person.team == team;
@@ -397,6 +460,7 @@ void draw_picker_popup(Front& front) {
 
             draw_team(front, {cell.x + 13.0f, cell.middle_y()}, team, 10.0f);
             Area words = cell.inset(theme::kPad, 0.0f);
+
             words.cut_left(15.0f);
             paint.text(
                 words.cut_right(12.0f),
@@ -418,6 +482,7 @@ void draw_picker_popup(Front& front) {
     }
 
     ListSpec spec;
+
     spec.name = "skins";
     spec.count = state.skin_count;
     spec.key = [&state](int n) {

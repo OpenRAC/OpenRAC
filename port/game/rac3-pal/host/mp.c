@@ -32,6 +32,7 @@
 #include "game/common/lib/guest_format.h"
 #include "game/common/lib/wad_routine.h"
 #include "mp/game_protos.h"
+#include "mp_custom_map.h"
 #include "mp_log.h"
 #include "mp_room.h"
 #include "mp_wide.h"
@@ -169,6 +170,7 @@ void mp_func_0012D318(unsigned int path, int argc, unsigned int argv) {
  * ...): mp_maps.c, render.c's level 39 copies). */
 unsigned int mp_func_00192F68(void) {
     const int level = GREF(int32_t, MP_LEVEL);
+
     /* func_00192F68 can also reload the same map or return to the menus.
      * Cover the blocking copy even if there was no new START transition. */
     mp_net_loading(1);
@@ -200,10 +202,14 @@ unsigned int mp_func_00192F68(void) {
 
     rac3_program_set_overlay(overlay);
     rac3_mp_wide_program_reset(overlay);
+    mp_custom_level(overlay);
+
     if (overlay < MP_MAPS_FIRST) {
         mp_net_loading(0);
     }
+
     rac3_pal60_program(overlay == OPENRAC_OVERLAY_EXE ? RAC3_PAL60_MP_BOOT : overlay);
+
     /* Look up the entry after selecting the overlay, before func_001932A0 calls it. The
      * speed flag is the one func_L39_005A12B8 will see when it loads the level. */
     if (overlay >= MP_MENUS_LEVEL && mp_net_log()) {
@@ -218,6 +224,7 @@ unsigned int mp_func_00192F68(void) {
             GREF(int32_t, RAC3_LADDR(39, 0x001A5810u))
         );
     }
+
     fprintf(stderr, "[info] rac3: multiplayer: next program %d, entry 0x%08x\n", overlay, entry);
 
     return entry;

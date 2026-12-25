@@ -607,11 +607,12 @@ def contract_stems(root):
     """The names of the C contract headers, without `.h`.
 
     The contract directories also hold C++ headers of the runtime (memory.h, elf.h); those open
-    a namespace and are not contracts.
+    a namespace and are not contracts. A game's host headers count too: its host C calls C++ that
+    needs the port's modules through one.
     """
     stems = set()
-    for directory in CONTRACT_DIRS:
-        folder = root / directory
+    folders = [root / directory for directory in CONTRACT_DIRS]
+    for folder in folders + sorted(root.glob("port/game/*/host")):
         if not folder.is_dir():
             continue
         for entry in folder.glob("*.h"):

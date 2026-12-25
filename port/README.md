@@ -90,6 +90,7 @@ Its sources, shaders, tools and tests are in [`polaris/enhanced/`](polaris/enhan
 | [materials/](materials/README.md) | CPU-only material catalogs, override resolution and shared validation |
 | [viewer/](viewer/README.md) | `openrac-viewer`: one extracted level with a free camera |
 | [assets/](assets) | Readers for the disc and its level, picture and sound data |
+| [assets/online_map/](assets/online_map/README.md) | Players' own maps for Up Your Arsenal's online play: the file, its checks, the changed level |
 | [audio/](audio/README.md), [media/](media/README.md) | The sound engine; the movie decoder |
 | [extract/](extract/README.md) | `openrac-extractor`: sets a game up from the player's disc |
 | [android/](android/README.md) | The Android build |

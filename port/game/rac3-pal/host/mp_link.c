@@ -10,6 +10,7 @@
  * (`server_clock`). Takes no part in what a packet means: mp_packets.c dispatches them. The game
  * never sees these links: the Medius and DME stand-ins (mp_lobby.c, mp_dme.c) write to them. */
 
+#include "mp_custom_map.h"
 #include "mp_fairplay.h"
 #include "mp_net_internal.h"
 #include "mp_text.h"
@@ -93,6 +94,7 @@ void mp_net_srv_begin(int id, int opcode) {
         );
         mp_net_link_close(tx);
     }
+
     tx->frame = tx->out_len;
     tx->out_len += 4;
     tx->out[tx->out_len++] = (uint8_t)id;
@@ -165,18 +167,23 @@ static pthread_mutex_t pulse_lock = PTHREAD_MUTEX_INITIALIZER;
 /* Finish a short TIME write before any foreground frame is allowed on the stream. */
 static int pulse_flush(void) {
     static const uint8_t time_zero[13] = {0, 0, 0, 9, PACKET_TIME};
+
     if (pulse.failed) {
         return 0;
     }
+
     while (pulse.pending) {
         const int n = openrac_transport_write(
             srv.stream, time_zero + sizeof time_zero - pulse.pending, pulse.pending
         );
+
         if (n <= 0) {
             return n;
         }
+
         pulse.pending -= (size_t)n;
     }
+
     return 1;
 }
 
@@ -186,6 +193,7 @@ static DWORD WINAPI pulse_main(LPVOID unused) {
 static void* pulse_main(void* unused) {
 #endif
     (void)unused;
+
     for (;;) {
 #ifdef _WIN32
         Sleep(100);
@@ -194,19 +202,24 @@ static void* pulse_main(void* unused) {
         nanosleep(&wait, NULL);
 #endif
         PULSE_LOCK();
+
         if (pulse.stop) {
             PULSE_UNLOCK();
             return 0;
         }
+
         const int64_t now = mp_net_host_ms();
+
         if (pulse.active && !pulse.busy && !pulse.pending && now - pulse.last >= KEEP_ALIVE_MS) {
             pulse.pending = 13;
             pulse.last = now;
         }
+
         if (!pulse_flush()) {
             pulse.failed = 1;
             pulse.active = 0;
         }
+
         PULSE_UNLOCK();
     }
 }
@@ -224,6 +237,7 @@ void mp_net_heartbeat_start(void) {
     if (srv.stream == NULL) {
         return;
     }
+
     if (pulse.running) {
         PULSE_LOCK();
         pulse.active = 1;
@@ -231,6 +245,7 @@ void mp_net_heartbeat_start(void) {
         PULSE_UNLOCK();
         return;
     }
+
     pulse.active = 1;
     pulse.last = mp_net_host_ms();
     pulse.busy = srv.out_len != 0;
@@ -253,6 +268,7 @@ static void pulse_stop(void) {
     if (!pulse.running) {
         return;
     }
+
     PULSE_LOCK();
     pulse.stop = 1;
     PULSE_UNLOCK();
@@ -271,16 +287,22 @@ static int stream_write(net_link* l, const uint8_t* bytes, size_t length) {
     if (l != &srv || !pulse.running) {
         return openrac_transport_write(l->stream, bytes, length);
     }
+
     PULSE_LOCK();
     int n = pulse_flush();
+
     if (n > 0) {
         n = openrac_transport_write(l->stream, bytes, length);
     }
+
     pulse.busy = n <= 0 || (size_t)n < length;
+
     if (n > 0) {
         pulse.last = mp_net_host_ms();
     }
+
     PULSE_UNLOCK();
+
     return n;
 }
 
@@ -288,14 +310,18 @@ static int stream_write(net_link* l, const uint8_t* bytes, size_t length) {
  * while the game thread is advancing a handshake or processing a record. */
 int mp_net_link_read(net_link* l) {
     const int shared = l == &srv && pulse.running;
+
     if (shared) {
         PULSE_LOCK();
+
         if (pulse.failed) {
             PULSE_UNLOCK();
             return 0;
         }
     }
+
     const int n = openrac_transport_read(l->stream, l->in + l->in_len, LINK_IN - l->in_len);
+
     if (!l->negotiated && openrac_transport_protocol(l->stream)) {
         l->negotiated = 1;
         rac3_mp_log(
@@ -304,33 +330,42 @@ int mp_net_link_read(net_link* l) {
             openrac_transport_protocol(l->stream)
         );
     }
+
     if (shared) {
         PULSE_UNLOCK();
     }
+
     return n;
 }
 
 /* Closes the link's socket and marks it failed, dropping the output it had not sent. */
 void mp_net_link_close(net_link* l) {
     int held = 0;
+
     if (l == &srv) {
         pulse_stop();
         held = mp_resume_drop();
+
         if (!held) {
             mp_chat_close();
         }
+
         l->chat = l->notices = 0;
         l->state_relay = 0;
     }
+
     /* A link that never connected has no socket to close. */
     if (l->stream != NULL) {
         l->failure = openrac_transport_error(l->stream);
+
         if (l->failure) {
             rac3_mp_log("[warning] rac3: online: %s\n", l->failure);
+
             if (l == &hub) {
                 rac3_mp_ui_game_notice_detail(TEXT_CONNECTION_FAILED, l->failure);
             }
         }
+
         openrac_transport_close(l->stream);
     }
 
@@ -362,6 +397,7 @@ void mp_net_srv_close(void) {
     if (net_login.direct || net_login.hubless) {
         mp_net_stats_forget();
     }
+
     mp_net_party_leave();
     mp_net_link_flush(&srv);
     mp_net_link_close(&srv);
@@ -482,12 +518,16 @@ void mp_net_link_flush(net_link* l) {
 
     if (!l->paced && sent) {
         size_t boundary = sent == l->out_len ? sent : l->partial;
+
         while (boundary < sent) {
             reader r = {l->out + boundary, l->out_len - boundary};
+
             boundary += 4 + (uint32_t)mp_net_rd_i32(&r);
         }
+
         l->partial = boundary - sent;
     }
+
     memmove(l->out, l->out + sent, l->out_len - sent);
     l->out_len -= sent;
     l->head = end - sent;
@@ -503,6 +543,7 @@ int mp_net_srv_room(size_t n) {
         mp_net_link_close(&srv);
         return 0;
     }
+
     return srv.stream != NULL;
 }
 
@@ -515,11 +556,14 @@ int mp_net_split_address(
     const char* colon = strchr(text, ':');
     const char* end = text + strlen(text);
     const char* service = NULL;
+
     if (*text == '[') {
         end = strchr(++text, ']');
+
         if (!end || (end[1] && end[1] != ':')) {
             return 0;
         }
+
         if (end[1]) {
             service = end + 2;
         }
@@ -529,19 +573,25 @@ int mp_net_split_address(
     }
     /* Reject excess input before copying. A truncated prefix can name a different peer. */
     const size_t length = (size_t)(end - text);
+
     if (!length || length >= host_size || (length > 253 && text[253] != '.')) {
         return 0;
     }
+
     if (service) {
         const size_t n = strlen(service);
+
         if (!n || n > 5 || n >= port_size || strspn(service, "0123456789") != n || atoi(service) < 1
             || atoi(service) > 65535) {
             return 0;
         }
+
         memcpy(port, service, n + 1);
     }
+
     memcpy(host, text, length);
     host[length] = 0;
+
     return 1;
 }
 
@@ -558,20 +608,26 @@ static int mods_loaded(const char* link) {
 
     for (;;) {
         const struct openrac_online_mod mod = openrac_game_online_mod(index);
+
         if (!mod.id) {
             break;
         }
+
         const size_t used = strlen(message);
         const char* name = mod.name && *mod.name ? mod.name : mod.id;
+
         if (mp_net_log()) {
             rac3_mp_log("[warning] rac3: login mod link=%s id=%s\n", link, mod.id);
         }
+
         snprintf(message + used, sizeof message - used, "%s%s", index ? ", " : "", name);
         ++index;
     }
+
     if (index) {
         rac3_mp_ui_game_notice_detail(TEXT_LOGIN_FAILED, message);
     }
+
     return index != 0;
 }
 
@@ -580,11 +636,13 @@ static int mods_loaded(const char* link) {
 int mp_net_link_open(net_link* l, const char* host, const char* port, const char* name) {
     const char* what = l == &hub ? "hub" : "game server";
     const char* plain = openrac_env_string("OPENRAC_PLAIN_SERVER");
+
     l->failure = NULL;
     l->refusal[0] = 0;
     l->refusal_text = 0;
     l->negotiated = 0;
     l->login = LOGIN_OFFER;
+
     if (mods_loaded(what)) {
         l->state = -1;
         return 0;
@@ -597,14 +655,18 @@ int mp_net_link_open(net_link* l, const char* host, const char* port, const char
     snprintf(l->host, sizeof l->host, "%s", host);
     l->port = atoi(port);
     l->stream = openrac_transport_connect(host, port, CONNECT_WAIT_MS, plain, &l->ticket);
+
     if (!l->stream) {
         rac3_mp_log("[warning] rac3: online: cannot connect to the %s\n", what);
         l->state = -1;
         return 0;
     }
+
     if (l == &srv) {
         mp_resume_endpoint(host, port);
+        mp_custom_link_opened();
     }
+
     l->alive_ms = 0;
     l->head = 0;
     l->partial = 0;
@@ -626,11 +688,12 @@ int mp_net_link_open(net_link* l, const char* host, const char* port, const char
         EXT_RESULTS | EXT_FILTERS
         | (l == &srv ? EXT_SECURE_UDP | EXT_VOICE | EXT_RELAY_STATE | EXT_PING | EXT_FAIRPLAY
                            | EXT_NOTICES | EXT_ROOMS | EXT_INVITES | EXT_ADMIN | EXT_SCORE_PING
-                           | EXT_MODERATOR | EXT_VOICE_MUTE | EXT_QUICK_MATCH
+                           | EXT_MODERATOR | EXT_VOICE_MUTE | EXT_QUICK_MATCH | EXT_MAPS
                      : 0);
     const int flags = (l == &srv ? CLIENT_RESUMES : 0) | CLIENT_SLOTS | CLIENT_KEEPS_ALIVE
                       | CLIENT_KEYS | CLIENT_INTEGRITY | CLIENT_POLICY | CLIENT_CHAT
                       | CLIENT_EXTENDED;
+
     if (mp_net_log()) {
         rac3_mp_log(
             "[info] rac3: hello link=%s city=%d flags=%d extensions=%d\n",
@@ -640,12 +703,14 @@ int mp_net_link_open(net_link* l, const char* host, const char* port, const char
             extensions
         );
     }
+
     tx = l;
     mp_net_srv_begin(PACKET_HELLO, -1);
     mp_net_srv_text(NET_VERSION);
     /* The hub may have added a public tag. The city assigns it again after proof. */
     const size_t length = strlen(name);
     char base[17];
+
     if (!mp_label_valid((const uint8_t*)name, length)) {
         name = "Player";
     } else if (length > 16) {
@@ -776,15 +841,19 @@ int mp_net_field(reader* r, char* out, size_t capacity) {
     if (r->n < 2) {
         return 0;
     }
+
     const int size = mp_net_rd_u16(r);
     const size_t n = size == 65535 ? 0 : (size_t)size;
+
     if (n >= capacity || n > r->n || memchr(r->p, 0, n)) {
         return 0;
     }
+
     memcpy(out, r->p, n);
     out[n] = 0;
     r->n -= n;
     r->p += n;
+
     return 1;
 }
 

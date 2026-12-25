@@ -118,6 +118,12 @@ extern unsigned openrac_game_mods_generation;
 /* Makes destination `index` the active one (-1: the campaign), with its map and mods folder. An
  * index outside the registry ends the program through openrac_game_crash. */
 void openrac_game_select_destination(int index);
+
+/* The folder of the custom online map being played, or NULL. Only the drawn level comes from it, as
+ * from openrac_game_mods_dir; the disc and the sounds stay the game's. */
+extern const char* openrac_game_scene_dir;
+/* Sets that folder to a copy of `dir` (NULL: none). The level is read again only when it changed. */
+void openrac_game_set_scene_dir(const char* dir);
 /* The folder destination `index`'s files are read from, or NULL for none. */
 const char* openrac_game_destination_dir(int index);
 
@@ -180,8 +186,8 @@ struct openrac_chat_member {
     int32_t game_id; /* Medius id shown in Players and Player Details. */
     int client, team, muted;
     int ping_ms_plus_one; /* Zero until the server has measured this session. */
-    unsigned ping_muted; /* One bit per local player on this console. */
-    int voice, speaking; /* 0 absent, 1 ineligible, 2 eligible. Speaking is local playout. */
+    unsigned ping_muted;  /* One bit per local player on this console. */
+    int voice, speaking;  /* 0 absent, 1 ineligible, 2 eligible. Speaking is local playout. */
     char name[129];
     struct openrac_player_card card;
 };
@@ -357,9 +363,11 @@ extern struct openrac_online_session openrac_online;
 /* Seconds left on a server voice mute. Zero permits capture and -1 waits for the server. */
 static inline int openrac_voice_mute_seconds(int64_t now) {
     const struct openrac_voice_scene* voice = &openrac_online.voice;
+
     if (voice->game_muted || voice->mute_until < 0) {
         return -1;
     }
+
     return voice->mute_until > now ? (int)((voice->mute_until - now + 999) / 1000) : 0;
 }
 

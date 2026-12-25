@@ -6,6 +6,7 @@
 
 #include "mp_blake2b.h"
 #include "mp_fairplay.h"
+#include "mp_map_store.h"
 #include "mp_net_internal.h"
 #include "openrac/game_host.h"
 
@@ -60,11 +61,13 @@ static const struct map_tables integrity_maps[] = {
  * Only append the named scalar fields, in guest (little-endian) representation.
  * Each pass covers the rules and every weapon. The server rotates through five
  * interleaved groups of class IDs and the corresponding regional damage globals.
- * 10 + 2 + 33 + 25 * 25 + 30 * 4 fits 800 even on the largest map. */
+ * 10 + 2 + 33 + 25 * 25 + 30 * 4 fits 800 even on the largest map.
+ * A custom map adds its own proof (mp_map_store.h), so players with other files do not agree. */
 static void integrity_hash(uint8_t reply[32], const uint8_t challenge[42], int map, gaddr gs) {
     const struct map_tables* tables = &integrity_maps[map - 40];
     const unsigned sample = challenge[1];
-    uint8_t data[800];
+    uint8_t data[800 + RAC3_MAP_PROOF];
+
     memcpy(data, challenge, 10);
     data[10] = (uint8_t)map;
     data[11] = (uint8_t)rac3_mp_fix_flags();
@@ -72,8 +75,10 @@ static void integrity_hash(uint8_t reply[32], const uint8_t challenge[42], int m
     memcpy(data + 14, G(gs + 0x180), 30);
     data[44] = GREF(uint8_t, gs + 0x19F);
     unsigned n = 45;
+
     for (unsigned i = 0; i < 25; ++i) {
         const gaddr item = tables->gadgets + 128 * i;
+
         memcpy(data + n, G(item + 4), 4); /* primary and secondary classes */
         data[n + 4] = GREF(uint8_t, item + 8);
         data[n + 5] = GREF(uint8_t, item + 11);
@@ -83,10 +88,16 @@ static void integrity_hash(uint8_t reply[32], const uint8_t challenge[42], int m
         memcpy(data + n + 17, G(item + 0x30), 8);
         n += 25;
     }
+
     for (unsigned i = sample; i < tables->class_count; i += 5) {
         memcpy(data + n, G(tables->classes + i * 12), 4);
         n += 4;
     }
+
+    if (rac3_map_store_proof(data + n)) {
+        n += RAC3_MAP_PROOF;
+    }
+
     mp_blake2b(reply, challenge + 10, data, n);
 #ifdef RAC3_PAL
     data[11] = 1;
@@ -101,21 +112,27 @@ static void integrity_hash(uint8_t reply[32], const uint8_t challenge[42], int m
  * work and never follow a server-provided address or length. */
 void mp_net_integrity_receive(reader* r) {
     struct integrity_check* check = &room.integrity;
+
     if (!r->n) {
         return;
     }
+
     const int op = mp_net_rd_u8(r);
+
     /* As for STATE_GENERATION, TLS can get ahead of a late join's queued INFO/SLOTS. */
     if (op == FAIR_GENERATION && (r->n == 4 || (r->n == 5 && r->p[4] <= 1))) {
         if (room.in || lobby.join_waiting || lobby.create_waiting) {
             mp_fairplay_start((uint32_t)mp_net_rd_i32(r));
             dme.fair_activity = dme.fair_generation && r->n && mp_net_rd_u8(r);
         }
+
         return;
     }
+
     if (!room.in) {
         return;
     }
+
     if (op == 3 && r->n == 8 && !memcmp(r->p, check->challenge + 2, 8)) {
         check->waiting = check->pending = 0;
     } else if ((op == 0 || op == 1) && r->n == sizeof check->challenge && r->p[0] == 1
@@ -134,16 +151,20 @@ void mp_net_integrity_receive(reader* r) {
  * the hero barrier for the first vote. Periodic checks never stop the map. */
 int mp_net_integrity_ready(gaddr settings) {
     struct integrity_check* check = &room.integrity;
+
     if (check->pending) {
         const int map = openrac_game_loaded_overlay();
+
         if (map >= 40 && map <= 55 && mp_net_srv_room(46)) {
             uint8_t digests[32];
+
             integrity_hash(digests, check->challenge, map, settings);
             mp_net_srv_begin(PACKET_INTEGRITY, 2);
             mp_net_srv_bytes(check->challenge + 2, 8);
             mp_net_srv_bytes(digests, sizeof digests);
             mp_net_srv_end();
             check->pending = 0;
+
             if (mp_net_log()) {
                 rac3_mp_log(
                     "[info] rac3: integrity reply session=%d client=%d map=%d sample=%d flags=%d\n",
@@ -156,5 +177,6 @@ int mp_net_integrity_ready(gaddr settings) {
             }
         }
     }
+
     return !check->waiting;
 }

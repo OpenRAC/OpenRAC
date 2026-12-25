@@ -28,6 +28,7 @@
 #include "frame_list_owner.h"
 #include "game/common/lib/wad_routine.h"
 #include "mp/game_protos.h"
+#include "mp_custom_map.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/picture.h"
@@ -114,6 +115,8 @@ static inline int wad_decompress(int source, int destination) {
 
     rac3_pal60_settings((gaddr)source, (gaddr)destination, RAC3_PAL60_MP_BUFFER);
 
+    mp_custom_unpacked((gaddr)source, (gaddr)destination, written);
+
     return written;
 }
 
@@ -124,6 +127,7 @@ static inline int wad_decompress(int source, int destination) {
  * the single-player levels' are (screen.c). */
 static Rac3Glow map_glow(void) {
     const Rac3Glow g = {L39(MAP_GLOW_WORD), L39(MAP_GLOW_BLUR), L39(MAP_LIST_POINTER)};
+
     return g;
 }
 
@@ -293,6 +297,7 @@ static float s_view_aspect = 0.0f;
 
 float rac3_view_wider(void) {
     const gaddr context = L39(MAP_VIEW_CONTEXT);
+
     const float tan_x = GREF(float, context + VIEW_TAN_X),
                 tan_y = GREF(float, context + VIEW_TAN_Y);
 

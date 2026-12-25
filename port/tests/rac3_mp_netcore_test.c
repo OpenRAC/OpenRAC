@@ -72,6 +72,7 @@ int mp_func_L39_006D4ED8__game(int, int, int, int, int, int, int);
 #pragma GCC diagnostic ignored "-Wshadow"
 #include "../game/rac3-pal/host/mp_cities.c"
 #pragma GCC diagnostic pop
+#include "../game/rac3-pal/host/mp_custom_map.c"
 #include "../game/rac3-pal/host/mp_dme.c"
 #include "../game/rac3-pal/host/mp_filters.c"
 
@@ -108,6 +109,7 @@ int openrac_transport_read(openrac_transport* stream, uint8_t* data, size_t size
     if (stream->socket >= 0 && stream->blocked == 2) {
         return (int)recv(stream->socket, data, size > 3 ? 3 : size, 0);
     }
+
     return -1;
 }
 
@@ -141,6 +143,7 @@ const char* openrac_transport_certificate(const openrac_transport* stream) {
 /* The disc's table of two-byte letters, with one of them. */
 const uint16_t* rac3_front_letters(void) {
     static const uint16_t letters[256] = {[0xE9] = 0x8011};
+
     return letters;
 }
 
@@ -229,6 +232,7 @@ openrac_transport* openrac_transport_connect(
     (void)plain;
     (void)ticket;
     assert(expected_link);
+
     return expected_link;
 }
 
@@ -262,6 +266,7 @@ void openrac_game_set_option(const char* key, int value) {
             return;
         }
     }
+
     assert(0);
 }
 
@@ -271,12 +276,15 @@ int openrac_game_option(const char* key, int fallback) {
             return saved_options[i];
         }
     }
+
     if (!strcmp(key, "game_quiet_8")) {
         return quiet_mask;
     }
+
     if (!strcmp(key, "game_quick_only")) {
         return test_quick;
     }
+
     return !strcmp(key, "game_voice") ? test_voice : fallback;
 }
 
@@ -286,8 +294,10 @@ static int events[512], event_count, unit_created;
 gaddr openrac_guest_static(uint32_t size) {
     static gaddr next = 0x300000;
     gaddr result = next;
+
     next += (size + 15u) & ~15u;
     assert(next < sizeof memory);
+
     return result;
 }
 
@@ -300,7 +310,9 @@ gaddr rac3_mp_wide_player(int slot) {
     if (test_voice) {
         return slot == 23 ? 0x500000 : 0;
     }
+
     const gaddr base = mp_net_map_players();
+
     return base && slot >= 0 && slot < 8 ? GREF(gaddr, base + 4u * (unsigned)slot) : 0;
 }
 
@@ -351,10 +363,13 @@ static char social_command[512];
 
 int openrac_player_social(const char* command, char* answer, size_t capacity) {
     snprintf(social_command, sizeof social_command, "%s", command);
+
     if (!social_answer) {
         return 0;
     }
+
     snprintf(answer, capacity, "%s", social_answer);
+
     return 1;
 }
 
@@ -400,9 +415,11 @@ void rac3_mp_wide_object(gaddr addr) {
 gaddr rac3_mp_wide_settings(uint32_t offset, int slot) {
     assert(slot >= 0 && slot < width);
     int stride = !offset ? 16 : offset == 0x80 ? 8 : offset < 0x110 ? 2 : 4;
+
     if (slot >= 8) {
         return 0x57000 + 4 * offset + (slot - 8) * stride;
     }
+
     return GREF(gaddr, SETTINGS) + offset + slot * stride;
 }
 
@@ -412,6 +429,7 @@ int rac3_mp_wide_mode_copy(uint32_t offset, int first, int count, uint8_t* bytes
     (void)count;
     (void)bytes;
     (void)out;
+
     return 0;
 }
 
@@ -482,6 +500,7 @@ struct openrac_online_mod openrac_game_online_mod(unsigned index) {
     if (index >= (unsigned)mod_count) {
         return (struct openrac_online_mod){0};
     }
+
     return index ? (struct openrac_online_mod){"data", "Map pack"}
                  : (struct openrac_online_mod){"input", "Extra pad"};
 }
@@ -531,7 +550,9 @@ int rac3_mp_ui_news(int i, char* out, size_t size) {
     if (i < 0 || i >= 8 || !news_texts[i]) {
         return 0;
     }
+
     snprintf(out, size, "%s", news_texts[i]);
+
     return 1;
 }
 
@@ -544,9 +565,11 @@ static int native_departure;
 static void membership(int args) {
     assert(GREF(gaddr, args + 4) == dme.conn);
     const int client = GREF(int, args + 8);
+
     events[event_count++] = GREF(int, args) == 1 ? -client : client;
     /* net_client_event: a host that loses slot zero's player raises START there. */
     const gaddr settings = GREF(gaddr, SETTINGS);
+
     if (native_departure && GREF(int, args) == 1 && GREF(int16_t, settings + 0xE0) == client) {
         GREF(int16_t, settings + 0xE0) = -1;
         GREF(int16_t, settings + 0xF0) = 7;
@@ -591,7 +614,9 @@ static void dispatch(int transport, int conn, int client, int buf, int length) {
     assert(transport == 1 && (gaddr)conn == dme.conn && client == 1);
     assert(length >= 3 && GREF(uint8_t, buf) == 2);
     const int channel = GREF(uint8_t, buf + 1);
+
     events[event_count++] = channel;
+
     if (channel == CHANNEL_UNIT_MESSAGE && GREF(uint8_t, buf + 10) == 1) {
         /* func_L39_0066C370 prepends every update, even with an occupied inbox. */
         assert(unit_created);
@@ -602,6 +627,7 @@ static void dispatch(int transport, int conn, int client, int buf, int length) {
 static void attach(int player_address) {
     assert((gaddr)player_address == net_player(1));
     const gaddr hero = 0x64000;
+
     GREF(gaddr, mp_net_map_players() + 4) = hero;
     GREF(int, hero + 0x2544) = 1;
     GREF(gaddr, hero + 0x2558) = player_address;
@@ -614,19 +640,25 @@ static int dispatches;
 static int lobby_dispatch(int a, int b, int c, int buf, int length, int end) {
     assert(!(a || b || c || end));
     const uint8_t* reply = G(buf);
+
     assert(reply[0] == 1);
+
     if (dispatches < 16) {
         assert(length == 130 && reply[1] == 0x3c && !get32(reply + 2 + 0x3c));
         assert(!strcmp((const char*)reply + 2 + 0x40, "N0000R"));
+
         if (!dispatches) {
             uint8_t request[0x6c] = {0};
+
             mp_net_lobby_request(1, 0x98, request, sizeof request);
         }
     } else {
         assert(length == 94 && reply[1] == 0x99);
         assert(get32(reply + 2 + M_STATUS) == (dispatches == 17 ? M_SUCCESS : -0x3c7));
     }
+
     dispatches++;
+
     return length - 2;
 }
 
@@ -662,6 +694,49 @@ openrac_host_fn openrac_guest_function(gaddr addr) {
     }
 }
 
+/* The custom map store: what it was asked to get, and how far the test says it is. */
+static rac3_map_offer wanted_map;
+static int map_state;
+
+void rac3_map_store_want(const rac3_map_offer* offer) {
+    wanted_map = *offer;
+}
+
+void rac3_map_store_forget(void) {
+    memset(&wanted_map, 0, sizeof wanted_map);
+    map_state = 0;
+}
+
+int rac3_map_store_state(void) {
+    return map_state;
+}
+
+int rac3_map_store_enter(int level) {
+    return level == wanted_map.base && map_state == RAC3_MAP_READY;
+}
+
+int rac3_map_store_proof(uint8_t proof[RAC3_MAP_PROOF]) {
+    (void)proof;
+    return 0;
+}
+
+void rac3_map_store_gameplay(uint8_t* file, size_t size, size_t room_for) {
+    (void)size;
+    (void)room_for;
+    file[0] = 1;
+}
+
+size_t rac3_map_store_ground(
+    const uint8_t* header, const uint8_t* level, size_t size, uint8_t* ground, size_t room_for
+) {
+    (void)header;
+    (void)level;
+    (void)ground;
+    assert(size == 0x100 && room_for == GUEST_PORT_WORLDS_SIZE);
+
+    return 64;
+}
+
 static void setup(void) {
     assert(!dme.first && !obj_count);
     room = (struct net_room_state){.in = 1,
@@ -685,12 +760,16 @@ static void setup(void) {
 static void queue_app(int id, int flags, int channel, int op) {
     uint8_t bytes[112] = {0, 0, 0, (uint8_t)id, RELAY_TYPED, (uint8_t)flags, 2, (uint8_t)channel};
     int len = 104;
+
     if (channel == 7) {
         const int uid = (id == 20 ? 0x12000000 : 0x02000000) + 77;
+
         len = op == 0 ? 52 : 24;
+
         if (!op) {
             put32(bytes + 56, -1);
         }
+
         put32(bytes + 8, len);
         put32(bytes + 12, id == 20);
         put32(bytes + 16, op);
@@ -702,6 +781,7 @@ static void queue_app(int id, int flags, int channel, int op) {
     } else {
         bytes[20] = 0x81;
     }
+
     assert(mp_net_enqueue(PACKET_RELAY, (reader){bytes, 8u + len}));
 }
 
@@ -797,12 +877,16 @@ static void integrity_round(void) {
          0xc6,
          0xb7};
     const gaddr gs_data = 0x220000;
+
     const struct map_tables* tab = &integrity_maps[0];
     uint8_t init[43] = {0, 1, 0, 0, 0, 0, 4, 0, 0, 0, 5};
+
     uint8_t hash[32], zeros[128] = {0};
+
     for (int i = 0; i < 32; i++) {
         init[11 + i] = (uint8_t)i;
     }
+
     mp_blake2b(hash, init + 11, zeros, 0);
     assert(!memcmp(hash, empty, 16));
     mp_blake2b(hash, init + 11, zeros, sizeof zeros);
@@ -811,13 +895,16 @@ static void integrity_round(void) {
     assert(!memcmp(hash, common, 16) && !memcmp(hash + 16, regional, 16));
     const gaddr omitted[] =
         {gs_data + 0x170, gs_data + 0x19E, tab->gadgets + 0x70, tab->classes + 4};
+
     for (unsigned i = 0; i < sizeof omitted / sizeof *omitted; ++i) {
         GREF(uint8_t, omitted[i]) = 7;
         integrity_hash(hash, init + 1, 40, gs_data);
         assert(!memcmp(hash, common, 16));
         GREF(uint8_t, omitted[i]) = 0;
     }
+
     const gaddr fields[] = {gs_data + 0x184, tab->gadgets + 0x28, tab->classes, tab->damage[0]};
+
     for (unsigned i = 0; i < sizeof fields / sizeof *fields; ++i) {
         GREF(uint8_t, fields[i]) = 7;
         integrity_hash(hash, init + 1, 40, gs_data);
@@ -825,12 +912,14 @@ static void integrity_round(void) {
         assert((memcmp(hash + 16, regional, 16) != 0) == (i == 3));
         GREF(uint8_t, fields[i]) = 0;
     }
+
     fix_flags = 0;
     integrity_hash(hash, init + 1, 40, gs_data);
     assert(memcmp(hash, common, 16));
     fix_flags = 3;
     room.in = 1;
     reader request = {init, sizeof init};
+
     on_frame(PACKET_INTEGRITY, &request);
     assert(!mp_net_integrity_ready(gs_data) && room.integrity.pending);
     overlay = 40;
@@ -839,6 +928,7 @@ static void integrity_round(void) {
     assert(!memcmp(srv.out + 14, common, 16));
     srv.out_len = 0;
     uint8_t ok[] = {3, 0, 0, 0, 4, 0, 0, 0, 6};
+
     request = (reader){ok, sizeof ok};
     on_frame(PACKET_INTEGRITY, &request);
     assert(!mp_net_integrity_ready(gs_data));
@@ -853,8 +943,10 @@ static void integrity_round(void) {
 static void hello(openrac_transport* stream) {
     expected_link = stream;
     net_link* links[] = {&hub, &srv};
+
     for (int i = 0; i < 2; i++) {
         net_link* link = links[i];
+
         mod_count = 2;
         link->stream = NULL;
         assert(!mp_net_link_open(link, "local", "7177", "A") && !link->stream);
@@ -864,6 +956,7 @@ static void hello(openrac_transport* stream) {
         reader r = {link->out, link->out_len};
         char text[64];
         const int length = mp_net_rd_i32(&r);
+
         assert((size_t)length == r.n && mp_net_rd_u8(&r) == PACKET_HELLO);
         mp_net_rd_text(&r, text, sizeof text);
         assert(!strcmp(text, NET_VERSION));
@@ -885,7 +978,7 @@ static void hello(openrac_transport* stream) {
             mp_net_rd_i32(&r)
             == (link == &srv ? 15 | EXT_RESULTS | EXT_FILTERS | EXT_FAIRPLAY | EXT_NOTICES
                                    | EXT_ROOMS | EXT_INVITES | EXT_ADMIN | EXT_SCORE_PING
-                                   | EXT_MODERATOR | EXT_VOICE_MUTE | EXT_QUICK_MATCH
+                                   | EXT_MODERATOR | EXT_VOICE_MUTE | EXT_QUICK_MATCH | EXT_MAPS
                              : EXT_RESULTS | EXT_FILTERS)
         );
         /* The hub extension mask stays unchanged. */
@@ -899,10 +992,13 @@ static void hello(openrac_transport* stream) {
         link->out_len = 0;
         link->state = 1;
     }
+
     openrac_transport refused = {.socket = -1};
+
     hub.stream = &refused;
     uint8_t data[] = {ERROR_MODS};
     reader refusal_packet = {data, sizeof data};
+
     on_hub_frame(PACKET_ERROR, &refusal_packet);
     assert(!hub.stream && !strcmp(notice, "Please turn off mods and try again."));
     expected_link = NULL;
@@ -912,8 +1008,10 @@ static void hello(openrac_transport* stream) {
 static void offer(net_link* link, int flags) {
     const uint8_t bytes[21] = {[12] = (uint8_t)flags};
     reader r = {bytes, sizeof bytes};
+
     link->state = 1;
     link->out_len = 0;
+
     if (link == &hub) {
         on_hub_frame(PACKET_UDP, &r);
     } else {
@@ -926,16 +1024,20 @@ static void challenge(net_link* link) {
     link->out_len = 0;
     const uint8_t bytes[] = {ACCOUNT_CHALLENGE, 0, 1, link == &hub ? 'h' : 's'};
     reader r = {bytes, sizeof bytes};
+
     on_account(link, &r);
     r = (reader){link->out, link->out_len};
     const int32_t n = mp_net_rd_i32(&r);
+
     assert((size_t)n == r.n && mp_net_rd_u8(&r) == PACKET_ACCOUNT);
     assert(mp_net_rd_u8(&r) == (signer ? ACCOUNT_PROOF : ACCOUNT_GUEST));
     char text[32];
+
     if (!signer) {
         mp_net_rd_text(&r, text, sizeof text);
         assert(!strcmp(text, "Nick"));
     }
+
     mp_net_rd_text(&r, text, sizeof text);
     assert(!strcmp(text, signer ? "proof" : "install") && !r.n);
     link->out_len = 0;
@@ -944,12 +1046,14 @@ static void challenge(net_link* link) {
 static void accepted(net_link* link, int account, const char* name) {
     uint8_t bytes[30] = {ACCOUNT_LOGGED_IN};
     size_t n = strlen(name);
+
     assert(n <= 16);
     bytes[8] = (uint8_t)account;
     bytes[10] = (uint8_t)n;
     memcpy(bytes + 11, name, n);
     bytes[11 + n] = bytes[12 + n] = 0xFF;
     reader r = {bytes, 14 + n};
+
     if (link == &hub) {
         on_hub_frame(PACKET_ACCOUNT, &r);
     } else {
@@ -962,10 +1066,12 @@ static void accepted(net_link* link, int account, const char* name) {
 static void city_offer(uint8_t session, const uint8_t* bytes, size_t length) {
     const uint8_t hello[] = {0, 0, 0, session};
     reader greeting = {hello, sizeof hello};
+
     assert(srv.stream && srv.out_len > 4 && srv.out[4] == PACKET_HELLO);
     srv.out_len = 0;
     on_frame(PACKET_HELLO, &greeting);
     reader r = {bytes, length};
+
     on_frame(PACKET_UDP, &r);
 }
 
@@ -1139,9 +1245,11 @@ static void discovery(void) {
     }
 
     openrac_transport stream = {.socket = -1};
+
     expected_link = &stream;
     no_hub = signer = 1;
     uint8_t request[0x66] = {7};
+
     memcpy(request + 0x26, "Nick", 5);
     mp_net_lobby_request(1, 7, request, sizeof request);
     assert(lobby.login_waiting && !hub.stream && srv.stream == &stream && net_login.hubless);
@@ -1154,6 +1262,7 @@ static void discovery(void) {
      * The same offer cannot enable movement before login or on another city. */
     const uint8_t keys[81] = {1, [4] = 7, [8] = 105};
     reader secure = {keys, sizeof keys};
+
     on_frame(PACKET_SECURE_UDP, &secure);
     assert(!srv.state_relay);
     challenge(&srv);
@@ -1165,6 +1274,7 @@ static void discovery(void) {
     lobby_queued = 0;
     mp_net_lobby_request(1, 0x8C, request, sizeof request);
     assert(lobby_queued == 32);
+
     for (int i = 0; i < 32; i++) {
         assert(get32(lobby_queue[i].bytes + 2 + 0x60) == (i == 31));
     }
@@ -1182,6 +1292,7 @@ static void discovery(void) {
     assert(!srv.state_relay);
     const uint8_t movement_only[81] = {1, [4] = 5, [8] = 106};
     reader state = {movement_only, sizeof movement_only};
+
     on_frame(PACKET_SECURE_UDP, &state);
     assert(srv.state_relay && !openrac_online.extended);
     const int slot = mp_net_city_slot(3);
@@ -1221,6 +1332,7 @@ static void discovery(void) {
     uint8_t added[] = {SERVERS_ADDED, 0, 0, 0,  1,  0, 2, 'E', 'U', 0, 1, 'A', 0, 1,
                        'a',           0, 0, 30, 90, 0, 0, 0,   1};
     reader r = {added, sizeof added};
+
     on_servers(&r);
     assert(lobby.locations_waiting && !lobby_queued);
     added[4] = 2;
@@ -1474,8 +1586,10 @@ static void own_and_hub(void) {
 
 static void logins(void) {
     openrac_transport stream = {.socket = -1};
+
     expected_link = &stream;
     uint8_t request[0x66] = {7};
+
     memcpy(request + 0x26, "Nick", 5);
     memcpy(request + 0x46, "local only", 11);
     assert(ERROR_MATCH_STARTED == 14 && ERROR_INCOMPATIBLE == 15 && ERROR_ALREADY_PLAYING == 16);
@@ -1497,6 +1611,7 @@ static void logins(void) {
     offer(&srv, FEATURE_KEYS);
     challenge(&srv);
     uint8_t create[sizeof lobby.create_req] = {0};
+
     mp_net_lobby_request(1, 0xF4, create, sizeof create);
     assert(!srv.out_len && lobby.create_waiting);
     accepted(&srv, 0, "Key #1234");
@@ -1508,9 +1623,11 @@ static void logins(void) {
     srv.out_len = hub.out_len = 0;
     const uint8_t grant[] = {RESULTS_INDEX, 1};
     reader result_frame = {grant, sizeof grant};
+
     on_hub_frame(PACKET_RESULTS, &result_frame);
     assert(hub.verified_index && !srv.account && hub.account == 42);
     uint8_t copy[301] = {RESULTS_SIGNED_RESULT};
+
     memcpy(copy + 1, "OpenRAC/SIGNED_RESULT", sizeof "OpenRAC/SIGNED_RESULT");
     copy[1 + sizeof "OpenRAC/SIGNED_RESULT"] = 1;
     copy[300] = 0x42;
@@ -1538,6 +1655,7 @@ static void logins(void) {
     accepted(&hub, 0, "Guest Nick");
     assert(lobby.watching && !stats.count && mp_net_login_id() == 21);
     const member self = {.id = srv.session};
+
     assert(mp_net_member_game_id(&self) == 21);
     hub_logout();
 
@@ -1571,6 +1689,7 @@ static void logins(void) {
     assert(lobby.login_waiting);
     const uint8_t error[] = {16};
     reader r = {error, sizeof error};
+
     on_frame(PACKET_ERROR, &r);
     assert(conflicts == 1 && !srv.stream && !lobby.login_waiting);
     assert(get32(lobby_queue[lobby_queued - 1].bytes + 2 + M_STATUS) == M_LOGIN_FAILED);
@@ -1587,19 +1706,23 @@ static void logins(void) {
     stats.ladder_known = 1;
     stats.budget = STATS_BURST;
     uint8_t query[0x1AC] = {0};
+
     put32(query + 0x18, 71);
     assert(!mp_net_stats_request_from_game(4, 0x0D, query, sizeof query));
     const uint8_t index[] = {RESULTS_INDEX, 1};
+
     r = (reader){index, sizeof index};
     on_frame(PACKET_RESULTS, &r);
     assert(srv.verified_index && mp_net_stats_request_from_game(4, 0x0D, query, sizeof query));
     assert(stats.count == 1 && srv.out[4] == PACKET_STATS && srv.out[5] == STATS_LADDER_READ);
     assert(srv.out[srv.out_len - 5] == 42);
     const uint8_t ranks[18] = {STATS_LADDER_READ, [8] = 42, [13] = 1, [17] = 100};
+
     r = (reader){ranks, sizeof ranks};
     on_frame(PACKET_STATS, &r);
     assert(!stats.count);
     const uint8_t* row = lobby_queue[lobby_queued - 1].bytes + 2;
+
     assert(get32(row + M_BODY) == 71 && get32(row + 0x20) == 100);
 
     /* A selected index answers here without writing to the current server. */
@@ -1614,6 +1737,7 @@ static void logins(void) {
     /* A page with no rows must still terminate the disc's wait. */
     assert(mp_net_stats_request_from_game(4, 0x0F, query, sizeof query));
     const uint8_t empty[6] = {STATS_LADDER_PAGE};
+
     r = (reader){empty, sizeof empty};
     on_frame(PACKET_STATS, &r);
     assert(!stats.count && get32(lobby_queue[lobby_queued - 1].bytes + 2 + 0x1D4) == 1);
@@ -1623,6 +1747,7 @@ static void logins(void) {
     assert(mp_net_srv_open("Nick"));
     offer(&srv, FEATURE_KEYS);
     const uint8_t short_frame[] = {ACCOUNT_CHALLENGE, 0, 2, 's'};
+
     r = (reader){short_frame, sizeof short_frame};
     on_frame(PACKET_ACCOUNT, &r);
     assert(!srv.stream && asked == 5 && conflicts == 1);
@@ -1654,9 +1779,11 @@ static void burst(void) {
     setup();
     GREF(gaddr, SETTINGS) = 0x50000;
     GREF(int16_t, 0x500E2) = 1;
+
     for (int i = 0; i < 96; i++) {
         queue_app(20, 0x50, 5, i);
     }
+
     queue_app(20, 0x80, 9, 0);
     queue_app(20, 0x80, 9, 1);
     queue_app(20, 0xC0, 9, 2);
@@ -1675,6 +1802,7 @@ static void burst(void) {
 static void lifetime(void) {
     setup();
     const unsigned generation = dme.generation;
+
     gs_wide.type = 0;
     obj_type[0].size = 0x1A4;
     obj_type[0].on_destroy = 3;
@@ -1687,9 +1815,11 @@ static void lifetime(void) {
     assert(mp_func_0016ED68(43) == 8);
     queue_app(20, 0x50, 5, 0);
     uint8_t left[] = {PARTY_LEFT, 0, 0, 0, 20};
+
     assert(mp_net_enqueue(PACKET_PARTY, (reader){left, sizeof left}));
     dme_deliver();
     const int order[] = {5, -1, -44, -43, -99};
+
     assert(event_count == 5 && !memcmp(events, order, sizeof order));
     assert(obj_count == 1 && dme.reported[1] == 0 && !mp_net_room_member(20));
     assert(!mp_func_0016ED00(0x80, 42) && GREF(gaddr, 0x80) == objs[0].record);
@@ -1699,6 +1829,7 @@ static void lifetime(void) {
     assert(mp_func_0016EC18(0x80, 1, 2, 0, 5, 6, 7, 0, 0, 1) == 23);
     assert(!mp_func_0016EC18(0x80, 1, 2, 0, 5, 6, 7, 0, 0x90, 1));
     const int id = GREF(int, 0x80);
+
     assert(!mp_func_0016ED68(id) && dme.player_object[0] == id);
     assert(GREF(uint8_t, objs[1].record + 1) == 5 && GREF(int, objs[1].record + 0x30) == 6);
     obj_type[1].on_destroy = 0;
@@ -1747,6 +1878,7 @@ static void units(void) {
     /* Short bodies never reach unit_orphaned. A late update after a destroy
      * must not hold later traffic behind this UID. */
     uint8_t cut[] = {0, 0, 0, 20, RELAY_TYPED, 0x50, 2, 7, 24};
+
     assert(mp_net_enqueue(PACKET_RELAY, (reader){cut, sizeof cut}) && !dme.queued);
     queue_app(20, 0x50, 7, 1);
     queue_app(20, 0x50, 5, 0);
@@ -1780,6 +1912,7 @@ static void test_chat_return(void) {
     history((chat_line){.text = "Paused"});
     const int64_t received = openrac_online.history[0].time;
     const int64_t back = received + 120000;
+
     assert(!mp_chat_present(back));
     history((chat_line){.text = "Menu"});
     openrac_online.hud.visible = 1;
@@ -1792,9 +1925,11 @@ static void test_chat_return(void) {
     assert(mp_chat_present(back) && mp_chat_present(back + 100));
     assert(openrac_online.history[0].time == received);
     assert(openrac_online.lines == 3);
+
     for (int i = 0; i < openrac_online.lines; ++i) {
         assert(openrac_online.history[i].shown == back);
     }
+
     history((chat_line){.text = "Old room"});
     mp_net_party_gone();
     assert(openrac_online.history[3].shown == openrac_online.history[3].time);
@@ -1809,6 +1944,7 @@ static void admission(void) {
     uint8_t join[] = {PARTY_JOINED, 0, 0, 0, 20, 0, 1, 'B'};
     const uint8_t slots_bad[] = {PARTY_SLOTS, 2, 0, 0, 0, 20, 0, 0, 0, 0, 10, 0};
     const uint8_t slots_ok[] = {PARTY_SLOTS, 2, 0, 0, 0, 20, 1, 0, 0, 0, 10, 0, 8};
+
     assert(mp_net_enqueue(PACKET_PARTY, (reader){join, sizeof join}));
     assert(mp_net_enqueue(PACKET_PARTY, (reader){slots_bad, sizeof slots_bad}));
     dme_deliver();
@@ -1818,6 +1954,7 @@ static void admission(void) {
     assert(event_count == 2 && events[0] == 1 && events[1] == 5);
     assert(room.controls && !dme.first && mp_net_room_index_of(20) == 1);
     const uint8_t away[] = {PARTY_RESUME, 0, 0, 0, 20, 0};
+
     assert(mp_net_enqueue(PACKET_PARTY, (reader){away, sizeof away}));
     dme_deliver();
     assert(event_count == 3 && events[2] == -1 && room.m[1].excluded);
@@ -1825,10 +1962,12 @@ static void admission(void) {
     int32_t id;
     int client;
     char name[32];
+
     assert(rac3_mp_net_client_of(20) == -1 && mp_net_room_index_of(20) == 1);
     assert(!rac3_mp_net_member(1, &id, &client, name, sizeof name));
     room.started = 1;
     const uint8_t back[] = {PARTY_RESUME, 0, 0, 0, 20, 1};
+
     assert(mp_net_enqueue(PACKET_PARTY, (reader){back, sizeof back}));
     dme_deliver();
     assert(event_count == 3 && room.m[1].excluded);
@@ -1845,6 +1984,7 @@ static void early_replacement(void) {
     const uint8_t left[] = {PARTY_LEFT, 0, 0, 0, 30};
     const uint8_t joined[] = {PARTY_JOINED, 0, 0, 0, 20, 0, 1, 'B', 1};
     const uint8_t slot_packet[] = {PARTY_SLOTS, 2, 0, 0, 0, 20, 1, 0, 0, 0, 10, 0};
+
     queue_app(30, 0x50, 5, 0);
     queue_app(20, 0x50, 5, 0);
     assert(mp_net_enqueue(PACKET_PARTY, (reader){left, sizeof left}));
@@ -1852,6 +1992,7 @@ static void early_replacement(void) {
     assert(mp_net_enqueue(PACKET_PARTY, (reader){slot_packet, sizeof slot_packet}));
     dme_deliver();
     const int expected[] = {5, -1, 1, 5};
+
     assert(event_count == 4 && !memcmp(events, expected, sizeof expected));
     assert(!dme.first && !dme.drops && dme.reported[1] == 20);
     mp_net_party_gone();
@@ -1864,6 +2005,7 @@ static void initial_roster(void) {
                             0,          10, 0, 1,   'A', 0,   0,   0, 20, 0, 1,  'B', 0, 0};
     const uint8_t slot_packet[] = {PARTY_SLOTS, 2, 0, 0, 0, 20, 3, 0, 0, 0, 10, 0, 4};
     const uint8_t end[] = {PARTY_END};
+
     srv.session = 20;
     server_clock.known = 0;
     lobby_queued = 0;
@@ -1887,6 +2029,7 @@ static void initial_roster(void) {
     mp_net_admit();
     assert(lobby.join_waiting && !room.in);
     const uint8_t generation[] = {FAIR_GENERATION, 0, 0, 0, 17};
+
     on_frame(PACKET_INTEGRITY, &(reader){generation, sizeof generation});
     assert(dme.fair_generation == 17 && !dme.fair_activity);
     server_clock.known = 1;
@@ -1900,6 +2043,7 @@ static void initial_roster(void) {
     /* A repeated INFO/SLOTS pair must preserve the negotiated generation. */
     assert(dme.fair_generation == 17 && !dme.fair_activity);
     const uint8_t next[] = {FAIR_GENERATION, 0, 0, 0, 18, 1};
+
     on_frame(PACKET_INTEGRITY, &(reader){next, sizeof next});
     on_frame(PACKET_PARTY, &(reader){info, sizeof info});
     on_frame(PACKET_PARTY, &(reader){slot_packet, sizeof slot_packet});
@@ -1916,11 +2060,14 @@ static void initial_roster(void) {
  * flag even if the previous guest session left a different count at +12. */
 static void admission_fields(void) {
     const int requests[] = {PARTY_CREATE, PARTY_JOIN, PARTY_FIND};
+
     create_locals = 0x40000;
     lobby.own.max_players = 6;
+
     for (int players = 1; players <= 2; players++) {
         for (int i = 0; i < 3; i++) {
             const int op = requests[i];
+
             GREF(int32_t, NET_BLOCK + 12) = 3 - players;
             GREF(uint8_t, NET_BLOCK + 0xAA) = op == PARTY_CREATE ? players == 1 : players == 2;
             GREF(int32_t, create_locals + SPINNER_VALUE) =
@@ -1929,21 +2076,27 @@ static void admission_fields(void) {
             mp_net_admission(op, "ROOM");
             reader r = {srv.out, srv.out_len};
             const int length = mp_net_rd_i32(&r);
+
             assert((size_t)length == r.n && mp_net_rd_u8(&r) == PACKET_PARTY);
             assert(mp_net_rd_u8(&r) == op);
             char text[32];
+
             if (op != PARTY_FIND) {
                 mp_net_rd_text(&r, text, sizeof text);
                 assert(!strcmp(text, "ROOM"));
             }
+
             mp_net_rd_text(&r, text, sizeof text);
             assert(!strcmp(text, NET_FAMILY) && mp_net_rd_u8(&r) == players);
+
             if (op == PARTY_CREATE) {
                 assert(mp_net_rd_u8(&r) == 6);
             }
+
             assert(!r.n);
         }
     }
+
     GREF(uint8_t, NET_BLOCK + 0xAA) = 0;
     create_locals = 0;
     srv.out_len = 0;
@@ -1967,6 +2120,7 @@ static void pending_edits(void) {
     /* One READY for both players of the split screen, and one more press takes both back. */
     assert(!rac3_room_ready_here() && rac3_room_toggle_ready() && rac3_room_ready_here());
     const rac3_room_player* other = rac3_room_player_at(3);
+
     assert(other && other->ready && other->team == 1 && other->skin == 8);
     assert(rac3_room_player_at(1)->skin == 3 && rac3_room_player_at(1)->ready);
     assert(rac3_room_toggle_ready() && !other->ready && !rac3_room_player_at(1)->ready);
@@ -1987,11 +2141,13 @@ static void account_names(void) {
     GREF(gaddr, SETTINGS) = 0x50000;
     memset(G(gs()), 0, 0x200);
     memset(G(gs() + GS_CLIENT), -1, 16);
+
     for (int i = 0; i < 3; i++) {
         GREF(int16_t, at(GS_CLIENT, i)) = i != 0;
         GREF(int16_t, at(GS_STATE, i)) = STATE_JOINED;
         put_name(at(GS_NAME, i), "Player", RAC3_ROOM_NAME);
     }
+
     snprintf(room.m[0].name, sizeof room.m[0].name, "Skrunch #7F3A");
     snprintf(room.m[1].name, sizeof room.m[1].name, "Player #0B0B");
     rac3_room_frame();
@@ -2000,6 +2156,7 @@ static void account_names(void) {
     assert(!strcmp((const char*)G(at(GS_NAME, 2)), "Player #0B0B 2"));
     /* An older client asks for the profile's name. That changes nothing and keeps READY. */
     rac3_room_player edit = {.name = "Player", .ready = 1};
+
     assert(apply_slot(1, 0, &edit, EDIT_IDENTITY | EDIT_READY, 1));
     assert(stage.players[1][0].p.ready && !strcmp(stage.players[1][0].p.name, "Player #0B0B"));
     /* The account gets a name while the player is here, and an older host writes its own copy. */
@@ -2021,6 +2178,7 @@ static void account_names(void) {
 /* The join request and a slot update leave with the account's name, for hosts that show them. */
 static void sent_names(void) {
     const gaddr data = 0x52000;
+
     snprintf(net_login.name, sizeof net_login.name, "Skrunch");
     memset(G(data), 0, 0x80);
     GREF(uint8_t, data) = 2;
@@ -2043,6 +2201,7 @@ static void sent_names(void) {
 static void join_errors(void) {
     const uint8_t detail[] = {0, 8, 'w', 'i', 'd', 't', 'h', ' ', '1', '6'};
     reader r = {detail, sizeof detail};
+
     lobby.join_waiting = 1;
     refusal(&srv, 14, &r);
     assert(dialog == 0x31 && GREF(int, NET_BLOCK + 0x634) == 4);
@@ -2065,6 +2224,7 @@ static void expect_control(reader* r, int op, int first, int second) {
 /* The staging advert must be the last packet, including on a legacy server. */
 static void expect_advert(reader* r) {
     const int32_t bytes = mp_net_rd_i32(r);
+
     assert(bytes > 2 && (size_t)bytes == r->n);
     assert(mp_net_rd_u8(r) == PACKET_PARTY && mp_net_rd_u8(r) == PARTY_ADVERT);
 }
@@ -2079,10 +2239,12 @@ static void load_controls(void) {
     assert(!srv.out_len); /* legacy server */
     publish_match();
     reader legacy = {srv.out, srv.out_len};
+
     expect_advert(&legacy);
     srv.out_len = 0;
     room.host = 20;
     uint8_t announcement[] = {0, 0, 0, 20, RELAY_KINDS, 1};
+
     assert(mp_net_enqueue(PACKET_RELAY, (reader){announcement, sizeof announcement}));
     dme_deliver();
     assert(room.controls && room.m[1].kinds);
@@ -2093,6 +2255,7 @@ static void load_controls(void) {
     mp_net_loading(0);
     mp_net_loading(0);
     reader r = {srv.out, srv.out_len};
+
     expect_control(&r, PARTY_LOADING, 0, 120);
     expect_control(&r, PARTY_LOADING, 0, 0);
     assert(!r.n && srv.partial == srv.out_len);
@@ -2105,6 +2268,7 @@ static void timing(void) {
     setup();
     server_clock = (struct net_server_clock_state){.probe = 10};
     uint8_t response[16] = {0};
+
     response[7] = 10;
     response[15] = 50;
     assert(!mp_net_clock_reply((reader){response, 16}, 2000));
@@ -2136,12 +2300,15 @@ static void news_records(void) {
     mp_net_lobby_reply_news();
     assert(lobby_queued == 3);
     const char* expect[] = {"{RATCHET3_LOBBY_SETTINGS}1", "Welcome Second", "{TIP}Jump"};
+
     for (int i = 0; i < 3; i++) {
         const uint8_t* record = lobby_queue[i].bytes + 2;
+
         assert(lobby_queue[i].bytes[1] == 0x4D && get32(record + M_STATUS) == M_SUCCESS);
         assert(!strcmp((const char*)record + 0x20, expect[i]));
         assert(get32(record + 0x408) == (i == 2));
     }
+
     memset(news_texts, 0, sizeof news_texts);
     lobby_queued = 0;
     mp_net_lobby_reply_news();
@@ -2152,6 +2319,7 @@ static void news_records(void) {
 /* Even a complete advert must fit the game's option and world report fields. */
 static void test_advert_fields(void) {
     uint8_t bytes[ADVERT_BASE + 1] = {ADVERT_VERSION};
+
     put32(bytes + 1, 1);
     put32(bytes + 5, 24);
     put32(bytes + 9, M_WORLD_LOBBY);
@@ -2162,6 +2330,7 @@ static void test_advert_fields(void) {
     put32(bytes + 37, 4);
     game_advert ad;
     reader r = {bytes, sizeof bytes};
+
     assert(mp_net_advert_read(&ad, &r, ADVERT_BASE) && r.n == 1);
     assert(ad.max_players == 24 && ad.skill == ((12 << 24) | 255));
     const int invalid[][2] =
@@ -2182,13 +2351,16 @@ static void test_advert_fields(void) {
          {29, 0x100 | 8},
          {33, 4},
          {37, 5}};
+
     for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
         uint8_t copy[sizeof bytes];
+
         memcpy(copy, bytes, sizeof copy);
         put32(copy + invalid[i][0], invalid[i][1]);
         r = (reader){copy, sizeof copy};
         assert(!mp_net_advert_read(&ad, &r, ADVERT_BASE) && r.n == 1 && !ad.max_players);
     }
+
     for (int i = 105; i < ADVERT_BASE; ++i) {
         bytes[i] = 1;
         r = (reader){bytes, sizeof bytes};
@@ -2202,15 +2374,18 @@ static void staging_edits(void) {
     GREF(gaddr, SETTINGS) = 0x50000;
     memset(G(0x50000), 0, 0x200);
     memset(G(0x500E0), -1, 16);
+
     for (int i = 0; i < 3; i++) {
         GREF(int16_t, at(GS_CLIENT, i)) = i != 0;
         GREF(int32_t, at(0x150, i)) = 100 + i;
         GREF(char, at(GS_NAME, i)) = 'A' + i;
     }
+
     read_members();
     read_slots();
     host_frame();
     rac3_room_player edit = {.team = 1, .skin = 8, .ready = 1};
+
     assert(apply_slot(1, 1, &edit, EDIT_TEAM, 1));
     edit.team = 0;
     assert(apply_slot(1, 1, &edit, EDIT_SKIN | EDIT_READY, 2));
@@ -2251,6 +2426,7 @@ static void staging_edits(void) {
     mp_net_party_frame();
     assert(!room.loading);
     reader start = {srv.out, srv.out_len};
+
     expect_control(&start, PARTY_STATE, 1, 0);
     expect_control(&start, PARTY_LOADING, 0, 120);
     expect_control(&start, PARTY_LOADING, 0, 0);
@@ -2259,6 +2435,7 @@ static void staging_edits(void) {
     mp_net_link_flush(&srv);
     uint8_t late[REQUEST_LEGACY_BYTES] = {REQUEST_SLOT};
     const unsigned before = dme.drops;
+
     rac3_room_receive(RELAY_ROOM_REQUEST, 20, late, sizeof late);
     assert(dme.drops == before + 1 && GREF(int16_t, at(GS_STATE, 0)) == 7);
     /* Game Over brings the menu level back while the START sentinel stays up. The match
@@ -2269,6 +2446,7 @@ static void staging_edits(void) {
     overlay = 39;
     mp_net_party_frame();
     reader staging = {srv.out, srv.out_len};
+
     expect_control(&staging, PARTY_STATE, 0, 0);
     expect_advert(&staging);
     assert(!room.started);
@@ -2282,12 +2460,14 @@ static void staging_edits(void) {
     lobby.own.field3 = 1 << 3;
     srv_advert(&lobby.own);
     reader r = {srv.out, srv.out_len};
+
     assert(r.n <= 512 && mp_net_advert_read(&lobby.games[0].ad, &r, r.n));
     srv.out_len = 0;
     lobby.games[0].world = M_WORLD_LISTED;
     lobby.games_count = 1;
     lobby_queued = 0;
     uint8_t req[0x2C] = {1};
+
     lobby_reply_players(req, M_WORLD_LISTED);
     assert(lobby_queued == 3 && get32(lobby_queue[2].bytes + 2 + M_BODY) == 102);
     assert(!get32(lobby_queue[1].bytes + 2 + 0x144) && get32(lobby_queue[2].bytes + 2 + 0x144));
@@ -2309,16 +2489,20 @@ static void late_hero(void) {
     GREF(gaddr, ATTACH_CALLBACK) = 1;
     GREF(int, NET_BLOCK + 12) = 1;
     GREF(int16_t, at(GS_STATE, 0)) = 8;
+
     for (int slot = 0; slot < 2; slot++) {
         const int i = obj_new(1 + slot, 1, slot, slot, 2);
+
         assert(i >= 0);
         GREF(int16_t, at(GS_CLIENT, slot)) = slot;
         GREF(int, objs[i].data + PLAYER_SLOT) = slot;
         const gaddr p = net_player(slot);
+
         GREF(int, p) = slot;
         GREF(gaddr, p + 4) = objs[i].data;
         GREF(int16_t, p + 0x1A2) = !slot;
     }
+
     GREF(gaddr, mp_net_map_players()) = 0x60000;
     GREF(gaddr, 0x62558) = net_player(0);
     assert(!mp_net_obj_reconcile() && dme.held_start && GREF(int16_t, at(GS_STATE, 0)) == 7);
@@ -2338,6 +2522,7 @@ static void migration(void) {
     room.host = 20;
     room.started = 1;
     const int i = obj_new(33, 0, -1, 1, 4);
+
     assert(i == 0);
     GREF(gaddr, SETTINGS) = objs[i].data;
     memset(G(gs() + 0xE0), -1, 16);
@@ -2345,11 +2530,13 @@ static void migration(void) {
     GREF(int16_t, at(GS_STATE, 0)) = 8;
     GREF(int16_t, at(GS_STATE, 1)) = 8;
     const uint8_t change[] = {PARTY_HOST_CHANGED, 0, 0, 0, 10, 0, 0, 0, 1};
+
     dme.cb_host = 0;
     srv.out_len = 0;
     assert(mp_net_enqueue(PACKET_PARTY, (reader){change, sizeof change}));
     dme_deliver();
     const uint8_t decline[] = {0, 0, 0, 4, PACKET_PARTY, PARTY_HOST_CHANGED, 1, 0};
+
     assert(room.host == 20 && !event_count && srv.out_len == sizeof decline);
     assert(!memcmp(srv.out, decline, sizeof decline));
     dme.cb_host = 4;
@@ -2358,6 +2545,7 @@ static void migration(void) {
     assert(room.host == 10 && room.epoch == 1 && room.count == 2 && publisher(i, 10));
     assert(event_count == 2 && events[0] == 102 && events[1] == 101);
     const uint8_t left[] = {PARTY_LEFT, 0, 0, 0, 20};
+
     assert(mp_net_enqueue(PACKET_PARTY, (reader){left, sizeof left}));
     dme_deliver();
     assert(room.count == 1 && event_count == 3 && events[2] == -1);
@@ -2381,6 +2569,7 @@ static void staging_host_left(void) {
     GREF(int16_t, at(GS_CLIENT, 1)) = 0;
     const uint8_t change[] = {PARTY_HOST_CHANGED, 0, 0, 0, 10, 0, 0, 0, 1};
     const uint8_t left[] = {PARTY_LEFT, 0, 0, 0, 20};
+
     native_departure = 1;
     assert(mp_net_enqueue(PACKET_PARTY, (reader){change, sizeof change}));
     assert(mp_net_enqueue(PACKET_PARTY, (reader){left, sizeof left}));
@@ -2407,6 +2596,7 @@ static void away_state(void) {
     host_frame();
     uint8_t bytes[STATE_BYTES];
     const int both = pack(bytes);
+
     assert(bytes[STATE_COUNT_AT] == 2);
     room.m[1].away = 1;
     read_members();
@@ -2423,6 +2613,7 @@ static void away_state(void) {
 static void snapshot(void) {
     setup();
     const int i = obj_new(33, 0, -1, 0, 4);
+
     assert(i == 0);
     GREF(gaddr, SETTINGS) = objs[i].data;
     GREF(int, gs() + 0x180) = 8;
@@ -2434,6 +2625,7 @@ static void snapshot(void) {
     mp_net_obj_host(10);
     assert(publisher(i, 20) && !objs[i].revision);
     uint8_t bytes[16 + 0x1A4 + 4] = {0};
+
     bytes[3] = 33;
     memset(bytes + 8, 0xFF, 4);
     bytes[15] = 1;
@@ -2441,6 +2633,7 @@ static void snapshot(void) {
     bytes[16 + 0x180] = 3;
     bytes[sizeof bytes - 1] = 5;
     reader r = {bytes, sizeof bytes};
+
     mp_net_obj_receive(RELAY_OBJECT, 20, &r);
     assert(objs[i].revision == 5 && GREF(int, gs() + 0x180) == 3);
     bytes[16 + 0x180] = 7;
@@ -2475,6 +2668,7 @@ static void wide_results(void) {
     overlay = 40;
     uint8_t wide[15] = {0, 0, 0, 20, RELAY_MATCH_END_WIDE, 9, 42};
     uint8_t end[5 + 2 + END_MESSAGE_BYTES] = {0, 0, 0, 20, RELAY_ROOM_PACKET, 2, 5};
+
     end[7 + END_MESSAGE_COMMAND] = END_MESSAGE_SCORES;
     assert(mp_net_enqueue(PACKET_RELAY, (reader){wide, sizeof wide - 1}));
     assert(mp_net_enqueue(PACKET_RELAY, (reader){end, sizeof end}));
@@ -2494,6 +2688,7 @@ static void wide_results(void) {
     GREF(int16_t, 0x500E2) = 1;
     GREF(gaddr, SETTINGS - 0x1058 + 9 * 4) = 1;
     uint8_t movement[48] = {[3] = 1, [11] = 20, [12] = RELAY_TYPED, [13] = 128, [14] = 2, [15] = 9};
+
     assert(mp_net_enqueue(PACKET_RELAY, (reader){wide, sizeof wide}));
     assert(mp_net_enqueue(PACKET_RELAY_STATE, (reader){movement, sizeof movement}));
     assert(mp_net_enqueue(PACKET_RELAY, (reader){end, sizeof end}));
@@ -2528,10 +2723,13 @@ static void lobby_selection(void) {
     setup();
     width = room.capacity = 10;
     room.count = 5;
+
     for (int i = 2; i < room.count; i++) {
         room.m[i] = (member){.id = i + 20, .index = i};
     }
+
     GREF(gaddr, SETTINGS) = 0x50000;
+
     for (int i = 0; i < width; i++) {
         GREF(int16_t, at(GS_CLIENT, i)) = i < 8 ? 1 + i / 2 : 0;
         GREF(int16_t, at(GS_STATE, i)) = STATE_JOINED;
@@ -2555,6 +2753,7 @@ static void lobby_selection(void) {
     strcpy((char*)G(at(0, 8)), "host");
     strcpy((char*)G(at(0, 9)), "couch");
     const lobby_roster rows = active_roster();
+
     assert(rows.count == 8 && rows.account[0] == 108 && rows.account[1] == 109);
     assert(!strcmp(rows.name[0], "Guest host") && !strcmp(rows.name[1], "couch"));
     width = room.capacity = 8;
@@ -2569,6 +2768,7 @@ static void relay_authority(void) {
     overlay = 41;
     dme.heroes_ready = 1;
     const gaddr scratch = 0x52000;
+
     GREF(gaddr, SETTINGS) = 0x50000;
     memset(G(0x50000), 0, 0x200);
     memset(G(0x500E0), 0xFF, 16);
@@ -2577,6 +2777,7 @@ static void relay_authority(void) {
     GREF(gaddr, RAC3_MADDR(0x001A2A58u) - 0x290) = scratch;
     memset(G(scratch), 0xA5, 0x98);
     uint8_t pad[39] = {0, 0, 0, 20, RELAY_ROOM_PACKET, 2, 9};
+
     pad[30] = 2;
     assert(mp_net_enqueue(PACKET_RELAY, (reader){pad, sizeof pad}));
     dme_deliver();
@@ -2586,10 +2787,12 @@ static void relay_authority(void) {
     dme_deliver();
     assert(event_count == 1 && !GREF(uint8_t, scratch + 0x97));
     uint8_t command[30] = {2, 0, 4};
+
     assert(mp_validate_sender(1, command, sizeof command, 1, 0));
     command[2] = 2;
     assert(!mp_validate_sender(1, command, sizeof command, 1, 0));
     uint8_t spawn[34] = {2, 7};
+
     put32(spawn + 2, 32);
     put32(spawn + 6, 1);
     put32(spawn + 14, 0x12000001);
@@ -2598,6 +2801,7 @@ static void relay_authority(void) {
     GREF(int, unit_classes[1]) = 0x109F;
     GREF(gaddr, unit_classes[1] + 12) = 1;
     const gaddr list = SETTINGS + 0x6980 + 0x69c;
+
     GREF(gaddr, list) = 0x70000;
     GREF(gaddr, list + 8) = 0x70100;
     GREF(int16_t, 0x700AA) = 0x109F;
@@ -2607,6 +2811,7 @@ static void relay_authority(void) {
     /* Any console destroys a unit it sees die (func_L39_0066C470), and a
      * Shock Droid's target sends its updates; only the header names the sender. */
     uint8_t other[26] = {2, 7};
+
     put32(other + 2, 24);
     put32(other + 6, 1);
     put32(other + 10, 2);
@@ -2636,6 +2841,7 @@ static int capture_state(const uint8_t* body, size_t length) {
     memcpy(state_body, body, length);
     state_size = length;
     state_calls++;
+
     return state_writable;
 }
 
@@ -2643,15 +2849,19 @@ static size_t receive_state(uint8_t* body, size_t capacity, unsigned* drops) {
     assert(capacity >= state_size);
     *drops = 0;
     const size_t n = state_size;
+
     memcpy(body, state_body, n);
     state_size = 0;
+
     return n;
 }
 
 static void start_state(uint32_t generation) {
     uint8_t bytes[4];
+
     state_word(bytes, generation);
     reader r = {bytes, sizeof bytes};
+
     on_frame(PACKET_STATE_GENERATION, &r);
 }
 
@@ -2664,6 +2874,7 @@ static void offline_player(void) {
     wide_kept = 0;
     const gaddr hero = 0x62000, np = 0x68000, data = 0x69000;
     const gaddr players = mp_net_map_players();
+
     GREF(gaddr, players) = hero;
     GREF(uint8_t, hero + HERO_LOCAL) = 1;
     GREF(gaddr, hero + HERO_NET) = np;
@@ -2698,6 +2909,7 @@ static void offline_player(void) {
 static void state_sends(void) {
     setup();
     const gaddr pad = 0x52000;
+
     memset(G(pad), 0, DME_PACKET_MAX);
     srv.out_len = srv.partial = srv.head = 0;
     openrac_online.state_send = capture_state;
@@ -2729,21 +2941,26 @@ static void state_sends(void) {
     assert(!room.m[1].kinds);
     state_writable = 1;
     const int flags[] = {0x10, 0x40, 0x50, -64, -48};
+
     for (size_t i = 0; i < sizeof flags / sizeof *flags; ++i) {
         const size_t before = srv.out_len;
+
         assert(!mp_func_0014AD08(flags[i], 0, -1, 9, 32, pad));
         assert(srv.out[before + 4] == PACKET_RELAY && srv.out[before + 9] == RELAY_TYPED);
         assert(srv.out[before + 10] == (uint8_t)flags[i]);
     }
+
     for (int channel = 0; channel <= 19; ++channel) {
         if (channel != 9) {
             assert(!mp_func_0014AD08(0x80, 0, -1, channel, 32, pad));
         }
     }
+
     assert(!mp_func_0014C950(0x80, 0, 1, 1, 9, 32, pad));
     assert(!mp_func_0014AD08(0x80, 0, -1, 9, 31, pad));
     assert(!mp_func_0014AD08(0x80, 0, -1, 9, 511, pad));
     const size_t before = srv.out_len;
+
     assert(!mp_func_0014AD08(0x80, 0, -1, 9, 1200, pad));
     assert(srv.out[before + 4] == PACKET_RELAY && srv.out_len == before + 1213);
     assert(srv.out[before + 10] == 0xD0);
@@ -2772,6 +2989,7 @@ static void state_receive(void) {
         {[3] = 123, [11] = 20, [12] = RELAY_TYPED, [13] = 128, [14] = 2, [15] = 9};
     memcpy(state_body, bytes, sizeof bytes);
     reader r = {state_body, sizeof bytes};
+
     state_word(state_body + 4, UINT32_MAX);
     state_size = r.n;
     mp_net_drain_state();
@@ -2814,10 +3032,12 @@ static void state_receive(void) {
     dme_deliver();
     assert(event_count == 2 && events[1] == 9);
     struct state_window window = {0};
+
     for (unsigned i = 0; i < 1024; i++) {
         assert(state_accept(&window, UINT32_MAX - 300u + i, i & 1));
         assert(!state_accept(&window, UINT32_MAX - 300u + i, i & 1));
     }
+
     openrac_online.state_receive = NULL;
     GREF(gaddr, SETTINGS) = 0;
     overlay = 39;
@@ -2828,6 +3048,7 @@ static void state_receive(void) {
 static void relay_limits(void) {
     setup();
     uint8_t bytes[RELAY_MAX + 5] = {0, 0, 0, 20, RELAY_OBJECT};
+
     assert(mp_net_enqueue(PACKET_RELAY, (reader){bytes, sizeof bytes}));
     assert(dme.drops == 1 && !dme.first);
     assert(mp_net_enqueue(PACKET_RELAY, (reader){bytes, sizeof bytes - 1}));
@@ -2835,17 +3056,21 @@ static void relay_limits(void) {
     bytes[4] = RELAY_TYPED;
     assert(mp_net_enqueue(PACKET_RELAY, (reader){bytes, DME_PACKET_MAX + 6}));
     assert(dme.drops == 3 && !dme.first);
+
     for (int kind = 4; kind <= 6; kind++) {
         bytes[4] = (uint8_t)kind;
         assert(mp_net_enqueue(PACKET_RELAY, (reader){bytes, 6}));
         dme_deliver();
     }
+
     assert(!dme.first && dme.drops == 6);
     room.host = 20;
     const size_t before = srv.out_len;
+
     for (int kind = 4; kind <= 6; kind++) {
         rac3_mp_net_room_send(0, kind, bytes, 1);
     }
+
     assert(srv.out_len == before && dme.drops == 9);
     mp_net_party_gone();
 }
@@ -2856,10 +3081,12 @@ static void retry_write(openrac_transport* stream) {
     setup();
     srv.out_len = srv.partial = 0;
     const uint8_t data[] = {0x80, 2, CHANNEL_PLAYER_STATE_CHANGE, 1};
+
     rac3_mp_net_room_send(0, RELAY_TYPED, data, sizeof data);
     stream->blocked = 1;
     mp_net_link_flush(&srv);
     const size_t first = srv.out_len;
+
     assert(first && srv.partial == first);
     rac3_mp_net_room_send(0, RELAY_TYPED, data, sizeof data);
     mp_net_replace_outgoing(0, 0x80, data + 1, sizeof data - 1);
@@ -2877,9 +3104,11 @@ static void backpressure(void) {
     uint8_t bytes[104 + 7] = {0, 0, 0, 20, RELAY_ROOM_PACKET, 2, 5};
     reader r = {bytes, sizeof bytes};
     unsigned accepted = 0;
+
     while (mp_net_enqueue(PACKET_RELAY, r)) {
         assert(++accepted <= DME_QUEUE_BYTES / 104);
     }
+
     assert(accepted > 64 && dme.queued == accepted && !dme.drops);
     free(take_event(NULL));
     assert(mp_net_enqueue(PACKET_RELAY, r) && dme.queued == accepted && !dme.drops);
@@ -2888,8 +3117,10 @@ static void backpressure(void) {
 
 static void heartbeat(int peer) {
     uint8_t bytes[1024];
+
     while (recv(peer, bytes, sizeof bytes, MSG_DONTWAIT) > 0) {
     }
+
     mp_net_heartbeat_start();
     assert(pulse.running);
     PULSE_LOCK();
@@ -2897,6 +3128,7 @@ static void heartbeat(int peer) {
     PULSE_UNLOCK();
     assert(recv(peer, bytes, 13, MSG_WAITALL) == 13);
     const uint8_t time_zero[13] = {0, 0, 0, 9, PACKET_TIME};
+
     assert(!memcmp(bytes, time_zero, 13));
     pulse_stop();
 }
@@ -2921,6 +3153,7 @@ static void voice_scene_test(void) {
     const int old_match = openrac_online.match;
     const int old_loading = room.loading;
     const int old_ready = dme.heroes_ready;
+
     openrac_online.voice_tick = test_voice_tick;
     voice_tick();
     assert(!openrac_online.voice.admitted);
@@ -2936,6 +3169,7 @@ static void voice_scene_test(void) {
     room.loading = 0;
     const gaddr rows = RAC3_LADDR(39, 0x0024DE20u);
     const float eye[] = {1, 2, 3}, left[] = {0, 1, 0}, hero[] = {20, 30, 40};
+
     memcpy(G(rows - 0x20), eye, sizeof eye);
     memcpy(G(rows + 0x10), left, sizeof left);
     memcpy(G(0x5000A0), hero, sizeof hero);
@@ -2965,6 +3199,7 @@ static void ping_test(uint8_t* party, size_t size) {
     const int old_count = GREF(int, NET_BLOCK + 12);
     const size_t end = srv.out_len;
     const int login = srv.login;
+
     srv.login = LOGIN_READY;
     overlay = 41;
     room.host = 10;
@@ -2973,17 +3208,20 @@ static void ping_test(uint8_t* party, size_t size) {
     assert(PACKET_PING == 24 && EXT_PING == 8);
     uint8_t gen[] = {0, 0, 0, 9, 41};
     reader announcement = {gen, sizeof gen};
+
     on_frame(PACKET_PING, &announcement);
     mp_ping_tick();
     assert(openrac_online.ping.players == 1);
     uint8_t packet[] = {0, 0, 0, 20, 0, 0, 0, 9, 33, 11, 0, 0, 0x80, 0, 1, 2};
     reader add = {packet, sizeof packet};
     PingMarker* remote = &pings.live[4 * PING_LIMIT];
+
     for (size_t n = 0; n < sizeof packet; ++n) {
         if (n != 5) {
             mp_ping_receive((reader){packet, n});
         }
     }
+
     assert(!remote->id);
     packet[13] = 1; /* 1024 plus one quantum */
     mp_ping_receive(add);
@@ -2995,6 +3233,7 @@ static void ping_test(uint8_t* party, size_t size) {
     on_frame(PACKET_PING, &add);
     assert(remote->id == 33 && remote->kind == 3 && remote->point.xyz[1] == 32768);
     const int64_t expires = remote->expires;
+
     mp_ping_receive(add);
     assert(remote->expires == expires && !remote[1].id);
     ping_expire(expires - 1);
@@ -3003,6 +3242,7 @@ static void ping_test(uint8_t* party, size_t size) {
     assert(!remote->id);
     mp_ping_receive(add);
     const int text = openrac_online.members[1].muted;
+
     openrac_online.mute_ping(20, 1);
     assert(!remote->id && openrac_online.members[1].muted == text);
     mp_ping_receive(add);
@@ -3019,8 +3259,10 @@ static void ping_test(uint8_t* party, size_t size) {
     assert(!remote->id && pings.live[2 * PING_LIMIT].id == 33);
 
     const PingPoint point = {{0, 32768, 258}};
+
     ping_send(0, 0, 3, point);
     const uint8_t request[] = {0, 0, 0, 13, 24, 0, 0, 0, 9, 1, 3, 0, 0, 0x80, 0, 1, 2};
+
     assert(srv.out_len == end + sizeof request && !memcmp(srv.out + end, request, sizeof request));
     assert(!pings.live[0].id);
     packet[3] = 10;
@@ -3079,6 +3321,7 @@ static void ping_test(uint8_t* party, size_t size) {
  * byte a type-1 callback would interpret as a lobby command. */
 static void chat_test(void) {
     openrac_transport stream = {.socket = -1};
+
     srv.stream = &stream;
     srv.session = 10;
     srv.login = LOGIN_OFFER;
@@ -3087,14 +3330,17 @@ static void chat_test(void) {
     assert(PACKET_CHAT2 == 17 && PACKET_CARD == 18 && PACKET_ROSTER == 19);
     const uint8_t offer_bytes[22] = {[21] = 1};
     reader offer_body = {offer_bytes, sizeof offer_bytes};
+
     login_offer(&srv, &offer_body);
     assert(srv.chat && openrac_online.active && srv.out[4] == PACKET_CARD);
     assert(CLIENT_EXTENDED == 128 && PACKET_SECURE_UDP == 20 && PACKET_VOICE_ROSTER == 21);
     assert(EXT_RELAY_STATE == 4 && PACKET_RELAY_STATE == 22 && PACKET_STATE_GENERATION == 23);
     openrac_online.voice_setup = test_voice_setup;
     uint8_t keys[81] = {1, [4] = 7};
+
     state_word(keys + 5, (uint32_t)srv.session);
     reader setup = {keys, sizeof keys};
+
     stream.plain = 1;
     on_frame(PACKET_SECURE_UDP, &setup);
     assert(!voice_setups && !srv.state_relay);
@@ -3117,15 +3363,19 @@ static void chat_test(void) {
     const uint8_t list[] = {0,   0,   0, 0, 2, 0,   0, 0, 10, 0, 1,   'A', 0, 0,   0,
                             0,   0,   0, 0, 0, 255, 1, 0, 0,  0, 20,  0,   4, 'S', 'h',
                             'i', 't', 0, 0, 0, 0,   0, 0, 0,  8, 255, 0,   0};
+
     for (size_t cut = 0; cut < sizeof list; cut++) {
         assert(!read_roster((reader){list, cut}));
     }
+
     assert(read_roster((reader){list, sizeof list}));
     assert(openrac_online.count == 2 && !strcmp(openrac_online.members[1].name, "****"));
     uint8_t message[] = {0, 0, 0, 20, 0, 0, 0, 0, 0, 1, 'N', '0', '0', '0', '0', 1, 12, 'R'};
+
     mp_chat_receive(PACKET_CHAT2, (reader){message, sizeof message});
     assert(lobby_queued == 1 && lobby_queue[0].len == 130);
     const uint8_t* lobby_notice = lobby_queue[0].bytes;
+
     assert(lobby_notice[0] == 1 && lobby_notice[1] == 0x3c && !get32(lobby_notice + 2 + 0x3c));
     assert(!strcmp((const char*)lobby_notice + 2 + 0x40, "N0000R"));
     mp_chat_receive(PACKET_CHAT2, (reader){message, sizeof message});
@@ -3138,12 +3388,15 @@ static void chat_test(void) {
     mp_chat_receive(PACKET_CHAT2, (reader){message, sizeof message});
     assert(lobby_queued == 1);
     openrac_online.mute(20);
+
     for (int i = 0; i < 70; i++) {
         message[9] = (uint8_t)(i + 2);
         mp_chat_receive(PACKET_CHAT2, (reader){message, sizeof message});
     }
+
     assert(lobby_queued == 16 && openrac_online.lines == 64);
     uint8_t req[0x70] = {0};
+
     memset(req + 0x2c, 'a', 63);
     mp_net_lobby_request(1, 0x98, req, 0x6c);
     assert(get32(lobby_queue[16].bytes + 2 + M_STATUS) == -0x3c7);
@@ -3169,22 +3422,28 @@ static void chat_test(void) {
     assert(openrac_online.members[1].card.input == 5);
     /* No malformed public update may replace a card or leave a partial identity. */
     const uint8_t invalid[][2] = {{4, 3}, {5, 5}, {8, 6}, {11, 31}, {15, 2}, {21, 's'}};
+
     for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
         uint8_t body[sizeof visible];
+
         memcpy(body, visible, sizeof visible);
         body[invalid[i][0]] = invalid[i][1];
         reader update = {body + 4, sizeof body - 4};
         chat_card bad;
+
         assert(!read_card(&update, &bad));
         mp_chat_receive(PACKET_CARD, (reader){body, sizeof body});
         assert(!memcmp(openrac_online.members[1].card.build, "2", 2));
         assert(openrac_online.members[1].card.input == 5);
     }
+
     assert(openrac_online.lines > 0);
     chat_line* previous_line = &openrac_online.history[openrac_online.lines - 1];
+
     previous_line->sender = 20;
     previous_line->card = openrac_online.members[1].card;
     const uint8_t hidden[] = {0, 0, 0, 20, 1};
+
     mp_chat_receive(PACKET_CARD, (reader){hidden, sizeof hidden});
     assert(
         openrac_online.members[1].card.visibility == 1 && !openrac_online.members[1].card.build[0]
@@ -3204,6 +3463,7 @@ static void chat_test(void) {
     assert(srv.out[4] == PACKET_CHAT2 && srv.out[5] == CHAT_LOBBY && !srv.out[6]);
     const size_t end = srv.out_len;
     uint8_t check[0x6c] = {0};
+
     memcpy(check + 0x2c, req + 0x30, 64);
     mp_net_lobby_request(1, 0x98, check, sizeof check);
     assert(get32(lobby_queue[0].bytes + 2 + M_STATUS) == M_SUCCESS);
@@ -3216,11 +3476,12 @@ static void chat_test(void) {
     assert(chat_send(0, 6, NULL));
     assert(srv.out[end + 5] == CHAT_LOBBY && !srv.out[end + 6]);
     assert(!memcmp(srv.out + end + 11, "Go west", 7));
-    const size_t custom = srv.out_len;
+    const size_t custom_end = srv.out_len;
+
     test_quick = 1;
-    assert(!chat_send(0, -1, "manual") && srv.out_len == custom);
+    assert(!chat_send(0, -1, "manual") && srv.out_len == custom_end);
     /* The lobby's slot 6 is "On my way", phrase 7, which still travels as a quick id. */
-    assert(chat_send(0, 6, NULL) && srv.out[custom + 6] == 1 && srv.out[custom + 11] == 7);
+    assert(chat_send(0, 6, NULL) && srv.out[custom_end + 6] == 1 && srv.out[custom_end + 11] == 7);
     /* Its slot 0 is "Good luck, have fun", phrase 8, which travels as its English text. */
     const size_t preset = srv.out_len;
     /* Three lines spent the rate limit's credit; 4500 ms of it is room for three more. */
@@ -3231,6 +3492,7 @@ static void chat_test(void) {
     srv.out_len = end;
     openrac_online.mute(20);
     const int mask = quiet_mask;
+
     assert(read_roster((reader){list, sizeof list}));
     assert(quiet_mask == mask && openrac_online.members[1].muted == (mask & 1));
     openrac_online.mute(20);
@@ -3242,8 +3504,10 @@ static void chat_test(void) {
     assert(openrac_online.seats[4].local == 1 && openrac_online.seats[4].session == 20);
     ping_test(party, sizeof party);
     const int previous_room = room.in;
+
     room.in = 0; /* PARTY_INFO can still be queued. */
     uint8_t voice[] = {0, 0, 0, 1, 2, 2, 0, 0, 0, 10, 1, 0, 0, 0, 20, 1};
+
     mp_chat_receive(PACKET_VOICE_ROSTER, (reader){voice, sizeof voice});
     assert(openrac_online.voice.revision == 1 && openrac_online.members[1].voice == 2);
     voice_scene_test();
@@ -3253,6 +3517,7 @@ static void chat_test(void) {
     room.in = previous_room;
     /* A quick id reads in English in every language. */
     const uint8_t quick[] = {2, 1, 0, 0, 0, 1, 4};
+
     openrac_game_language = 2;
     assert(read_line(PACKET_CHAT2, (reader){quick, sizeof quick}, 20));
     assert(!strcmp(openrac_online.history[openrac_online.lines - 1].text, "Thanks"));
@@ -3261,6 +3526,7 @@ static void chat_test(void) {
     assert(read_roster((reader){party, sizeof party}));
     assert(sender_of(20)->team == -1);
     const uint8_t next[] = {2, 1, 0, 0, 0, 2, 4};
+
     assert(!read_line(PACKET_CHAT2, (reader){next, sizeof next}, 20));
     party[sizeof party - 2] = 2;
     assert(!read_roster((reader){party, sizeof party}));
@@ -3273,6 +3539,7 @@ static void chat_test(void) {
     mp_chat_tick();
     assert(srv.out_len > end && srv.out[end + 4] == PACKET_CARD);
     const size_t updated = srv.out_len;
+
     sending.card_at -= 2100;
     mp_chat_tick();
     assert(srv.out_len == updated);
@@ -3293,6 +3560,7 @@ static void chat_test(void) {
     assert(!openrac_online.staging);
     assert(!openrac_online.extended && openrac_online.count == 2);
     const uint8_t old[] = {0, 2, 'o', 'k'};
+
     assert(read_line(PACKET_CHAT, (reader){old, sizeof old}, 20));
     openrac_online.mute(20);
     assert(!read_line(PACKET_CHAT, (reader){old, sizeof old}, 20));
@@ -3303,6 +3571,7 @@ static void chat_test(void) {
     assert(srv.login == LOGIN_READY);
     const uint8_t mods[] = {ERROR_MODS};
     reader refusal_body = {mods, sizeof mods};
+
     on_frame(PACKET_ERROR, &refusal_body);
     assert(!srv.stream && !strcmp(srv.refusal, "Please turn off mods and try again."));
     assert(!openrac_online.active && !openrac_online.count && openrac_online.lines);
@@ -3316,12 +3585,16 @@ static void chat_test(void) {
 static reader filter_request(int op) {
     reader r = {srv.out, srv.out_len};
     const int length = mp_net_rd_i32(&r);
+
     assert((size_t)length == r.n && mp_net_rd_u8(&r) == PACKET_PARTY);
     assert(mp_net_rd_u8(&r) == op);
+
     if (op != PARTY_ACTION) {
         assert(mp_net_rd_u8(&r) == MP_POLICY_VERSION);
     }
+
     srv.out_len = 0;
+
     return r;
 }
 
@@ -3330,12 +3603,14 @@ static reader filter_request(int op) {
 static void trusted_rooms(void) {
     char text[65];
     uint8_t create[0xD4] = {0};
+
     put32(create + 0x30, 8);
     memcpy(create + 0x38, "Trusted", 8);
     openrac_online.filters.trusted = 1;
     mp_net_lobby_request(1, 0xF4, create, sizeof create);
     assert(lobby.create_waiting && lobby.create_trusted);
     reader r = filter_request(PARTY_CREATE2);
+
     mp_net_rd_text(&r, text, sizeof text);
     assert(!strcmp(text, NET_FAMILY) && mp_net_rd_u8(&r) == 1 && mp_net_rd_u8(&r) == 8);
     mp_net_rd_text(&r, text, sizeof text);
@@ -3345,12 +3620,14 @@ static void trusted_rooms(void) {
     /* Missing the check has a different fix from mismatched data. */
     const char required[] = "This server needs the game data check.";
     uint8_t body[3 + sizeof required - 1] = {ERROR_GAME_DATA, 0, sizeof required - 1};
+
     memcpy(body + 3, required, sizeof required - 1);
     r = (reader){body, sizeof body};
     on_frame(PACKET_ERROR, &r);
     assert(!strcmp(notice, required));
 
     const uint8_t filtered[] = {ERROR_FILTERED};
+
     r = (reader){filtered, sizeof filtered};
     on_frame(PACKET_ERROR, &r);
     assert(dialog == 0x2A && strstr(notice, "trusted player score") && !lobby.create_waiting);
@@ -3374,17 +3651,21 @@ static void invitations(void) {
     snprintf(net_login.port, sizeof net_login.port, "7770");
     assert(lobby.games_count == 1 && !strcmp(lobby.games[0].code, "ABCDEF"));
     const int32_t world = lobby.games[0].world;
+
     assert(mp_filters_code_world("abcdef") == world && mp_filters_code_world("ABCDEG") == -1);
 
     char hex[400], text[65];
     assert(server_endpoint(hex, sizeof hex) && !strcmp(hex, "706c61792e746573743a37373730"));
+
     for (int pass = 0; pass < 2; pass++) {
         social_answer = pass ? "1" : "0";
         uint8_t join[0xC4] = {0};
+
         put32(join + 0x28, world);
         mp_net_lobby_request(1, 0xF3, join, sizeof join);
         assert(!strcmp(social_command, "invited ABCDEF 706c61792e746573743a37373730"));
         reader r = filter_request(PARTY_JOIN2);
+
         mp_net_rd_text(&r, text, sizeof text);
         assert(!strcmp(text, NET_FAMILY) && mp_net_rd_u8(&r) == 1 && mp_net_rd_u8(&r) == 2 * pass);
         mp_net_rd_text(&r, text, sizeof text);
@@ -3431,6 +3712,7 @@ static void invitations(void) {
 
 static void policy_packets(void) {
     openrac_transport stream = {.socket = -1};
+
     srv.stream = &stream;
     srv.filters = 1;
     srv.login = LOGIN_READY;
@@ -3441,9 +3723,11 @@ static void policy_packets(void) {
     uint8_t listing[] = {1,   1, 0,  6,   'A', 'B', 'C', 'D', 'E', 'F', 0, 1,
                          'H', 2, 4,  255, 255, 0,   0,   0,   0,   0,   5, MP_VOICE,
                          0,   1, 31, 63,  0,   10,  0,   30,  255, 255};
+
     for (size_t n = 0; n < sizeof listing; ++n) {
         assert(!mp_filters_validate((reader){listing, n}));
     }
+
     assert(mp_filters_validate((reader){listing, sizeof listing}));
     listing[4] = '\n';
     assert(!mp_filters_validate((reader){listing, sizeof listing}));
@@ -3454,6 +3738,7 @@ static void policy_packets(void) {
     /* The three native forms have different offsets, including a nonempty
      * spectator password immediately following the CREATE field. */
     uint8_t create[0xD4] = {0};
+
     put32(create + 0x30, 8);
     memcpy(create + 0x38, "Test", 5);
     memcpy(create + 0x78, "secret", 7);
@@ -3464,6 +3749,7 @@ static void policy_packets(void) {
     assert(lobby.create_waiting && !lobby.create_req[0x98]);
     lobby.create_waiting = lobby.create_echo = 0;
     reader r = filter_request(PARTY_CREATE2);
+
     mp_net_rd_text(&r, text, sizeof text);
     assert(!strcmp(text, NET_FAMILY) && mp_net_rd_u8(&r) == 2 && mp_net_rd_u8(&r) == 8);
     mp_net_rd_text(&r, text, sizeof text);
@@ -3475,6 +3761,7 @@ static void policy_packets(void) {
     /* The advertised eight seats cannot override the server's effective four.
      * The Medius GameList and WorldSecurity replies must agree about the lock. */
     uint8_t rows[1 + sizeof listing + ADVERT_BASE] = {PARTY_LIST2};
+
     listing[17] = ADVERT_BASE >> 8;
     listing[18] = ADVERT_BASE & 255;
     listing[22] = 99;
@@ -3490,9 +3777,11 @@ static void policy_packets(void) {
     mp_net_on_party(&r);
     assert(lobby.games_count == 1 && lobby_queued == 1 && !lobby.list_waiting);
     const uint8_t* game = lobby_queue[0].bytes + 2;
+
     assert(get32(game + 0x40) == 1 && game[0x24] == 4);
     assert(lobby.games[0].policy.latency_ms == 30 && lobby.games[0].policy.map == 40);
     const int32_t world = get32(game + M_BODY);
+
     lobby_queued = 0;
     r = (reader){rows, sizeof rows - 1};
     mp_net_on_party(&r);
@@ -3501,6 +3790,7 @@ static void policy_packets(void) {
     assert(!mp_filters_show(&lobby.games[0].policy, 4));
     openrac_online.filters.available = 0;
     uint8_t join[0xC4] = {0};
+
     put32(join + 0x28, world);
     mp_net_lobby_request(1, 0x88, join, 0x30);
     assert(lobby_queued == 1 && get32(lobby_queue[0].bytes + 2 + 0x24) == 1);
@@ -3517,6 +3807,7 @@ static void policy_packets(void) {
     assert(!strcmp(text, "secret") && !r.n && !lobby.join_req[0x30]);
 
     uint8_t challenge[24] = {[16] = 255, [23] = 7};
+
     mp_filters_packet(PARTY_RESERVED, (reader){challenge + 16, 8});
     r = filter_request(PARTY_RESERVED);
     assert(r.n == 8 && !memcmp(r.p, challenge + 16, 8));
@@ -3529,10 +3820,12 @@ static void policy_packets(void) {
          ERROR_TRY_LATER,
          ERROR_SECURE_ONLY};
     const int boxes[] = {0x31, 0x32, 0x33, 0x0A, 0x28, 1, 1};
+
     for (size_t i = 0; i < sizeof reasons / sizeof reasons[0]; ++i) {
         refusal(&srv, reasons[i], &r);
         assert(dialog == boxes[i]);
     }
+
     lobby.join_waiting = 0;
     mp_filters_packet(PARTY_RESERVED, (reader){challenge + 16, 8});
     assert(!srv.out_len);
@@ -3545,15 +3838,19 @@ static void policy_packets(void) {
 
     /* A complete TIME suffix replaces all samples at once, including expired measurements. */
     uint8_t samples[] = {2, 0, 0, 0, 10, 0, 52, 0, 0, 0, 20, 255, 255};
+
     openrac_online.count = 2;
     openrac_online.members[0].session = 20;
     openrac_online.members[1].session = 10;
     openrac_online.members[1].ping_ms_plus_one = 81;
+
     for (size_t n = 0; n < sizeof samples; ++n) {
         assert(!mp_score_pings((reader){samples, n}));
         assert(openrac_online.members[1].ping_ms_plus_one == 81);
     }
+
     const uint8_t empty[] = {0};
+
     assert(!mp_score_pings((reader){empty, sizeof empty}));
     samples[10] = 10;
     assert(!mp_score_pings((reader){samples, sizeof samples}));
@@ -3562,6 +3859,7 @@ static void policy_packets(void) {
     assert(!mp_score_pings((reader){samples, sizeof samples}));
     samples[11] = 255;
     uint8_t extended[24 + sizeof samples];
+
     memcpy(extended, challenge, 24);
     memcpy(extended + 24, samples, sizeof samples);
     r = (reader){extended, sizeof extended};
@@ -3574,12 +3872,14 @@ static void policy_packets(void) {
 
     srv.locked = 1;
     const unsigned token = mp_filters_keyboard_begin();
+
     assert(token && !mp_filters_prompt());
     mp_filters_reset();
     mp_filters_keyboard_end(token, "old-city");
     assert(!srv.out_len);
     srv.unlocking = 0;
     uint8_t channel[0x4C] = {"ChannelRequest"};
+
     memcpy(channel + 0x2C, "city", 5);
     mp_net_lobby_request(1, 0x25, channel, sizeof channel);
     assert(!lobby_queued && lobby.channel_waiting);
@@ -3589,6 +3889,7 @@ static void policy_packets(void) {
     mp_filters_packet(PARTY_CHANNEL2, (reader){challenge, 1});
     assert(!srv.locked && !srv.unlocking && !lobby.channel_waiting && lobby_queued == 1);
     const uint8_t* answer = lobby_queue[0].bytes + 2;
+
     assert(!memcmp(answer, channel, 21) && get32(answer + M_STATUS) == M_SUCCESS);
     assert(get32(answer + M_BODY + 0x34) == M_WORLD_LOBBY);
     lobby_queued = 0;
@@ -3596,8 +3897,10 @@ static void policy_packets(void) {
     /* Only a receipt paired with a line actually delivered to this viewer is sent. */
     uint8_t roles[] = {1, 0, 0, 0, 20, 0, 64, 255, 255};
     uint8_t proof[48] = {[3] = 20, [7] = 7, [8] = 42, [47] = 3};
+
     mp_filters_packet(PARTY_ROLES, (reader){roles, sizeof roles});
     assert(!mp_filters_action(20, ACTION_KICK));
+
     for (int pass = 0; pass < 3; ++pass) {
         if (pass < 2) {
             mp_filters_packet(PARTY_EVIDENCE, (reader){proof, sizeof proof});
@@ -3605,6 +3908,7 @@ static void policy_packets(void) {
         } else {
             displayed[0].received -= 120000;
         }
+
         assert(mp_filters_action(20, ACTION_REPORT));
         r = filter_request(PARTY_ACTION);
         assert(mp_net_rd_u8(&r) == ACTION_REPORT && mp_net_rd_i32(&r) == 20);
@@ -3613,6 +3917,7 @@ static void policy_packets(void) {
         assert(mp_net_rd_u8(&r) == (pass == 1));
         assert(pass == 1 ? r.n == 40 && !memcmp(r.p, proof + 8, 40) : !r.n);
     }
+
     openrac_online.filters.selected = 20;
     openrac_online.filters.action = ACTION_REPORT;
     roles[6] = 0;
@@ -3621,6 +3926,7 @@ static void policy_packets(void) {
     roles[6] = 64;
     mp_filters_packet(PARTY_ROLES, (reader){roles, sizeof roles});
     uint8_t accepted[] = {PARTY_RECEIPT, ACTION_REPORT, 1};
+
     r = (reader){accepted, sizeof accepted};
     mp_net_on_party(&r);
     assert(dialog == 0x1720);
@@ -3632,9 +3938,11 @@ static void policy_packets(void) {
     invitations();
     /* A local block hides a host immediately. Only a signed key is eligible. */
     uint8_t owner[9 + 64] = {1, 0, 0, 0, 20, 0, 1, 0, 64};
+
     memset(owner + 9, 'a', 64);
     mp_filters_packet(PARTY_ROLES, (reader){owner, sizeof owner});
     mp_listing local = lobby.games[0].policy;
+
     memset(local.host_key, 'a', 64);
     social_answer = local.host_key;
     mp_filters_refresh_blocks();
@@ -3691,6 +3999,7 @@ static void policy_packets(void) {
 /* A NOTICE's text alone, or, on a link with OFFER_NOTICES, its kind and server action. */
 static void notices(void) {
     openrac_transport stream = {.socket = -1};
+
     srv.stream = &stream;
     srv.login = LOGIN_READY;
     srv.session = 10;
@@ -3718,12 +4027,14 @@ static void notices(void) {
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         srv.notices = cases[i].negotiated;
         const size_t text = i ? 7 : 1000;
+
         frame[0] = (uint8_t)(text >> 8);
         frame[1] = (uint8_t)text;
         memset(frame + 2, 'x', text);
         memcpy(frame + 2, "Restart", 7);
         memcpy(frame + 2 + text, cases[i].trailer, cases[i].trailer_bytes);
         reader r = {frame, 2 + text + cases[i].trailer_bytes};
+
         notice[0] = 0;
         mp_net_notice(&r);
         assert(strlen(notice) == (i ? 7 : sizeof notice - 1) && !memcmp(notice, "Restart", 7));
@@ -3731,12 +4042,14 @@ static void notices(void) {
     }
     /* A full 24-character key. */
     const char key[] = "\x01\x00\x1fserver:abcdefghijklmnopqrstu_09";
+
     srv.notices = 1;
     frame[0] = 0;
     frame[1] = 1;
     frame[2] = 'A';
     memcpy(frame + 3, key, sizeof key - 1);
     reader r = {frame, 3 + sizeof key - 1};
+
     mp_net_notice(&r);
     assert(notice_kind == NOTICE_WARNING && !strcmp(notice_action, "abcdefghijklmnopqrstu_09"));
 
@@ -3748,6 +4061,7 @@ static void notices(void) {
         mp_net_rd_i32(&r) == 13 && mp_net_rd_u8(&r) == PACKET_UI && mp_net_rd_u8(&r) == UI_ACTION
     );
     char text[16];
+
     mp_net_rd_text(&r, text, sizeof text);
     assert(!strcmp(text, "rules") && !mp_net_rd_i32(&r) && !r.n);
 
@@ -3770,47 +4084,59 @@ static void notices(void) {
 /* Room changes, private receipts and voice revisions never use retail type one. */
 static void named_room_test(void) {
     openrac_transport stream = {.socket = -1};
+
     srv.stream = &stream;
     srv.session = 10;
     srv.login = LOGIN_OFFER;
     srv.state = 1;
     const uint8_t bytes[22] = {[21] = OFFER_CHAT | OFFER_FILTERS | OFFER_ROOMS | OFFER_INVITES};
     reader hello = {bytes, sizeof bytes};
+
     social_answer = "12 1 426f62";
     login_offer(&srv, &hello);
     assert(srv.rooms && srv.invites && mp_room_friend(12));
     assert(srv.out[4] == 26 && srv.out[5] == 1 && srv.out[6] == 1);
     const uint8_t list[] = {0, 0, 2, 0, 1, 'A', 2, 0, 1, 'B', 1};
+
     for (size_t n = 0; n < sizeof list; ++n) {
         assert(!city_frame(26, (reader){list, n}));
         assert(!mp_rooms()->count);
     }
+
     assert(city_frame(26, (reader){list, sizeof list}));
     const uint8_t changes[] = {1, 0, 60, 1, 65};
+
     assert(!city_frame(26, (reader){changes, sizeof changes}));
     assert(mp_rooms()->rows[0].players == 2);
     assert(city_frame(26, (reader){changes, 3}));
     assert(mp_rooms()->rows[0].players == 60 && mp_room_join(1));
     assert(!mp_rooms()->selected);
     uint8_t members[6 + 64 * 17] = {0, 0, 0, 0, 64};
+
     for (int i = 0; i < 64; ++i) {
         uint8_t* row = members + 5 + 17 * i;
+
         row[3] = i + 1;
         row[5] = 1;
         row[6] = 'A';
         row[15] = 255;
     }
+
     assert(read_roster((reader){members, sizeof members}));
     int count;
+
     assert(mp_room_players(&count)[63].session == 64 && count == 64);
     const uint8_t voice[] = {0, 0, 0, 5, 0, 2, 0, 0, 0, 10, 1, 0, 0, 0, 64, 1};
+
     on_frame(PACKET_VOICE_ROSTER, &(reader){voice, sizeof voice});
     assert(openrac_online.members[63].voice == 2);
     const uint8_t line[] = {1, 0, 0, 0, 64, 0,  1, 'B', 0, 0, 0,   0, 0,  0,
                             0, 7, 0, 0, 0,  10, 0, 0,   0, 1, 'N', 1, 'R'};
     const uint8_t receipt[48] = {0, 0, 0, 64, 0, 0, 0, 1};
+
     mp_filters_packet(PARTY_EVIDENCE, (reader){receipt, sizeof receipt});
     const int public_count = openrac_online.lines;
+
     on_frame(PACKET_WHISPER, &(reader){line, sizeof line});
     assert(openrac_online.lines == public_count);
     assert(mp_room_report(64, "Abusive whisper"));
@@ -3822,10 +4148,12 @@ static void named_room_test(void) {
                               0, 0, 0, 0, 8, 0,  0, 0, 2,   0, 'H', 'i'};
     assert(city_frame(26, (reader){list, sizeof list}));
     const uint8_t history_receipt[48] = {0, 0, 0, 65, 0, 0, 0, 2};
+
     for (int i = 0; i < 2; ++i) {
         mp_filters_packet(PARTY_EVIDENCE, (reader){history_receipt, sizeof history_receipt});
         assert(city_frame(26, (reader){replay, sizeof replay}));
     }
+
     assert(!strcmp(mp_room_lines(&count)[0].text, "Hi") && count == 1);
     social_answer = NULL;
     mp_net_link_close(&srv);
@@ -3907,6 +4235,7 @@ static unsigned test_network(uint64_t* received, uint64_t* expected) {
 static void reconnect_test(void) {
     setup();
     openrac_transport stream = {.socket = -1};
+
     srv.stream = &stream;
     srv.state = srv.rooms = srv.verified_index = 1;
     srv.login = LOGIN_READY;
@@ -3918,9 +4247,11 @@ static void reconnect_test(void) {
     server_clock.rtt = 33;
     mp_connection_tick();
     uint8_t echo[] = {5, 0, 0, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0};
+
     memcpy(echo + 5, srv.out + srv.out_len - 8, 8);
     mp_connection_reply((reader){echo, sizeof echo});
     mp_connection_info link = mp_connection();
+
     assert(link.host_ms >= 0 && link.server_ms == 33 && link.loss_percent == 5.0);
     assert(link.udp && link.bound && !link.state_healthy && link.running);
     assert(link.tls && !strcmp(link.certificate, "leaf") && !strcmp(link.server_key, peer_key));
@@ -3932,6 +4263,7 @@ static void reconnect_test(void) {
     openrac_online.active = 1;
     openrac_online.count = 2;
     const uint8_t token[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+
     assert(!mp_resume_offer((reader){token, 8}, 1));
     openrac_online.voice.mute_until = -1;
     openrac_online.voice.mute_received = 1;
@@ -3942,6 +4274,7 @@ static void reconnect_test(void) {
     srv.state = srv.rooms = 1;
     assert(mp_resume_hello(99) && mp_resume_offer((reader){token, 8}, 1));
     const uint8_t clear[] = {11, 0, 0, 0, 0};
+
     srv.admin = 1;
     assert(mp_admin_packet(PACKET_ADMIN, (reader){clear, sizeof clear}));
     assert(openrac_voice_mute_seconds(mp_net_host_ms()) == -1);
@@ -3956,6 +4289,7 @@ static void reconnect_test(void) {
     const uint8_t info[] = {PARTY_INFO, 0, 6, 'A', 'B', 'C', 'D', 'E', 'F', 0, 0, 0,
                             10,         1, 0, 0,   0,   10,  0,   1,   'A', 0, 0};
     const uint8_t seats[] = {PARTY_SLOTS, 1, 0, 0, 0, 10, 0, 8};
+
     mp_net_on_party(&(reader){info, sizeof info});
     assert(mp_resume_active() && room.count == 2);
     mp_net_on_party(&(reader){seats, sizeof seats});
@@ -3973,6 +4307,7 @@ static void reconnect_test(void) {
 /* Rank only eligible rows, then exercise cancel while searching, joining and creating. */
 static void match_test(void) {
     openrac_transport stream = {.socket = -1};
+
     srv.stream = &stream;
     srv.session = 10;
     srv.login = LOGIN_READY;
@@ -3981,8 +4316,10 @@ static void match_test(void) {
     lobby.games_count = 4;
     contacts.known = 1;
     contacts.friends[0] = 77;
+
     for (int i = 0; i < 4; ++i) {
         listed_game* game = lobby.games + i;
+
         *game = (listed_game){
             .max = 8,
             .players = 2,
@@ -3991,6 +4328,7 @@ static void match_test(void) {
         };
         snprintf(game->code, sizeof game->code, "AAAAA%d", i);
     }
+
     lobby.games[0].policy.inputs = 2;
     lobby.games[1].policy.flags = MP_LOCKED;
     lobby.games[3].ad.roster = (lobby_roster){.count = 1, .account = {77}};
@@ -4057,15 +4395,18 @@ static void match_test(void) {
     const uint8_t note[] = {0, 0,   0, 0, 0, 0, 0, 0, 1, 60, 0, 0, 0, 20, 0,
                             1, 'A', 0, 0, 0, 0, 0, 0, 0, 77, 2, 8, 0, 0};
     int count;
+
     for (size_t n = 0; n < sizeof note; ++n) {
         mp_match_packet((reader){note, n});
     }
+
     mp_inbox(&count);
     assert(!count);
     mp_match_packet((reader){note, sizeof note});
     assert(!strcmp(mp_inbox(&count)[0].seats, "2/8") && count == 1);
     assert(mp_invite_answer(1, 0) && !mp_invite_answer(1, 1));
     uint8_t detailed[sizeof note + ADVERT_BASE] = {0};
+
     memcpy(detailed, note, sizeof note);
     detailed[sizeof note - 2] = ADVERT_BASE >> 8;
     detailed[sizeof note - 1] = ADVERT_BASE & 255;
@@ -4074,6 +4415,7 @@ static void match_test(void) {
     put32(detailed + sizeof note + 29, (1 << 11) | (2 << 3));
     on_frame(PACKET_INVITE, &(reader){detailed, sizeof detailed});
     const mp_invitation* invitation = mp_inbox(&count);
+
     assert(
         count == 1 && !strcmp(invitation->map, "Hoven Gorge") && !strcmp(invitation->mode, "CTF")
     );
@@ -4090,14 +4432,17 @@ static void match_test(void) {
         !strcmp(lobby.join_code, "ABCDEF") && lobby.join_capacity == 8 && lobby.join_revision == 2
     );
     const uint8_t reservation[8] = {1};
+
     srv.out_len = 0;
     mp_filters_packet(PARTY_RESERVED, (reader){reservation, sizeof reservation});
     assert(srv.out[4] == PACKET_PARTY && srv.out[5] == PARTY_RESERVED);
     const uint8_t info[] = {PARTY_INFO, 0, 6,  'A', 'B', 'C', 'D', 'E', 'F', 0,  0, 0, 20,  2, 0,
                             0,          0, 20, 0,   1,   'B', 0,   0,   0,   10, 0, 1, 'A', 0, 0};
     const uint8_t seats[] = {PARTY_SLOTS, 2, 0, 0, 0, 20, 0, 0, 0, 0, 10, 1, 8};
+
     server_clock.known = 1;
     const int queued = lobby_queued;
+
     mp_net_on_party(&(reader){info, sizeof info});
     assert(mp_match_state().step == MP_MATCH_JOIN && !room.in);
     mp_net_on_party(&(reader){seats, sizeof seats});
@@ -4111,11 +4456,13 @@ static void match_test(void) {
     assert(mp_quick_start(1));
     mp_match_tick();
     const uint8_t empty[] = {PARTY_LIST2, 1, 0};
+
     mp_net_on_party(&(reader){empty, sizeof empty});
     assert(mp_match_state().step == MP_MATCH_CREATE);
     const uint8_t own[] = {PARTY_INFO, 0, 6, 'A', 'B', 'C', 'D', 'E', 'G', 0, 0, 0,
                            10,         1, 0, 0,   0,   10,  0,   1,   'A', 0, 0};
     const uint8_t own_slot[] = {PARTY_SLOTS, 1, 0, 0, 0, 10, 0, 8};
+
     mp_net_on_party(&(reader){own, sizeof own});
     mp_net_on_party(&(reader){own_slot, sizeof own_slot});
     assert(mp_match_state().step == MP_MATCH_READY && mp_match_state().world == M_WORLD_OWN);
@@ -4178,24 +4525,29 @@ static void browser_test(void) {
     mp_server_presence(88, "a", 7770);
     int count;
     const mp_server_row* rows = mp_servers(&count);
+
     assert(count == 1 && rows->capacity == 64 && rows->players == 4 && rows->games == 2);
     assert(!rows->added && rows->friends_here == 1 && rows->voice && !rows->ranked && rows->locked);
     assert(rows->admins == 1 && rows->modes == 7 && !strcmp(rows->description, "GG"));
     const uint8_t change[] = {SERVERS_CHANGED, 0, 0, 0, 1, 0, 0, 0, 9, 0, 0, 0, 3, 0, 5, 'x'};
+
     on_servers(&(reader){change, sizeof change});
     assert(mp_servers(&count)->players == 4);
     const uint8_t status[] =
         {PACKET_STATUS, 2,   0, 1, 'Q', 0, 2, 'N', 'A', 0, 0, 0, 9, 0, 0, 0, 3, 0, 2,
          'G',           'G', 0, 0, 1,   0, 1, 3,   0,   0, 0, 2};
     net_city city = {0};
+
     for (size_t n = 0; n < sizeof status; ++n) {
         assert(!status_reply(&city, (reader){status, n}));
     }
 
     /* The player's own server is asked for the same over a connection of its own. */
     int pair[2];
+
     assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
     const uint8_t prefix[] = {0, 0, 0, sizeof status};
+
     assert(
         send(pair[1], prefix, 4, 0) == 4 && send(pair[1], status, sizeof status, 0) == sizeof status
     );
@@ -4213,6 +4565,7 @@ static void browser_test(void) {
     assert(rows[own].live && rows[own].capacity == 256 && rows[own].players == 9);
     assert(rows[own].games == 3 && rows[own].ping_ms >= 0 && !strcmp(rows[own].name, "Q"));
     uint8_t request[6];
+
     assert(recv(pair[1], request, 6, 0) == 6 && request[4] == PACKET_STATUS && request[5] == 2);
     close(pair[1]);
 
@@ -4234,6 +4587,7 @@ static void browser_test(void) {
 static void filter_settings(void) {
     mp_listing row = {.host_platform = 0, .host_input = 4, .latency_ms = 90, .flags = MP_FULL};
     chat_member player = {.session = 410, .account = 510};
+
     openrac_game_set_option("game_chat_events", 0);
     assert(!announce(&player));
     openrac_game_set_option("game_chat_events", 1);
@@ -4286,13 +4640,16 @@ static void moderation_fuzz(void) {
     uint32_t seed = 12345;
     uint8_t data[513];
     game_advert advert;
+
     for (unsigned i = 0; i < 4096; ++i) {
         for (unsigned j = 0; j < sizeof data; ++j) {
             seed = seed * 1664525u + 1013904223u;
             data[j] = (uint8_t)(seed >> 24);
         }
+
         const size_t n = i % sizeof data;
         reader r = {data, n};
+
         assert(!mp_admin_packet(255, r));
         data[0] = i % 3 + 1;
         (void)mp_admin_packet(PACKET_ADMIN, r);
@@ -4300,10 +4657,12 @@ static void moderation_fuzz(void) {
         (void)mp_filters_validate(r);
         (void)read_roles(r);
         data[0] = ADVERT_VERSION;
+
         if (mp_net_advert_read(&advert, &r, n)) {
             assert(n == ADVERT_BASE || n == ADVERT_BASE + 1u + (size_t)advert.roster.count * 18);
             assert(advert.roster.count <= MEDIUS_PLAYERS);
         }
+
         assert(r.n == 0);
     }
 }
@@ -4345,6 +4704,7 @@ static void admin_pages(void) {
 /* Both listeners can refuse the socket before sending an offer. */
 static void test_address_limit(void) {
     const uint8_t body[] = {24, 1};
+
     srv.login = hub.login = LOGIN_OFFER;
     srv.refusal[0] = hub.refusal[0] = 0;
     on_frame(PACKET_ERROR, &(reader){body, sizeof body});
@@ -4361,6 +4721,7 @@ static void test_address_limit(void) {
 /* A joint stop never singles out a player whose data agreed with the majority. */
 static void test_integrity_notice(void) {
     const uint8_t body[] = "\022\000\031Game data does not match.";
+
     assert(body[0] == ERROR_GAME_DATA);
     on_frame(PACKET_ERROR, &(reader){body, sizeof body - 1});
     assert(!strcmp(notice, "Game data does not match."));
@@ -4372,6 +4733,7 @@ static void protocol_refusals(void) {
     const uint8_t update[] = "\0\012update 2 3";
     const uint8_t old[] = "\0\016server-old 0 0";
     reader why = {update, sizeof update - 1};
+
     refusal(&srv, ERROR_INCOMPATIBLE, &why);
     assert(!strcmp(srv.refusal, "Please update the game."));
     why = (reader){old, sizeof old - 1};
@@ -4384,6 +4746,7 @@ static void protocol_refusals(void) {
 /* A moderator reads reports, gives a week at most, and keeps nothing of an admin's pages. */
 static void moderator_role(void) {
     openrac_transport stream = {0};
+
     srv.stream = &stream;
     srv.filters = srv.admin = 1;
     srv.login = LOGIN_READY;
@@ -4392,6 +4755,7 @@ static void moderator_role(void) {
                        20, 0, 95, 255, 255, 0, 0, 3,   'r', 'a',      'c', 0};
     const uint8_t games[] = {MP_GAMES, 0, 0, 0, 0};
     const uint8_t reports[] = {MP_REPORTS, 0, 0, 0, 0};
+
     assert(read_roles((reader){roles, sizeof roles}));
     assert(mp_admin_packet(PACKET_ADMIN, (reader){games, sizeof games}));
     assert(!mp_admin_count(MP_GAMES, NULL, NULL) && !mp_admin_limit());
@@ -4417,11 +4781,156 @@ static void moderator_role(void) {
 }
 
 /* Negotiate the extension and reject every truncated row before publishing anything. */
+/* Gives the custom maps a packet of `size` bytes. */
+static void map_packet(const uint8_t* bytes, size_t size) {
+    mp_custom_receive((struct mp_custom_frame){bytes, size});
+}
+
+/* Writes an offer of two maps to `out`: number 1 on map 40 and number 2 on map 43. */
+static size_t map_offer(uint8_t out[256]) {
+    static const char* const names[] = {"Rooftops", "Old Docks"};
+    size_t n = 0;
+
+    out[n++] = MAPS_OFFER;
+    memset(out + n, 0x5A, 16);
+    n += 16;
+    out[n++] = 2;
+
+    for (int i = 0; i < 2; i++) {
+        const uint8_t length = (uint8_t)strlen(names[i]);
+
+        out[n++] = 0;
+        out[n++] = (uint8_t)(i + 1);
+        memset(out + n, i + 1, 32);
+        n += 32;
+        out[n++] = 0;
+        out[n++] = 0;
+        out[n++] = 1000 >> 8;
+        out[n++] = 1000 & 0xFF;
+        out[n++] = i == 0 ? 40 : 43;
+        out[n++] = 0;
+        out[n++] = length;
+        memcpy(out + n, names[i], length);
+        n += length;
+        out[n++] = 0;
+        out[n++] = 1;
+        out[n++] = 'M';
+    }
+
+    return n;
+}
+
+/* The server's own maps: the offer, the room's map, who has it, and a wrong packet of each kind. */
+static void custom_maps(void) {
+    static openrac_transport stream = {.socket = -1};
+    uint8_t offer[256];
+    const size_t size = map_offer(offer);
+    const net_link link = srv;
+
+    const struct net_room_state before = room;
+
+    srv.stream = &stream;
+    srv.login = LOGIN_READY;
+    srv.session = 10;
+    srv.out_len = 0;
+    room = (struct net_room_state){.in = 1,
+                                   .capacity = 8,
+                                   .count = 2,
+                                   .host = 10,
+                                   .m = {{.id = 10}, {.id = 20, .index = 1}}};
+    snprintf(peer_key, sizeof peer_key, "%064d", 7);
+    snprintf(srv.host, sizeof srv.host, "example.org");
+    mp_custom_link_opened();
+    mp_custom_left();
+
+    /* Without the option the server sends none of it, and a room needs no map. */
+    const uint8_t early[] = {MAPS_ROOM_MAP, 0, 0, 0, 1, 0, 1};
+
+    map_packet(early, sizeof early);
+    assert(!mp_custom_count() && !mp_custom_room() && mp_custom_ready() && mp_custom_all_ready());
+
+    /* A cut offer, and one with a name that would not fit a line, change nothing. */
+    for (size_t cut = 0; cut < size; cut++) {
+        map_packet(offer, cut);
+        assert(!mp_custom_count());
+    }
+
+    offer[62] = '\n';
+    map_packet(offer, size);
+    assert(!mp_custom_count());
+    map_offer(offer);
+    offer[52] = 0xFF;
+    map_packet(offer, size);
+    assert(!mp_custom_count());
+    map_offer(offer);
+    offer[56] = 50;
+    map_packet(offer, size);
+    assert(!mp_custom_count());
+    map_offer(offer);
+    map_packet(offer, size);
+    assert(mp_custom_count() == 2 && !strcmp(mp_custom_by_number(2)->name, "Old Docks"));
+    assert(mp_custom_at(0)->base == 40 && !mp_custom_at(2) && !mp_custom_by_number(3));
+
+    /* The room plays number 2: the store gets it from this server, with this key and ticket. */
+    const uint8_t second[] = {MAPS_ROOM_MAP, 0, 0, 0, 1, 0, 2};
+
+    map_packet(second, sizeof second);
+    mp_custom_tick();
+    assert(mp_custom_room() == 2 && wanted_map.base == 43 && wanted_map.size == 1000);
+    assert(!strcmp(wanted_map.host, "example.org") && !strcmp(wanted_map.key, peer_key));
+    assert(wanted_map.digest[0] == 2 && wanted_map.ticket[0] == 0x5A);
+
+    /* Nobody is ready before the map is there: this player, then the other one. */
+    map_state = 40;
+    assert(!mp_custom_ready() && mp_custom_loading(10) == 40 && mp_custom_loading(20) == 0);
+    map_state = RAC3_MAP_READY;
+    assert(mp_custom_ready() && mp_custom_loading(10) == -1 && !mp_custom_all_ready());
+    const uint8_t failed[] = {MAPS_MEMBER, 0, 0, 0, 20, RAC3_MAP_FAILED};
+
+    map_packet(failed, sizeof failed);
+    assert(mp_custom_loading(20) == RAC3_MAP_FAILED && !mp_custom_all_ready());
+    const uint8_t has[] = {MAPS_MEMBER, 0, 0, 0, 20, RAC3_MAP_READY};
+
+    map_packet(has, sizeof has - 1);
+    assert(!mp_custom_all_ready());
+    map_packet(has, sizeof has);
+    assert(mp_custom_all_ready());
+
+    /* A new link knows no maps until its offer, and a room that was left needs none. */
+    mp_custom_link_opened();
+    assert(!mp_custom_count() && !mp_custom_room_map());
+    mp_custom_left();
+    assert(!mp_custom_room() && !wanted_map.size && mp_custom_ready());
+    srv = link;
+    room = before;
+}
+
+/* A level's data as it comes out of the archives: the ground goes to the port's memory. */
+static void custom_map_memory(void) {
+    static const gaddr header = 0x10000, level = 0x20000, archive = 0x40000;
+
+    GREF(gaddr, MEMORY_AREAS + 4 * AREA_HEADER) = header;
+    GREF(gaddr, MEMORY_AREAS + 4 * AREA_LEVEL) = level;
+    GREF(gaddr, MEMORY_AREAS + 4 * AREA_TOP) = 0x50000;
+    GREF(gaddr, RAC3_PAL60_MP_BUFFER) = archive + 0x100;
+
+    mp_custom_unpacked(archive, 0x5000, 0x100);
+    assert(GREF(gaddr, header + GROUND_START) == 0);
+    mp_custom_unpacked(archive, level, 0x100);
+    assert(level + GREF(gaddr, header + GROUND_START) == GUEST_PORT_WORLDS);
+    mp_custom_unpacked(archive + 0x100, header, 0x100);
+    assert(GREF(uint8_t, header) == 1);
+    memset(G(header), 0, 64);
+    GREF(gaddr, MEMORY_AREAS + 4 * AREA_LEVEL) = 0;
+}
+
 static void moderation_frames(void) {
     openrac_transport stream = {0};
+
     srv.stream = &stream;
     const uint8_t hello[] = {0, 0, 0, 10, 1, 0, 0, 0, 3};
     reader r = {hello, sizeof hello};
+
     on_frame(PACKET_HELLO, &r);
     int low, high;
     assert(mp_filter_protocol(&low, &high) && !low && high == 3);
@@ -4430,9 +4939,11 @@ static void moderation_frames(void) {
     srv.login = LOGIN_READY;
     const uint8_t roles[] = {2,  0,  0,   0,   10,  0, 0, 255, 255, 4,   0,   0, 0,
                              20, 15, 255, 255, 255, 0, 0, 3,   'r', 'a', 'c', 1};
+
     for (size_t n = 0; n < sizeof roles; ++n) {
         assert(!read_roles((reader){roles, n}));
     }
+
     assert(read_roles((reader){roles, sizeof roles}));
     assert(mp_admin_self() == MP_OWNER && mp_admin_powers(20) == 4095);
     assert(mp_admin_game_mutes());
@@ -4441,10 +4952,12 @@ static void moderation_frames(void) {
     const uint8_t lifted[] = {11, 0, 0, 0, 0};
     const uint8_t bad_mute[] = {11, 255, 255, 255, 254};
     const uint8_t legacy[] = {MP_MUTE_VOICE, 0, 0, 0, 0, 30, 0, 1, 'A', 0, 1, 'B', 0, 0};
+
     assert(mp_admin_packet(PACKET_SANCTION, (reader){legacy, sizeof legacy}));
     assert(openrac_voice_mute_seconds(mp_net_host_ms()) == 30);
     assert(mp_admin_packet(PACKET_ADMIN, (reader){timed, sizeof timed}));
     const int64_t until = openrac_online.voice.mute_until;
+
     assert(mp_admin_packet(PACKET_SANCTION, (reader){legacy, sizeof legacy}));
     mp_notice_clear();
     assert(openrac_voice_mute_seconds(until - 60000) == 60);
@@ -4480,21 +4993,26 @@ static void moderation_frames(void) {
     assert(!mp_admin_team(20, 2, "Team balance"));
     assert(!mp_admin_broadcast("hello\nworld"));
     const int minutes[] = {10, 60, 1440, 10080, 43200, 0};
+
     for (int i = 0; i < 6; ++i) {
         assert(mp_admin_length(i, NULL) == minutes[i]);
         assert(mp_admin_voice(20, minutes[i], mp_admin_reason(i)));
         reader frame = {srv.out + 4, srv.out_len - 4};
+
         assert(mp_net_rd_u8(&frame) == PACKET_ADMIN && !mp_net_rd_u8(&frame));
         assert(mp_net_rd_u8(&frame) == MP_MUTE_VOICE && mp_net_rd_i32(&frame) == 20);
         assert(mp_net_rd_i32(&frame) == minutes[i]);
         srv.out_len = 0;
     }
+
     const uint8_t list[] = {1,   0, 0, 0,   1, 0, 0, 0,   42, 0, 1,
                             'A', 0, 1, 'B', 2, 0, 1, '%', 75, 2, 1};
+
     for (size_t n = 0; n < sizeof list; ++n) {
         assert(!mp_admin_packet(PACKET_ADMIN, (reader){list, n}));
         assert(mp_admin_count(MP_REPORTS, NULL, NULL) < 0);
     }
+
     assert(mp_admin_packet(PACKET_ADMIN, (reader){list, sizeof list}));
     assert(mp_admin_item(MP_REPORTS, 0)->accuracy == 75);
     assert(mp_admin_item(MP_REPORTS, 0)->id == 42);
@@ -4503,27 +5021,34 @@ static void moderation_frames(void) {
     srv.out_len = 0;
     const uint8_t detail[43] = {10, 0, 0, 0, 42, 0, 0, 0, 10, 0, 0, 0,
                                 20, 0, 0, 0, 3,  9, 1, 0, 5,  0, 1};
+
     for (size_t n = 0; n < sizeof detail; ++n) {
         assert(!mp_admin_packet(PACKET_ADMIN, (reader){detail, n}));
     }
+
     assert(mp_admin_packet(PACKET_ADMIN, (reader){detail, sizeof detail}));
     const mp_report_detail* trace = mp_admin_detail(42);
+
     assert(trace && trace->observer == 10 && trace->subject == 20 && trace->slot == 9);
     assert(trace->samples == 1 && trace->traffic == 1 && trace->traffic_ms[0] == 5);
     /* Two authenticated lines and a full minute of observations, oldest first. */
     uint8_t full[22 + 2 * 18 + 1 + 60 * 20] = {0};
+
     memcpy(full, detail, 22);
     full[21] = 2;
     const uint8_t chat[] = {0, 0, 3, 232, 0, 12, PACKET_CHAT2, 0, 0, 0, 20, 0, 0, 0, 0, 0, 1, '%'};
+
     memcpy(full + 22, chat, sizeof chat);
     memcpy(full + 40, chat, sizeof chat);
     full[50] = 10;
     full[52] = 1;
     full[57] = 4;
     full[58] = 60;
+
     for (int i = 0; i < 60; ++i) {
         uint8_t* sample = full + 59 + i * 20;
         const int age = (60 - i) * 1000;
+
         sample[0] = (uint8_t)(age >> 8);
         sample[1] = (uint8_t)age;
         sample[3] = 96;
@@ -4540,6 +5065,7 @@ static void moderation_frames(void) {
         sample[18] = 4;
         sample[19] = 2;
     }
+
     assert(mp_admin_packet(PACKET_ADMIN, (reader){full, sizeof full}));
     assert(!mp_admin_detail(41) && trace->count == 2 && trace->samples == 60);
     assert(trace->chat_ms[0] == 1000 && trace->sender[0] == 20 && !strcmp(trace->chat[0], "%"));
@@ -4547,6 +5073,7 @@ static void moderation_frames(void) {
         trace->sender[1] == 10 && !strcmp(trace->chat[1], mp_text_quick(openrac_game_language, 4))
     );
     const openrac_report_sample* first = trace->state;
+
     assert(first->age_ms == 60000 && trace->state[59].age_ms == 1000);
     assert(first->x == 1.5f && first->y == 4 && first->z == 0.5f && first->health == 3);
     assert(
@@ -4564,6 +5091,7 @@ static void moderation_frames(void) {
     assert(trace->samples == 60 && trace->state[59].damage_weapon == 2);
     /* A server review carries a subject key in the store but no client observations. */
     const uint8_t flag[] = {10, 0, 0, 0, 43, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0, 0, 255, 0, 0, 0};
+
     assert(mp_admin_evidence(43) && !mp_admin_detail(42));
     assert(mp_admin_packet(PACKET_ADMIN, (reader){flag, sizeof flag}));
     assert(mp_admin_detail(43) && !mp_admin_detail(43)->observer);
@@ -4573,9 +5101,11 @@ static void moderation_frames(void) {
     assert(srv.out[4] == PACKET_REPORT && srv.out[10] == MP_CHEATING);
     const uint8_t ban[] = {3,  2,   0,   0,   2,   88,  0,   1,   'A', 0,   1,   'B', 0,
                            11, 'h', 't', 't', 'p', 's', ':', '/', '/', 'x', '.', 'y'};
+
     for (size_t n = 0; n < sizeof ban; ++n) {
         assert(!mp_admin_packet(PACKET_SANCTION, (reader){ban, n}));
     }
+
     assert(mp_admin_packet(PACKET_SANCTION, (reader){ban, sizeof ban}));
     mp_filters_reset();
     assert(!mp_admin_self() && !mp_admin_item(MP_REPORTS, 0));
@@ -4600,6 +5130,7 @@ static void moderation_frames(void) {
 
     for (size_t n = 0; n < sizeof lengths / sizeof *lengths; ++n) {
         const uint32_t left = lengths[n].seconds;
+
         const uint8_t mute[] =
             {1,
              lengths[n].flags,
@@ -4618,6 +5149,7 @@ static void moderation_frames(void) {
         assert(mp_admin_packet(PACKET_SANCTION, (reader){mute, sizeof mute}));
         assert(!strcmp(notice, lengths[n].text));
     }
+
     mp_notice_clear();
     memset(&srv, 0, sizeof srv);
     notice_kind = -1;
@@ -4626,6 +5158,7 @@ static void moderation_frames(void) {
 
 static void city_order(void) {
     lobby.regions_count = 4;
+
     for (int i = 0; i < 4; ++i) {
         lobby.regions[i] = (net_city){.id = i + 1, .host = "test", .port = 7177};
         probes.results[i] = (city_probe){.id = i + 1,
@@ -4635,6 +5168,7 @@ static void city_order(void) {
                                                : i == 1 ? 80
                                                         : 25};
     }
+
     assert(mp_city_sorted(0) == 2 && mp_city_sorted(1) == 3);
     assert(mp_city_sorted(2) == 1 && mp_city_sorted(3) == 0 && mp_city_sorted(4) == -1);
     assert(mp_city_ping(2) == 25 && mp_city_ping(-1) == -1);
@@ -4642,9 +5176,11 @@ static void city_order(void) {
     assert(mp_city_ping(2) == -1);
     mp_city_open();
     mp_city_open();
+
     for (int i = 0; i < 1000 && mp_city_measuring(); ++i) {
         usleep(1000);
     }
+
     assert(!mp_city_measuring() && mp_city_ping(1) == -1);
     memset(&lobby, 0, sizeof lobby);
 }
@@ -4659,6 +5195,7 @@ int test_front_settings(const char** reply);
 int main(int argc, char** argv) {
     if (argc == 2 && !strcmp(argv[1], "records")) {
         openrac_transport offline = {.socket = -1, .blocked = 1};
+
         return test_front_records(&offline, &social_answer, social_command);
     }
 
@@ -4671,6 +5208,8 @@ int main(int argc, char** argv) {
     test_integrity_notice();
     protocol_refusals();
     moderation_frames();
+    custom_maps();
+    custom_map_memory();
     moderator_role();
     filter_settings();
     policy_packets();
@@ -4680,8 +5219,10 @@ int main(int argc, char** argv) {
     test_a_refusal_says_why_once();
     test_quick_only_shows_presets_sent_as_text();
     int pair[2];
+
     assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
     openrac_transport stream = {.socket = pair[0]};
+
     overlay = 54;
 #ifdef RAC3_NTSC
     assert(mp_net_map_players() == 0x2494A0);
@@ -4739,5 +5280,6 @@ int main(int argc, char** argv) {
     match_test();
     browser_test();
     puts("rac3 network core passed");
+
     return 0;
 }

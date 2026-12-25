@@ -27,6 +27,7 @@
 
 static int g_stage;
 static int g_ready;
+static int g_map_wait; /* this player still downloads the room's map */
 static int g_countdown = -1;
 static int g_frames;
 static int g_shown_map; /* on the game list */
@@ -244,6 +245,7 @@ static openrac_front_person g_people[] = {
      .games = -1,
      .wins = -1,
      .flags = OPENRAC_FRONT_LOADING,
+     .download = 42,
      .powers = 0x3F,
      .name = "tyhrranoid",
      .tag = "2F70",
@@ -463,6 +465,7 @@ static void add_line(
     }
 
     openrac_front_line* line = &g_lines[g_line_count++];
+
     memset(line, 0, sizeof *line);
     line->id = ++g_line_id;
     line->kind = kind;
@@ -491,6 +494,7 @@ static void say_list(char* text, size_t size) {
 
         /* A rule after the first is known by its comma too (", vehicles"). */
         const size_t used = strlen(text);
+
         snprintf(word, sizeof word, ", %s", next);
         const char* said = openrac_say(word);
 
@@ -532,6 +536,7 @@ static void say_all(void) {
     for (int n = 0; n < COUNT(g_servers); n++) {
         say_list(g_servers[n].offers, sizeof g_servers[n].offers);
     }
+
     for (int n = 0; n < COUNT(g_games); n++) {
         openrac_front_game* game = &g_games[n];
 
@@ -540,6 +545,7 @@ static void say_all(void) {
         say_list(game->rules, sizeof game->rules);
         say_list(game->reason, sizeof game->reason);
     }
+
     for (int n = 0; n < COUNT(g_boards); n++) {
         g_boards[n].name = openrac_say(g_boards[n].name);
     }
@@ -547,6 +553,7 @@ static void say_all(void) {
     for (int n = 0; n < COUNT(g_facts); n++) {
         say_list(g_facts[n].label, sizeof g_facts[n].label);
     }
+
     for (int n = 0; n < COUNT(TERM_TEXTS); n++) {
         rac3_front_text(g_terms[1 + n].label, sizeof g_terms[1 + n].label, TERM_TEXTS[n]);
     }
@@ -658,6 +665,7 @@ static void start(const char* wanted) {
         {"create", OPENRAC_FRONT_STAGE_MENU, OPENRAC_FRONT_CREATE},
         {"lobby", OPENRAC_FRONT_STAGE_MENU, OPENRAC_FRONT_LOBBY},
         {"staging", OPENRAC_FRONT_STAGE_ROOM, OPENRAC_FRONT_CLOSED},
+        {"staging-map", OPENRAC_FRONT_STAGE_ROOM, OPENRAC_FRONT_CLOSED},
         {"loading", OPENRAC_FRONT_STAGE_LOADING, OPENRAC_FRONT_CLOSED},
         {"results", OPENRAC_FRONT_STAGE_RESULTS, OPENRAC_FRONT_CLOSED},
         {"friends", OPENRAC_FRONT_STAGE_MENU, OPENRAC_FRONT_FRIENDS},
@@ -674,12 +682,14 @@ static void start(const char* wanted) {
         if (strcmp(wanted, SCREENS[n].name) == 0) {
             g_stage = SCREENS[n].stage;
             g_searching = 0;
+
             if (SCREENS[n].screen > OPENRAC_FRONT_ONLINE) {
                 openrac_front_open(SCREENS[n].screen);
             }
         }
     }
 
+    g_map_wait = strcmp(wanted, "staging-map") == 0;
     start_rules(wanted);
     add_line(OPENRAC_FRONT_LINE_SYSTEM, 0, 0, -1, "", "Małgosia");
     add_line(
@@ -723,6 +733,7 @@ int rac3_front_demo(openrac_front_state* state) {
     /* The front end follows the stage first: a screen can only be opened over the online menu. */
     if (started < 2) {
         started++;
+
         if (started == 2) {
             start(wanted);
         }
@@ -741,6 +752,7 @@ int rac3_front_demo(openrac_front_state* state) {
     state->ladder_size = 1284;
 
     openrac_front_link* link = &state->link;
+
     link->ping = 18;
     link->loss = 0;
     link->udp = link->secure = 1;
@@ -752,6 +764,7 @@ int rac3_front_demo(openrac_front_state* state) {
     snprintf(link->fingerprint, sizeof link->fingerprint, "A4:19:7C:02");
 
     openrac_front_match* match = &state->match;
+
     match->host = match->can_start = match->can_ready = match->team_play = 1;
     match->teams = 2;
     match->most = 8;
@@ -759,6 +772,8 @@ int rac3_front_demo(openrac_front_state* state) {
     match->ready = 3 + g_ready;
     match->countdown = g_countdown < 0 ? -1 : (g_countdown + 59) / 60;
     match->map = 40;
+    match->map_wait = g_map_wait ? OPENRAC_FRONT_MAP_OWN : OPENRAC_FRONT_MAP_OTHERS;
+    match->download = 87;
     match->minutes = 20;
     snprintf(match->name, sizeof match->name, "Bakisi all night");
     rac3_front_copy(match->map_name, sizeof match->map_name, rac3_front_map_name(0));
@@ -883,6 +898,7 @@ void rac3_front_demo_command(const openrac_front_command* command) {
                 g_shown_map =
                     g_games[n].key == command->key ? g_games[n].map - FIRST_MAP : g_shown_map;
             }
+
             break;
         case OPENRAC_FRONT_DO_ANSWER_RULES:
             memset(&g_rules, 0, sizeof g_rules);
@@ -923,6 +939,7 @@ void rac3_front_demo_command(const openrac_front_command* command) {
             } else {
                 g_ready = !g_ready;
             }
+
             break;
         case OPENRAC_FRONT_DO_START:
             g_countdown = g_countdown < 0 ? 5 * 60 : -1;
@@ -941,6 +958,7 @@ void rac3_front_demo_command(const openrac_front_command* command) {
                     snprintf(g_people[0].skin_name, sizeof g_people[0].skin_name, "%s", SKINS[n]);
                 }
             }
+
             break;
         case OPENRAC_FRONT_DO_SAY:
             add_line(
@@ -966,6 +984,7 @@ void rac3_front_demo_command(const openrac_front_command* command) {
             for (int n = 0; n < COUNT(g_rooms); n++) {
                 g_rooms[n].here = g_rooms[n].id == command->id;
             }
+
             break;
         case OPENRAC_FRONT_DO_FAVOURITE:
             for (int n = 0; n < COUNT(g_servers); n++) {
@@ -974,6 +993,7 @@ void rac3_front_demo_command(const openrac_front_command* command) {
                     g_servers[n].flags |= command->value ? OPENRAC_FRONT_SERVER_FAVOURITE : 0;
                 }
             }
+
             break;
         default:
             break;

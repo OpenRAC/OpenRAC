@@ -8,6 +8,7 @@
  * Owns no state of its own: it reads the frames (mp_link.c) and applies them to `room`, `lobby`,
  * `stats`, `dme` and the net objects. */
 
+#include "mp_custom_map.h"
 #include "mp_known.h"
 #include "mp_net_internal.h"
 #include "mp_rules.h"
@@ -22,10 +23,13 @@ static int region_address(reader* r, net_city* city) {
     if (r->n < 10) {
         return 0;
     }
+
     const size_t n = (size_t)r->p[0] * 256 + r->p[1];
+
     if (n != 65535 && (n > 253 || n > r->n - 10 || memchr(r->p + 2, 0, n))) {
         return 0;
     }
+
     mp_net_rd_text(r, city->host, sizeof city->host);
     city->port = mp_net_rd_i32(r);
     city->players = mp_net_rd_i32(r);
@@ -40,18 +44,23 @@ static void on_regions(reader* r) {
     if (net_login.hubless || count > NET_CITIES) {
         return;
     }
+
     net_city rows[NET_CITIES] = {0};
+
     for (int i = 0; i < count; i++) {
         rows[i].id = -1;
         mp_net_rd_text(r, rows[i].name, sizeof rows[i].name);
+
         if (!region_address(r, &rows[i])) {
             return;
         }
     }
+
     /* The optional names follow every region, including entries beyond the first 16. */
     for (int i = 0; i < count && r->n >= 2; i++) {
         mp_net_rd_text(r, rows[i].server, sizeof rows[i].server);
     }
+
     memcpy(lobby.regions, rows, sizeof rows);
     lobby.regions_count = count;
 
@@ -87,6 +96,7 @@ static void on_servers(reader* r) {
     if (id <= 0 || id >= OWN_CITY_FIRST || net_login.hubless) {
         return;
     }
+
     int k = servers_find(id);
 
     /* An added server is filled in; a known one is changed or removed in place. */
@@ -105,11 +115,14 @@ static void on_servers(reader* r) {
             if (mp_net_log()) {
                 rac3_mp_log("[warning] rac3: city drop=invalid-or-full id=%d\n", id);
             }
+
             return;
         }
+
         if (k < 0) {
             k = lobby.regions_count++;
         }
+
         lobby.regions[k] = row;
 
         /* The city is logged only when OPENRAC_RAC3_NET_LOG asks for it. */
@@ -121,13 +134,17 @@ static void on_servers(reader* r) {
         }
     } else if (opcode == SERVERS_CHANGED && k >= 0) {
         net_city row = lobby.regions[k];
+
         if (r->n < 4) {
             return;
         }
+
         row.players = mp_net_rd_i32(r);
+
         if (row.players < 0 || !mp_server_details(&row, *r)) {
             return;
         }
+
         lobby.regions[k] = row;
     } else if (opcode == SERVERS_REMOVED && k >= 0) {
         if (mp_net_log()) {
@@ -152,6 +169,7 @@ static void on_servers(reader* r) {
 static uint64_t read_time(reader* r) {
     const uint32_t high = (uint32_t)mp_net_rd_i32(r);
     const uint32_t low = (uint32_t)mp_net_rd_i32(r);
+
     return (uint64_t)high << 32 | low;
 }
 
@@ -161,40 +179,52 @@ int mp_net_clock_reply(reader r, int64_t now) {
     if (r.n != 16) {
         return 0;
     }
+
     const uint64_t sent = read_time(&r);
     const uint64_t server = read_time(&r);
+
     if (!sent || sent != (uint64_t)server_clock.probe || sent > (uint64_t)now
         || server > INT64_MAX - CLOCK_SAMPLE_RTT_MS) {
         return 0;
     }
+
     server_clock.probe = 0;
     const int64_t rtt = now - (int64_t)sent;
+
     if (rtt > CLOCK_SAMPLE_RTT_MS) {
         return 0;
     }
+
     const int64_t sample = (int64_t)server + rtt / 2 - now;
     const int best = !server_clock.accepted || rtt < server_clock.best_rtt;
+
     if (best) {
         server_clock.best_rtt = rtt;
     }
+
     if (!server_clock.known && best) {
         server_clock.smoothed = (double)sample;
     } else if (server_clock.known && rtt <= server_clock.best_rtt + 60) {
         const double delta = ((double)sample - server_clock.smoothed) / CLOCK_SMOOTHING;
+
         server_clock.smoothed += delta > 2 ? 2 : delta < -2 ? -2 : delta;
     }
+
     server_clock.offset = (int64_t)floor(server_clock.smoothed + 0.5);
     server_clock.rtt = rtt;
     server_clock.accepted++;
+
     if (!server_clock.known && server_clock.accepted >= 2) {
         server_clock.known = 1;
         server_clock.last = 0;
     }
+
     for (int i = 0; i < ROOM_MAX; i++) {
         if (dme.reported[i]) {
             mp_net_latency_sample(i, (int)(rtt / 2));
         }
     }
+
     if (mp_net_log()) {
         rac3_mp_log(
             "[info] rac3: clock session=%d rtt=%lld offset=%lld samples=%u\n",
@@ -204,6 +234,7 @@ int mp_net_clock_reply(reader r, int64_t now) {
             server_clock.accepted
         );
     }
+
     return 1;
 }
 
@@ -220,6 +251,7 @@ static void keep_refusal(net_link* link, int text, const char* detail) {
  * the game's "Connection failed" over the server's requirement. */
 static void refusal(net_link* link, int reason, reader* r) {
     const int joining = link == &srv && lobby.join_waiting;
+
     if (link == &srv && link->filters && lobby.create_waiting) {
         /* A trusted-only game is refused FILTERED when the hub has no fresh score for this account
          * at or above the server's minimum (a guest, a new account, scores off). The manager's
@@ -227,7 +259,9 @@ static void refusal(net_link* link, int reason, reader* r) {
          * UNRESERVED SLOTS" (0x12F6), 0x2A "CREATE GAME FAILED" (0x12F0), and most others the
          * network error 0x1189. Then the reason, which the game has no words for. */
         const int trusted = reason == ERROR_FILTERED && lobby.create_trusted;
+
         rac3_mp_ui_join_error(trusted ? 0x2A : reason == ERROR_FILTERED ? 0x33 : 1);
+
         if (trusted) {
             rac3_mp_ui_game_notice_detail(
                 TEXT_CREATE_GAME_FAILED,
@@ -235,12 +269,15 @@ static void refusal(net_link* link, int reason, reader* r) {
                 "missing or too low."
             );
         }
+
         return;
     }
+
     if (joining && link->filters) {
         /* func_L39_006A3AB0 chooses its localized box from net+0x634 and
          * the security level. Preserve the first failure in the lobby context. */
         int code = 2, message = 0x28;
+
         if (reason == ERROR_PARTY_FULL) {
             code = 1;
             message = 0x32;
@@ -255,13 +292,17 @@ static void refusal(net_link* link, int reason, reader* r) {
         } else if (reason == ERROR_TRY_LATER || reason == ERROR_SECURE_ONLY) {
             message = 1;
         }
+
         GREF(int32_t, NET_BLOCK + 0x634) = code;
         rac3_mp_ui_join_error(message);
         char detail[32] = "";
+
         if (r->n >= 2) {
             mp_net_rd_text(r, detail, sizeof detail);
         }
+
         const char* why = "Game not available.";
+
         switch (reason) {
             case ERROR_PARTY_FULL:
                 why = "Game full.";
@@ -294,22 +335,28 @@ static void refusal(net_link* link, int reason, reader* r) {
                                                      : "Check the game's rules.";
                 break;
         }
+
         rac3_mp_ui_game_notice_detail(TEXT_CONNECTION_FAILED, why);
         return;
     }
+
     if (reason == ERROR_MATCH_STARTED && joining) {
         GREF(int32_t, NET_BLOCK + 0x634) = 4;
         rac3_mp_ui_join_error(0x31);
     } else if (reason == ERROR_INCOMPATIBLE) {
         char detail[64] = "";
+
         if (r->n >= 2) {
             mp_net_rd_text(r, detail, sizeof detail);
         }
+
         if (joining) {
             GREF(int32_t, NET_BLOCK + 0x634) = 2;
             rac3_mp_ui_join_error(0x28);
         }
+
         char message[192];
+
         if (!strncmp(detail, "update ", 7)) {
             snprintf(message, sizeof message, "Please update the game.");
         } else if (!strncmp(detail, "server-old ", 11)) {
@@ -324,9 +371,11 @@ static void refusal(net_link* link, int reason, reader* r) {
         } else {
             snprintf(message, sizeof message, "This server needs another version of the game.");
         }
+
         if (link->state != 1) {
             keep_refusal(link, TEXT_CONNECTION_FAILED, message);
         }
+
         rac3_mp_ui_game_notice_detail(TEXT_CONNECTION_FAILED, message);
     }
 }
@@ -336,10 +385,12 @@ static void refusal(net_link* link, int reason, reader* r) {
 static void login_failed(net_link* link, int reason) {
     const int conflict =
         link == &srv && link->login == LOGIN_PROOF && reason == ERROR_ALREADY_PLAYING;
+
     if (conflict || reason == ERROR_MODS || reason == ERROR_ADDRESS_LIMIT) {
         if (conflict) {
             openrac_player_conflict();
         }
+
         /* A city login can fail during JOIN, before DME can queue the retail dialog. */
         if (lobby.join_waiting) {
             GREF(int32_t, NET_BLOCK + 0x634) = 2;
@@ -355,10 +406,12 @@ static void login_failed(net_link* link, int reason) {
                      : conflict                    ? TEXT_LOGGED_IN
                                                    : TEXT_LOGIN_REFUSED;
     const char* message = reason == ERROR_MODS ? "Please turn off mods and try again." : "";
+
     /* The address cap applies before either link has a session. */
     if (reason == ERROR_ADDRESS_LIMIT) {
         message = "Too many connections from your address.";
     }
+
     if (mp_net_log()) {
         rac3_mp_log(
             "[warning] rac3: login refused link=%s session=%d phase=%d reason=%d\n",
@@ -370,6 +423,7 @@ static void login_failed(net_link* link, int reason) {
     }
 
     keep_refusal(link, text, message);
+
     if (link == &hub) {
         rac3_mp_ui_game_notice_detail(text, message);
     }
@@ -377,6 +431,7 @@ static void login_failed(net_link* link, int reason) {
     if (lobby.login_waiting && (link == &hub || net_login.direct || net_login.hubless)) {
         mp_net_lobby_reply_login(M_LOGIN_FAILED);
     }
+
     mp_net_link_close(link);
 }
 
@@ -394,6 +449,7 @@ static void login_ready(net_link* link, int32_t account, const char* name) {
                                          : "legacy"
         );
     }
+
     link->account = account;
     link->login = LOGIN_READY;
 
@@ -406,6 +462,7 @@ static void login_ready(net_link* link, int32_t account, const char* name) {
         mp_text_label(lobby.name, sizeof lobby.name, name);
         net_login.account = account;
         net_login.tried_ms = 0;
+
         if (lobby.login_waiting) {
             mp_net_lobby_reply_login(M_SUCCESS);
         }
@@ -420,6 +477,7 @@ static void login_ready(net_link* link, int32_t account, const char* name) {
         mp_net_srv_text(NET_FAMILY);
         mp_net_srv_u8(2);
         mp_net_srv_end();
+
         if (account > 0) {
             mp_net_profile_load(account, 1);
         }
@@ -427,17 +485,22 @@ static void login_ready(net_link* link, int32_t account, const char* name) {
         if (account > 0 && (net_login.direct || net_login.hubless)) {
             mp_net_profile_load(account, 0);
         }
+
         mp_filters_profile(NULL, 0);
+
         if (account > 0) {
             mp_filters_refresh_blocks();
         }
+
         mp_chat_open();
+
         if (srv.features & FEATURE_UI) {
             mp_net_srv_begin(PACKET_UI, UI_GET);
             mp_net_srv_text(NET_FAMILY);
             mp_net_srv_u8(UI_SCHEMA);
             mp_net_srv_end();
         }
+
         mp_net_lobby_ready();
     }
 }
@@ -479,6 +542,7 @@ static void login_offer(net_link* link, reader* r) {
         login_failed(link, ERROR_SESSION_INVALID);
         return;
     }
+
     mp_net_rd_i32(r);
     mp_net_rd_i32(r);
     mp_net_rd_i32(r);
@@ -487,10 +551,12 @@ static void login_offer(net_link* link, reader* r) {
      * first so discovery checks the same token and policy with either server. */
     link->quick_match = link->chat = link->notices = 0;
     int rebind = 0;
+
     if (link == &srv
         && (r->n == OFFER_RESUME_BYTES + 1
             || r->n == OFFER_RESUME_BYTES + OFFER_POLICY_BYTES + 1)) {
         const unsigned offer = r->p[--r->n];
+
         link->chat = offer & OFFER_CHAT;
         link->filters = !!(offer & OFFER_FILTERS);
         link->quick_match = link->filters && (offer & OFFER_QUICK_MATCH);
@@ -501,6 +567,7 @@ static void login_offer(net_link* link, reader* r) {
         /* Requested with CLIENT_CHAT; a server without the chat byte has no notices either. */
         link->notices = link->chat && (offer & OFFER_NOTICES);
     }
+
     if (link == &hub && !(link->features & FEATURE_SERVERS)) {
         net_login.direct = 1; /* hub_pump opens the game link with the right challenge role. */
         return;
@@ -509,6 +576,7 @@ static void login_offer(net_link* link, reader* r) {
     if (link == &srv && !rules_accepted(link, *r)) {
         return;
     }
+
     if (link == &srv && mp_net_log()) {
         rac3_mp_log(
             "[info] rac3: login offer session=%d city=%d policy=%d chat=%d notices=%d\n",
@@ -519,9 +587,11 @@ static void login_offer(net_link* link, reader* r) {
             link->notices
         );
     }
+
     if (link == &srv && mp_resume_offer(*r, rebind)) {
         return;
     }
+
     if ((link->features & FEATURE_KEYS) && openrac_transport_secure(link->stream)) {
         link->login = LOGIN_CHALLENGE;
         tx = link;
@@ -538,24 +608,30 @@ static void login_offer(net_link* link, reader* r) {
 static void login_challenge(net_link* link, reader* r) {
     char answer[8193];
     const size_t length = (size_t)mp_net_rd_u16(r);
+
     if (link->login != LOGIN_CHALLENGE || length != r->n || !length) {
         login_failed(link, ERROR_SESSION_INVALID);
         return;
     }
+
     const enum openrac_login_result result =
         openrac_player_answer(link == &hub, (const char*)r->p, length, answer, sizeof answer);
+
     if (result == OPENRAC_LOGIN_FAILED) {
         login_failed(link, ERROR_SESSION_INVALID);
         return;
     }
 
     const int guest = result == OPENRAC_LOGIN_GUEST;
+
     link->login = guest ? LOGIN_GUEST : LOGIN_PROOF;
     tx = link;
     mp_net_srv_begin(PACKET_ACCOUNT, guest ? ACCOUNT_GUEST : ACCOUNT_PROOF);
+
     if (guest) {
         mp_net_srv_text(net_login.requested);
     }
+
     mp_net_srv_text(answer);
     mp_net_srv_end();
 }
@@ -570,30 +646,37 @@ static int login_accepted(net_link* link, reader* r) {
 
     const int32_t account = mp_net_rd_i32(r);
     const size_t length = (size_t)mp_net_rd_u16(r);
+
     if (account < 0 || length < 1 || length > 16 || r->n != length + 3 || r->p[length] != 0xFF
         || r->p[length + 1] != 0xFF || r->p[length + 2] != 0) {
         return 0;
     }
+
     for (size_t i = 0; i < length; ++i) {
         if (r->p[i] < 0x20 || r->p[i] > 0x7E) {
             return 0;
         }
     }
+
     const int guest = length >= 6 && !memcmp(r->p, "Guest ", 6);
+
     if ((link->login == LOGIN_GUEST) != guest || (guest && account != 0)) {
         return 0;
     }
 
     char name[17];
+
     memcpy(name, r->p, length);
     name[length] = 0;
     login_ready(link, account, name);
+
     return 1;
 }
 
 /* A response on one service cannot advance the other service's login. */
 static void on_account(net_link* link, reader* r) {
     const int opcode = mp_net_rd_u8(r);
+
     if (opcode == ACCOUNT_CHALLENGE) {
         login_challenge(link, r);
     } else if (opcode != ACCOUNT_LOGGED_IN || !login_accepted(link, r)) {
@@ -608,34 +691,43 @@ static void results_packet(reader frame) {
         || !frame.n) {
         return;
     }
+
     const int op = mp_net_rd_u8(&frame);
+
     if (op == RESULTS_INDEX && frame.n == 1 && frame.p[0] == 1) {
         srv.verified_index = 1;
         return;
     }
+
     if (op == RESULTS_START) {
         mp_net_results_start(frame);
         return;
     }
+
     static const char domain[] = "OpenRAC/SIGNED_RESULT";
+
     if (op != RESULTS_SIGNED_RESULT || frame.n < sizeof domain + 1 + 16 + 32 + 64 || frame.n > 2048
         || memcmp(frame.p, domain, sizeof domain) || frame.p[sizeof domain] != 1) {
         mp_net_drop(srv.session, PACKET_RESULTS, -1, "result-envelope");
         return;
     }
+
     const int saved = openrac_player_result(frame.p, frame.n);
+
     if (saved && srv.account > 0 && srv.out_len <= LINK_OUT - LINK_FRAME_MAX) {
         mp_net_srv_begin(PACKET_RESULTS, RESULTS_ACK);
         mp_net_srv_u8(0);
         mp_net_srv_bytes(frame.p + frame.n - 64, 64);
         mp_net_srv_end();
     }
+
     if (srv.account > 0 && srv.account == hub.account && mp_net_hub_logged_in()
         && hub.verified_index && hub.out_len <= LINK_OUT - LINK_FRAME_MAX) {
         mp_net_hub_begin(PACKET_RESULTS, RESULTS_SIGNED_RESULT);
         mp_net_srv_bytes(frame.p, frame.n);
         mp_net_srv_end();
     }
+
     if (mp_net_log()) {
         rac3_mp_log(
             "[info] rac3: result copy session=%d saved=%d bytes=%zu\n", srv.session, saved, frame.n
@@ -652,29 +744,36 @@ void mp_net_notice(reader* r) {
     int kind = NOTICE_INFO;
 
     mp_net_rd_text(r, text, sizeof text);
+
     if (srv.notices && r->n > 0) {
         reader trailer = *r;
         const int read_kind = mp_net_rd_u8(&trailer);
         int ok = read_kind <= NOTICE_MAINTENANCE && trailer.n >= 2;
+
         if (ok) {
             /* An empty action is -1 (or 0); a present one is "server:" and the key. */
             static const char prefix[] = "server:";
             const size_t skip = sizeof prefix - 1;
             const int16_t length = (int16_t)mp_net_rd_u16(&trailer);
             const size_t n = length < 0 ? (length == -1 ? 0 : SIZE_MAX) : (size_t)length;
+
             ok = n == trailer.n
                  && (n == 0
                      || (n > skip && n <= skip + NOTICE_ACTION_KEY
                          && !memcmp(trailer.p, prefix, skip)));
+
             for (size_t i = skip; ok && i < n; i++) {
                 const uint8_t c = trailer.p[i];
+
                 ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
             }
+
             if (ok && n) {
                 memcpy(action, trailer.p + skip, n - skip);
                 action[n - skip] = 0;
             }
         }
+
         if (ok) {
             kind = read_kind;
         } else {
@@ -682,12 +781,14 @@ void mp_net_notice(reader* r) {
             mp_net_drop(srv.session, PACKET_UI, UI_NOTICE, "notice-trailer");
         }
     }
+
     rac3_mp_log(
         "[info] rac3: online: the server says (kind=%d action=%s): %s\n",
         kind,
         action[0] ? action : "-",
         text
     );
+
     if (srv.notices) {
         rac3_mp_ui_server_notice(text, kind, action);
     } else {
@@ -701,18 +802,23 @@ static void on_frame(int id, reader* r) {
     switch (id) {
         case PACKET_HELLO: {
             const int32_t greeting = mp_net_rd_i32(r);
+
             if (greeting <= 0) {
                 mp_net_link_close(&srv);
                 break;
             }
+
             srv.admin = 0;
+
             if (r->n) {
                 if (r->n != 5 || mp_net_rd_u8(r) != 1) {
                     mp_net_link_close(&srv);
                     break;
                 }
+
                 srv.protocol_min = mp_net_rd_u16(r);
                 srv.protocol_max = mp_net_rd_u16(r);
+
                 if (srv.protocol_min > RELAY_PROTOCOL || srv.protocol_max < RELAY_PROTOCOL) {
                     keep_refusal(
                         &srv,
@@ -723,11 +829,14 @@ static void on_frame(int id, reader* r) {
                     mp_net_link_close(&srv);
                     break;
                 }
+
                 srv.admin = 1;
             }
+
             if (!mp_resume_hello(greeting)) {
                 srv.session = greeting;
             }
+
             srv.state = 1;
             rac3_mp_log("[info] rac3: online: session %d\n", srv.session);
 
@@ -740,6 +849,7 @@ static void on_frame(int id, reader* r) {
             if (srv.verified_index && (net_login.direct || net_login.hubless) && r->n) {
                 mp_net_stats_answer(mp_net_rd_u8(r), r);
             }
+
             break;
         case PACKET_RESULTS:
             results_packet(*r);
@@ -752,6 +862,7 @@ static void on_frame(int id, reader* r) {
             if (!mp_admin_packet(id, *r)) {
                 mp_net_drop(srv.session, id, -1, "admin-frame");
             }
+
             break;
         case PACKET_PARTY:
             mp_net_on_party(r);
@@ -763,13 +874,16 @@ static void on_frame(int id, reader* r) {
                 if (!r->n) {
                     login_failed(&srv, reason);
                 }
+
                 break;
             }
+
             if (reason == ERROR_RESUME_REFUSED) {
                 mp_reconnect_cancel();
                 mp_net_link_close(&srv);
                 break;
             }
+
             if (reason == ERROR_GAME_DATA) {
                 /* The joint stop and the required check have texts of their own. Never echo another. */
                 static const char stopped[] = "Game data does not match.";
@@ -784,11 +898,14 @@ static void on_frame(int id, reader* r) {
                         ? required
                         : "Your game data does not match this server's."
                 );
+
                 if (mp_net_log()) {
                     rac3_mp_log("[warning] rac3: data check failed session=%d\n", srv.session);
                 }
+
                 break;
             }
+
             /* A card update can carry a mod refusal even after admission. */
             if (reason == ERROR_MODS || reason == ERROR_ALREADY_PLAYING
                 || (srv.login != LOGIN_READY && reason != ERROR_INCOMPATIBLE)) {
@@ -832,22 +949,27 @@ static void on_frame(int id, reader* r) {
                 const int extensions = mp_net_rd_i32(&offer);
                 const int session = mp_net_rd_i32(&offer);
                 const int required = EXT_SECURE_UDP | EXT_RELAY_STATE;
+
                 srv.state_relay = r->n == 81 && version == 1 && session == srv.session
                                   && (extensions & required) == required;
+
                 if (openrac_online.voice_setup) {
                     openrac_online.voice_setup(srv.stream, r->p, r->n);
                 }
             }
+
             break;
         case PACKET_STATE_GENERATION:
             /* The TLS stream defines match boundaries for both copies of the movement stream. */
             if (srv.state_relay && r->n == 4
                 && (room.in || lobby.join_waiting || lobby.create_waiting)) {
                 const uint32_t generation = (uint32_t)mp_net_rd_i32(r);
+
                 if (generation != dme.state_generation) {
                     dme.state_generation = generation;
                     dme.state_sequence = 0;
                     memset(dme.movement, 0, sizeof dme.movement);
+
                     if (mp_net_log()) {
                         rac3_mp_log(
                             "[info] rac3: state generation=%u session=%d\n", generation, srv.session
@@ -855,11 +977,13 @@ static void on_frame(int id, reader* r) {
                     }
                 }
             }
+
             break;
         case PACKET_PING:
             if (srv.login == LOGIN_READY && srv.chat) {
                 mp_ping_receive(*r);
             }
+
             break;
         case PACKET_INVITE:
             mp_match_packet(*r);
@@ -871,6 +995,7 @@ static void on_frame(int id, reader* r) {
                 mp_filters_capture(id, *r);
                 mp_chat_receive(id, *r);
             }
+
             break;
         case PACKET_VOICE_ROSTER:
         case PACKET_CHAT:
@@ -880,6 +1005,9 @@ static void on_frame(int id, reader* r) {
         case PACKET_ROSTER:
             mp_filters_capture(id, *r);
             mp_chat_receive(id, *r);
+            break;
+        case PACKET_MAPS:
+            mp_custom_receive((struct mp_custom_frame){r->p, r->n});
             break;
         case PACKET_UDP:
             login_offer(&srv, r);
@@ -916,8 +1044,10 @@ static void on_frame(int id, reader* r) {
                 if (!mp_score_pings((reader){r->p + 24, r->n - 24})) {
                     break;
                 }
+
                 r->n = 24;
             }
+
             if (srv.filters && r->n == 24) {
                 /* TIME(-1, nonce) is not a client clock request. Echo all 64 bits. */
                 mp_net_srv_begin(PACKET_TIME, -1);
@@ -926,9 +1056,11 @@ static void on_frame(int id, reader* r) {
                 mp_net_srv_end();
                 r->n = 16;
             }
+
             if (!mp_net_clock_reply(*r, mp_net_host_ms()) && mp_net_log()) {
                 rac3_mp_log("[info] rac3: clock rejected session=%d\n", srv.session);
             }
+
             break;
         default:
             break; /* Unused data. */
@@ -939,6 +1071,7 @@ static void on_frame(int id, reader* r) {
  * answers feed the DME clock. The hub has a separate request budget. */
 static void link_keep_alive(net_link* l) {
     const int64_t ms = mp_net_host_ms();
+
     const int64_t every = l == &hub                   ? HUB_KEEP_ALIVE_MS
                           : server_clock.accepted < 3 ? 500
                                                       : KEEP_ALIVE_MS;
@@ -955,9 +1088,11 @@ static void link_keep_alive(net_link* l) {
     }
 
     l->alive_ms = ms;
+
     if (l == &srv) {
         server_clock.probe = ms;
     }
+
     tx = l;
     mp_net_srv_begin(PACKET_TIME, -1);
     mp_net_srv_i32((int32_t)(ms >> 32));
@@ -997,6 +1132,7 @@ static int link_pump(net_link* l, void (*on)(int, reader*)) {
          * on a series of slow frames. A long load is already past due. */
         server_clock.probe = 0;
     }
+
     l->pumped_ms = now;
 
     /* The socket is read until it has no more data, closes, or the buffer is full. */
@@ -1067,12 +1203,15 @@ static int link_pump(net_link* l, void (*on)(int, reader*)) {
             }
         } else {
             on(p[4], &r);
+
             if (p[4] == PACKET_SECURE_UDP || p[4] == PACKET_UDP) {
                 /* The link only needs the keys in the live channel. */
                 memset(l->in + at + 5, 0, len - 1);
             }
         }
+
         at += 4 + len;
+
         if (!l->stream) {
             break;
         }
@@ -1120,6 +1259,7 @@ static void srv_lost(int greeted) {
         rac3_mp_ui_game_notice_detail(srv.refusal_text, srv.refusal);
         return;
     }
+
     if (srv.failure) {
         rac3_mp_ui_game_notice_detail(TEXT_CONNECTION_FAILED, srv.failure);
         return;
@@ -1143,6 +1283,7 @@ static void srv_pump(void) {
     /* A link to read. */
     if (srv.stream != NULL) {
         link_pump(&srv, on_frame);
+
         if (srv.stream && srv.state_relay) {
             mp_net_drain_state();
         }
@@ -1206,6 +1347,7 @@ static void on_hub_frame(int id, reader* r) {
                 mp_net_link_close(&hub);
                 break;
             }
+
             hub.state = 1;
             break;
         case PACKET_UDP:
@@ -1225,6 +1367,7 @@ static void on_hub_frame(int id, reader* r) {
                     (unsigned)r->p[1]
                 );
             }
+
             break;
         case PACKET_STATS:
             mp_net_stats_answer(mp_net_rd_u8(r), r);
@@ -1236,9 +1379,12 @@ static void on_hub_frame(int id, reader* r) {
                 if (!r->n) {
                     login_failed(&hub, reason);
                 }
+
                 break;
             }
+
             refusal(&hub, reason, r);
+
             /* An error answers the waiting login if there is one; otherwise it refuses the oldest
              * stats request. */
             if (reason == ERROR_MODS || (hub.login != LOGIN_OFFER && hub.login != LOGIN_READY)) {
@@ -1339,9 +1485,11 @@ void mp_net_pump(void) {
         mp_net_link_flush(&hub);
         mp_net_link_flush(&srv);
     }
+
     hub_pump();
     srv_pump();
     rules_pump();
+    mp_custom_tick();
     mp_match_tick();
     mp_connection_tick();
     mp_servers_tick();
@@ -1349,12 +1497,14 @@ void mp_net_pump(void) {
     if (net_login.direct || net_login.hubless) {
         mp_net_stats_pump();
     }
+
     /* func_L39_006DA680 can block the screen manager while pumping Medius.
      * Start the keyboard outside packet parsing since its modal loop also pumps. */
     if ((lobby.channel_waiting || lobby.list_waiting || lobby.create_waiting || lobby.join_waiting)
         && mp_filters_prompt() && openrac_game_loaded_overlay() == 39) {
         rac3_mp_ui_channel_password();
     }
+
     mp_chat_tick();
     mp_net_admit();
     mp_net_party_clock_ready();
@@ -1367,6 +1517,7 @@ void mp_net_pump(void) {
             || mp_net_room_index_of(srv.session) < 0)) {
         mp_net_party_gone();
     }
+
     if (dme.join_due && dme.connected && room.in && mp_net_room_index_of(srv.session) >= 0) {
         /* dme_join_session's answer: joined (status 0), then the others. The host callback is for a
          * change of host only (it raises net + 0x169, and the staging room leaves on it). */
