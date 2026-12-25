@@ -1,8 +1,8 @@
 # openrac-rac4-ntsc: Ratchet: Deadlocked, NTSC-U
 
 Deadlocked's NTSC-U disc (`SCUS_974.65`), built by [hostgen](../../tools/hostgen/README.md) from
-[games/rac4](../../../games/rac4/decomp). The main menu draws and answers the pad; its 3D background
-and sound are not done, there are menu drawing faults, and gameplay is not reached.
+[games/rac4](../../../games/rac4/decomp). It starts and its main menu answers the pad, but nothing
+is drawn yet, and gameplay is not reached.
 
 ```sh
 python3 tools/build_port.py rac4-ntsc
@@ -11,7 +11,7 @@ port/build/release/openrac-rac4-ntsc --data <data> --window --no-card --skip-mov
 
 A strict test run: `OPENRAC_STRICT=1 OPENRAC_UNCAPPED=1 OPENRAC_AUDIO_TICKED=1`,
 `OPENRAC_PRESS=300:8:10,600:8:10,900:8:10,1200:8:10,1400:40:5,1600:10:5`, `--frames 1800`.
-`OPENRAC_SHOT=500:<prefix>` saves frames; `--debug-dump <path>` writes frame metrics.
+`--debug-dump <path>` writes frame metrics.
 
 ## Files
 
@@ -19,7 +19,6 @@ A strict test run: `OPENRAC_STRICT=1 OPENRAC_UNCAPPED=1 OPENRAC_AUDIO_TICKED=1`,
 |---|---|
 | `hostgen.json` | `skip` leaves out `src/pal` (PAL's C, not this disc's) and 35 files whose matching C drops registers the callers use (below); `returns_64` and `asm.signatures` keep 64-bit TEX0 values whole |
 | `libraries.tsv` | the library calls the port answers |
-| `profile.cpp` | the game's profile: it sends its display list |
 | `host/entry.c`, `heap.c`, `dma.c`, `wad.c`, `trig.c` | startup, memory, DMA, the WAD decompressor and VU0 sine (shared bodies in `common/lib/`) |
 | `host/pad.c` | the older libpad API over the shared pad: port lifetime, digital/analog modes, the 32-byte buffer; slot 0 only, no motors |
 | `host/sound.c` | the synchronous 989snd command at `0x00158A30`, answered by the native sound service with no IOP wait |

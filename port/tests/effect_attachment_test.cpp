@@ -10,7 +10,7 @@
 #include "game/common/frontend/effect_attachment.h"
 #include "game/common/frontend/geometry.h"
 #include "game/common/profile.h"
-#include "renderer/renderer.h"
+#include "polaris/core/renderer.h"
 #include "tests/check.h"
 
 namespace {

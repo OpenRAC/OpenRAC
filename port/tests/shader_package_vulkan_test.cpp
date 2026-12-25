@@ -6,10 +6,11 @@
 #include <cstdio>
 #include <exception>
 
-#include "renderer/gl/shader.h"
-#include "renderer/gl/shader_recipe.h"
-#include "renderer/vulkan/pipelines/shader_compiler.h"
-#include "renderer/vulkan/vkgl.h"
+#include "polaris/backends/vulkan/pipelines/shader_compiler.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/settings/enhanced_rendering.h"
+#include "polaris/core/shader.h"
+#include "polaris/core/shader_recipe.h"
 #include "tests/check.h"
 #include "tests/renderer_gl_context.h"
 
@@ -17,18 +18,18 @@ namespace {
 // Links one production recipe and checks that no component silently uses a fallback.
 void test_recipe(const openrac::renderer::ShaderRecipe& recipe, std::string& error) {
     using namespace openrac;
-    const auto misses = vkgl::submission_counters().shader_package_misses;
+    const auto misses = vk::submission_counters().shader_package_misses;
     bool ok = false;
 
     // A native compute recipe, a raw program and a renderer shader each take their own linker.
     if (recipe.native) {
-        vkgl::NativeComputeShader shader;
+        vk::NativeComputeShader shader;
 
-        ok = vkgl::compile_native_compute(recipe.compute, recipe.definitions, {}, shader, error);
+        ok = vk::compile_native_compute(recipe.compute, recipe.definitions, {}, shader, error);
     } else if (recipe.raw) {
-        vkgl::CompiledProgram program;
+        vk::CompiledProgram program;
 
-        ok = vkgl::compile_program(recipe.vertex, recipe.fragment, program, error, recipe.compute);
+        ok = vk::compile_program(recipe.vertex, recipe.fragment, program, error, recipe.compute);
     } else {
         renderer::Shader shader;
 
@@ -45,7 +46,7 @@ void test_recipe(const openrac::renderer::ShaderRecipe& recipe, std::string& err
     }
 
     // A package miss means the recipe compiled at run time instead of from the package.
-    if (vkgl::submission_counters().shader_package_misses != misses) {
+    if (vk::submission_counters().shader_package_misses != misses) {
         std::fprintf(stderr, "Package miss during %s\n", recipe.name.c_str());
     }
 
@@ -59,13 +60,13 @@ int run_tests() {
     std::string error;
 
     // The test needs a Vulkan context; without one it is skipped, not failed.
-    if (!context.open(error) || !gl::is_vulkan()) {
+    if (!context.open(error)) {
         std::printf("SKIP: Vulkan context unavailable: %s\n", error.c_str());
         return test::kSkip;
     }
 
     renderer::ShaderRecipes recipes;
-    const bool enhanced = gl::enhanced_rendering_available();
+    const bool enhanced = renderer::enhanced_rendering_available();
 
     renderer::renderer_shader_recipes(recipes, enhanced);
     renderer::scene_shader_recipes(recipes, enhanced);
@@ -76,22 +77,22 @@ int run_tests() {
     }
 
     renderer::native_shader_recipes(recipes);
-    const auto before = vkgl::submission_counters().shader_compiles;
-    const auto misses_before = vkgl::submission_counters().shader_package_misses;
+    const auto before = vk::submission_counters().shader_compiles;
+    const auto misses_before = vk::submission_counters().shader_package_misses;
 
     // Every production recipe has to link from the package.
     for (const auto& recipe : recipes.entries) {
         // Atlas shaders stay packaged on devices whose runtime selects separate shadow maps.
         if (recipe.vertex.find("GL_ARB_shader_viewport_layer_array") != std::string::npos
-            && !vkgl::indexed_viewports_supported(1)) {
+            && !vk::indexed_viewports_supported(1)) {
             continue;
         }
 
         test_recipe(recipe, error);
     }
 
-    CHECK(vkgl::submission_counters().shader_compiles == before);
-    CHECK(vkgl::submission_counters().shader_package_misses == misses_before);
+    CHECK(vk::submission_counters().shader_compiles == before);
+    CHECK(vk::submission_counters().shader_package_misses == misses_before);
     std::printf("Checked %zu production recipes\n", recipes.entries.size());
 
     return test::result();

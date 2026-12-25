@@ -51,7 +51,7 @@ if(OPENRAC_PROBE_BAKER)
 endif()
 
 # Carry codec notices with the native executable in standalone and launcher distributions.
-configure_file("${CMAKE_CURRENT_SOURCE_DIR}/enhanced/lighting/astc-LICENSE.txt"
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/lighting/astc-LICENSE.txt"
   "${CMAKE_BINARY_DIR}/licenses/astc-encoder/LICENSE.txt" COPYONLY)
-configure_file("${CMAKE_CURRENT_SOURCE_DIR}/enhanced/lighting/compressonator-LICENSE.txt"
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/lighting/compressonator-LICENSE.txt"
   "${CMAKE_BINARY_DIR}/licenses/compressonator/LICENSE.txt" COPYONLY)

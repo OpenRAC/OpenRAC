@@ -6,7 +6,7 @@
 // box of it, and the backend then copies the window into the screen. With the entry on, that blit
 // waits and the present makes one blit of the picture straight into the screen.
 //
-// A swapchain cannot be read back, so vkgl::test_present_paths draws the copy that waits into two
+// A swapchain cannot be read back, so vk::test_present_paths draws the copy that waits into two
 // stand-ins of the screen, once the single way and once the two-step way, and the test compares
 // them byte for byte: the composed blit is the only new arithmetic. Then a draw into the window
 // after the blit makes the copy at once, and the window reads back as it does with the entry off.
@@ -30,12 +30,12 @@
 
 #include "common/result.h"
 #include "platform/pump.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/settings/render_opt.h"
-#include "renderer/vulkan/graph/temporal_graph.h"
-#include "renderer/vulkan/vkgl.h"
+#include "polaris/backends/vulkan/graph/temporal_graph.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/settings/render_opt.h"
 #include "tests/check.h"
+#include "tests/gl_calls/gl_calls.h"
 #include "tests/renderer_gl_context.h"
 
 namespace {
@@ -96,10 +96,10 @@ void test_surface_renewal(openrac::platform::Window& window) {
     }
 
     vkAcquireNextImageKHR = acquire;
-    const auto before = openrac::vkgl::submission_counters().fullscreen_copies;
+    const auto before = openrac::vk::submission_counters().fullscreen_copies;
 
     swap_on_worker(window);
-    CHECK(openrac::vkgl::submission_counters().fullscreen_copies > before);
+    CHECK(openrac::vk::submission_counters().fullscreen_copies > before);
 }
 
 // An acquire failure must reach the caller without submitting the frame offscreen.
@@ -107,13 +107,13 @@ void test_fatal_acquire() {
     const auto acquire = vkAcquireNextImageKHR;
 
     vkAcquireNextImageKHR = fail_acquire;
-    const auto before = openrac::vkgl::submission_counters().submits;
+    const auto before = openrac::vk::submission_counters().submits;
     bool rejected = false;
 
     // The acquire failure has to reach the caller as a recording failure naming the acquire.
     try {
-        openrac::vkgl::present();
-    } catch (const openrac::vkgl::RecordingFailure& failure) {
+        openrac::vk::present();
+    } catch (const openrac::vk::RecordingFailure& failure) {
         rejected = std::string_view(failure.what()).find("acquire swapchain image")
                    != std::string_view::npos;
     } catch (...) {
@@ -123,7 +123,7 @@ void test_fatal_acquire() {
 
     vkAcquireNextImageKHR = acquire;
     CHECK(rejected);
-    CHECK(openrac::vkgl::submission_counters().submits == before);
+    CHECK(openrac::vk::submission_counters().submits == before);
 }
 
 // The window (the default framebuffer) and the picture, of other sizes so the blit scales.
@@ -235,7 +235,7 @@ void test_one_copy_is_the_two_copies(const Picture& p, bool flip, GLenum filter)
     std::vector<std::uint8_t> single;
     std::vector<std::uint8_t> two_step;
 
-    CHECK(openrac::vkgl::test_present_paths(single, two_step));
+    CHECK(openrac::vk::test_present_paths(single, two_step));
     CHECK(!single.empty() && single.size() == two_step.size());
     CHECK(single == two_step);
     CHECK(shows_picture(single));
@@ -274,10 +274,10 @@ void test_bars_wait_with_the_picture(const Picture& p, const Picture& bars) {
     std::vector<std::uint8_t> two_step;
 
     blit_to_window(p, false, GL_LINEAR);
-    CHECK(openrac::vkgl::test_present_paths(plain, two_step));
+    CHECK(openrac::vk::test_present_paths(plain, two_step));
     blit_to_window(p, false, GL_LINEAR);
     blit_bars(bars);
-    CHECK(openrac::vkgl::test_present_paths(single, two_step));
+    CHECK(openrac::vk::test_present_paths(single, two_step));
     CHECK(!single.empty() && single == two_step);
     // The bars are in it: without them the window is black there.
     CHECK(single != plain);
@@ -307,7 +307,7 @@ void test_a_draw_after_the_blit_makes_the_copy(const Picture& p) {
     const std::vector<std::uint8_t> on = window_with_overlay(p);
     std::vector<std::uint8_t> unused;
 
-    CHECK(!openrac::vkgl::test_present_paths(unused, unused));
+    CHECK(!openrac::vk::test_present_paths(unused, unused));
     render_opt::set(render_opt::Opt::PresentSingleCopy, false);
     const std::vector<std::uint8_t> off = window_with_overlay(p);
 
@@ -319,11 +319,11 @@ void test_a_draw_after_the_blit_makes_the_copy(const Picture& p) {
 // Returns the full-screen copies one frame of the frontend's present makes: the blit into the
 // window, then the window shown (the copy to the screen where the window has a swapchain).
 std::uint64_t copies_of_a_frame(openrac::test::GlContext& context, const Picture& p) {
-    const std::uint64_t before = openrac::vkgl::submission_counters().fullscreen_copies;
+    const std::uint64_t before = openrac::vk::submission_counters().fullscreen_copies;
 
     blit_to_window(p, true, GL_LINEAR);
     context.window().swap();
-    return openrac::vkgl::submission_counters().fullscreen_copies - before;
+    return openrac::vk::submission_counters().fullscreen_copies - before;
 }
 
 // Tests that a frame shown with present-single-copy makes no more full-screen copies than without,
@@ -348,8 +348,8 @@ void test_a_frame_copies_less(openrac::test::GlContext& context, const Picture& 
 openrac::Result<void> read_deferred_window(const openrac::renderer::FrameBuffer& copy) {
     // The synchronous callback reads the physical default image only after its pending copy is
     // complete.
-    return openrac::vkgl::temporal_blit(
-        "read deferred window", 0, copy.id(), openrac::vkgl::TemporalConsumer::Shader, [&] {
+    return openrac::vk::temporal_blit(
+        "read deferred window", 0, copy.id(), openrac::vk::TemporalConsumer::Shader, [&] {
             glBlitFramebuffer(
                 0,
                 0,
@@ -368,7 +368,7 @@ openrac::Result<void> read_deferred_window(const openrac::renderer::FrameBuffer&
 
 // A postprocess reading deferred window colour must materialize it before a preserved graph import.
 void test_temporal_read_after_deferred_copy(const Picture& picture) {
-    namespace vkgl = openrac::vkgl;
+    namespace vk = openrac::vk;
     openrac::renderer::FrameBuffer copy;
     std::string error;
 
@@ -377,11 +377,11 @@ void test_temporal_read_after_deferred_copy(const Picture& picture) {
 
     // Each recording queues complete window composition, then explicitly reads that colour.
     for (const bool repeated : {false, true}) {
-        const auto queued = vkgl::temporal_blit(
+        const auto queued = vk::temporal_blit(
             "deferred temporal presentation",
             picture.framebuffer,
             0,
-            vkgl::TemporalConsumer::Attachment,
+            vk::TemporalConsumer::Attachment,
             [&] { blit_to_window(picture, true, GL_LINEAR); }
         );
         CHECK(queued);
@@ -408,7 +408,7 @@ int test_swapchain(openrac::test::GlContext& context, const Picture& picture) {
     // Exercise both submission paths against images acquired from a real surface.
     for (const bool tight : {true, false}) {
         render_opt::set(render_opt::Opt::VkTightSync, tight);
-        const auto before = openrac::vkgl::submission_counters().fullscreen_copies;
+        const auto before = openrac::vk::submission_counters().fullscreen_copies;
 
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glClearColor(0.25f, 0.5f, 0.75f, 1.0f);
@@ -421,7 +421,7 @@ int test_swapchain(openrac::test::GlContext& context, const Picture& picture) {
             context.window().swap();
         }
 
-        CHECK(openrac::vkgl::submission_counters().fullscreen_copies > before);
+        CHECK(openrac::vk::submission_counters().fullscreen_copies > before);
 
         // The picture with bars beside it, a few frames in a row so the bars' picture is reused.
         for (int frame = 0; frame < 4; ++frame) {
@@ -432,9 +432,9 @@ int test_swapchain(openrac::test::GlContext& context, const Picture& picture) {
     }
 
     test_surface_renewal(context.window());
-    CHECK(openrac::vkgl::submission_counters().validation_errors == 0);
+    CHECK(openrac::vk::submission_counters().validation_errors == 0);
     test_fatal_acquire();
-    work_on_worker([&] { context.window().close_vulkan(); });
+    work_on_worker([&] { context.window().close_graphics(); });
 
     return openrac::test::result();
 }
@@ -456,11 +456,11 @@ int main(int argc, char** argv) {
     openrac::test::GlContext context;
     std::string error;
 
-    // No Vulkan here (or it fell back to OpenGL): nothing of the backend to test.
+    // No Vulkan here: nothing of the backend to test.
     if (!context.open(
             error, kWindowWidth, kWindowHeight, swapchain, swapchain ? work_on_worker : nullptr
         )
-        || !openrac::vkgl::active()) {
+        || !openrac::vk::active()) {
         std::printf("SKIP: Vulkan unavailable: %s\n", error.c_str());
         return openrac::test::kSkip;
     }
@@ -484,7 +484,7 @@ int main(int argc, char** argv) {
         test_a_frame_copies_less(context, picture);
     }
     test_temporal_read_after_deferred_copy(picture);
-    CHECK(openrac::vkgl::submission_counters().validation_errors == 0);
+    CHECK(openrac::vk::submission_counters().validation_errors == 0);
 
     return openrac::test::result();
 }

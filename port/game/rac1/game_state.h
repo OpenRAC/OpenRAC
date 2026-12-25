@@ -22,7 +22,7 @@
 #include <vector>
 
 #include "game/common/profile.h"
-#include "renderer/math.h"
+#include "polaris/core/math.h"
 
 namespace openrac::game::rac1 {
 

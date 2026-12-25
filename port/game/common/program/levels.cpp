@@ -29,7 +29,7 @@
 #include "assets/disc/wad.h"
 #endif
 #ifdef OPENRAC_FRONTEND
-#include "scene/level.h"
+#include "polaris/features/scene/level.h"
 #endif
 
 namespace openrac::program {
@@ -382,6 +382,7 @@ extern "C" void openrac_game_clear_level_programs(void) {
 int check_levels(const fs::path& levels, const fs::path& mods) {
     const bool rac1 = std::string(openrac_game.game) == "rac1";
     std::error_code ignored;
+
     // Older exports still load. Only a completed new extraction can receive its new check stamp.
     const bool lod_export =
         rac1

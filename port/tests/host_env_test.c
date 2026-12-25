@@ -53,7 +53,7 @@ int main(void) {
     put_variable("OPENRAC_TRACE_CD", "1");
     put_variable("OPENRAC_SOUND_LOG", "0");
     put_variable("OPENRAC_TRACE_WAD", NULL);
-    put_variable("OPENRAC_UI_SKIP", "hud,menu");
+    put_variable("OPENRAC_UI_LOG", "hud,menu");
 #if !defined(_WIN32)
     put_variable("OPENRAC_TRACE_SIF", ""); /* Windows cannot hold an empty variable */
 #endif
@@ -61,7 +61,7 @@ int main(void) {
 
     /* The raw value, as getenv gave it. */
     CHECK(is(openrac_env_string("OPENRAC_TRACE_CD"), "1"));
-    CHECK(is(openrac_env_string("OPENRAC_UI_SKIP"), "hud,menu"));
+    CHECK(is(openrac_env_string("OPENRAC_UI_LOG"), "hud,menu"));
 
     /* "0" is a value like any other: a caller that tests against NULL still takes it as set. */
     CHECK(is(openrac_env_string("OPENRAC_SOUND_LOG"), "0"));

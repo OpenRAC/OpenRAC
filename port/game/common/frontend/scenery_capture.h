@@ -11,7 +11,7 @@
 
 #include "game/common/draw_distance_list.h"
 #include "game/common/profile.h"
-#include "scene/level_renderer.h"
+#include "polaris/features/scene/level_renderer.h"
 
 namespace openrac::frontend {
 

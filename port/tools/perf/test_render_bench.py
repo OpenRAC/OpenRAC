@@ -42,7 +42,7 @@ def summary(frames=10, picture=5.0, heap=100, **measured):
 
 def output(frames, summary_object):
     """The benchmark's stdout for `frames` (each a frame object) and a summary."""
-    lines = ["OpenGL Vulkan 1.3 on a test device"]
+    lines = ["Vulkan 1.3 on a test device"]
     lines += [json.dumps(frame) for frame in frames]
     lines.append(json.dumps({"summary": summary_object}))
     return "\n".join(lines) + "\n"

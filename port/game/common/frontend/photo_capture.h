@@ -12,9 +12,9 @@
 #include <optional>
 #include <vector>
 
-#include "renderer/effects/photo_dof.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/ui/photo_look.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/features/effects/photo_dof.h"
+#include "polaris/features/ui/photo_look.h"
 
 namespace openrac::frontend {
 

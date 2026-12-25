@@ -32,22 +32,20 @@
 #include "common/system_info.h"
 #include "common/zip_writer.h"
 #include "debug/overlay.h"
-#include "enhanced/fsr3/fsr3.h"
 #include "game/common/frontend.h"
 #include "game/common/frontend/effects_dump.h"
 #include "openrac/game_host.h"
 #include "options_menu.h"
 #include "platform/performance_hint.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/settings/enhanced_rendering.h"
+#include "polaris/core/settings/render_opt.h"
+#include "polaris/enhanced/fsr3/fsr3.h"
+#include "polaris/features/scene/stb_extra.h"
+#include "polaris/gpu/device.h"
 #include "program/file_places.h"
 #include "program/options.h"
-#include "renderer/gl/gl.h"
-#include "renderer/gl/gl_stats.h"
-#include "renderer/settings/render_opt.h"
-#include "scene/stb_extra.h"
 #include "settings.h"
-#if defined(OPENRAC_VULKAN)
-#include "renderer/vulkan/vkgl.h"
-#endif
 
 namespace openrac::frontend::debug_overlay {
 
@@ -98,7 +96,7 @@ Capture g_capture;
 struct SweepStep {
     const char* name;                    // the step's name in the report
     void (*apply)(settings::Settings&);  // changes the player's settings for the step
-    // A drawing optimisation (renderer/render_opt.h) switched off for the step alone, to measure
+    // A drawing optimisation (polaris/core/settings/render_opt.h) switched off for the step alone, to measure
     // what it saves; registry-selftest, which draws nothing, when the step switches none.
     renderer::render_opt::Opt opt_off = renderer::render_opt::Opt::RegistrySelftest;
 };
@@ -515,12 +513,12 @@ void begin_capture(const Shown& shown, double seconds, std::string path) {
     // On a tile-based GPU (a phone's) a pass's own GPU time needs its render pass ended around it,
     // which slows the frame: done in one frame of ten (stats::set_pass_sampling), the rest kept true.
     g_capture.pass_sampling = 0;
-#if defined(OPENRAC_VULKAN)
+
     // Pass sampling only where passes are not already split each frame.
-    if (gl::is_vulkan() && vkgl::tile_based() && !vkgl::split_pass_timing()) {
+    if (vk::tile_based() && !vk::split_pass_timing()) {
         g_capture.pass_sampling = kPassSampling;
     }
-#endif
+
     stats::set_pass_sampling(g_capture.pass_sampling);
     effects_dump::arm(true);  // snapshots of effects and the game's notes (effects_dump.h)
     sampler::start();         // where the window and render threads' time goes (common/sampler.h)
@@ -627,38 +625,22 @@ void add_system_lines(perf_capture::Context& ctx) {
     add_line(ctx, "performance hint", platform::hint_status());
 }
 
-// Returns the name of the graphics API the renderer draws with.
-const char* graphics_api_name() {
-    // Vulkan first; the GL renderer runs on OpenGL ES or on OpenGL.
-    if (gl::is_vulkan()) {
-        return "Vulkan";
-    }
-
-    return gl::is_es() ? "OpenGL ES" : "OpenGL";
-}
-
 // Adds the GPU's, the window's and the pacing's lines to `ctx`, and the frame buffer's pixels.
 void add_picture_lines(perf_capture::Context& ctx, const Shown& shown) {
-    const renderer::gl_stats::Info& gpu = renderer::gl_stats::info();
-    const char* api = graphics_api_name();
+    const renderer::gpu::DeviceInfo gpu = renderer::gpu::device_info();
 
     add_line(
         ctx,
         "graphics",
         std::format(
-            "{} on {} ({}), {}{}",
-            api,
-            gpu.renderer,
-            gpu.vendor,
-            gpu.version,
+            "{} on {}, driver {}{}",
+            gpu.api,
+            gpu.name,
+            gpu.driver,
             gpu.software ? ", SOFTWARE RASTERISER" : ""
         )
     );
-    add_line(
-        ctx,
-        "gpu timers",
-        gpu.timer_queries || stats::gpu_timers() ? "yes" : "no (GPU columns empty)"
-    );
+    add_line(ctx, "gpu timers", stats::gpu_timers() ? "yes" : "no (GPU columns empty)");
     add_line(
         ctx,
         "window",
@@ -702,7 +684,6 @@ void add_settings_lines(perf_capture::Context& ctx) {
           kDrawDistance,
           kActiveDistance,
           kFrameRate,
-          kFrameCap,
           kLowLatency,
           kVSync}) {
         settings_line +=
@@ -741,7 +722,7 @@ void add_enhanced_line(perf_capture::Context& ctx) {
     const auto& graphics = settings::get();
 
     // Only a build that can draw Enhanced graphics reports its parts.
-    if (gl::enhanced_rendering_available()) {
+    if (renderer::enhanced_rendering_available()) {
         // What each costly part of it was set to, so that two recordings compare like for like.
         add_line(
             ctx,
@@ -773,13 +754,12 @@ void add_enhanced_line(perf_capture::Context& ctx) {
         );
     }
 }
-#if defined(OPENRAC_VULKAN)
 
 // Returns how the Vulkan renderer timed its passes: split out in every frame, in one frame of
 // every few, or not split.
 std::string pass_timing_text() {
     // OPENRAC_GPU_PASS_TIMING splits every timed pass out in every frame.
-    if (vkgl::split_pass_timing()) {
+    if (vk::split_pass_timing()) {
         return std::string(
             "each timed pass split out in every frame (OPENRAC_GPU_PASS_TIMING: "
             "its GPU times are its own; the frame is slower)"
@@ -794,7 +774,6 @@ std::string pass_timing_text() {
                  )
                : std::string("passes not split (their GPU times are their own here)");
 }
-#endif
 
 // Adds the settings sweep's lines to `ctx` when a sweep ran, moving its steps' lines out of it.
 void add_sweep_lines(perf_capture::Context& ctx) {
@@ -829,18 +808,12 @@ perf_capture::Context context(const Shown& shown) {
     add_picture_lines(ctx, shown);
     add_settings_lines(ctx);
     add_enhanced_line(ctx);
-#if defined(OPENRAC_VULKAN)
-    // The Vulkan renderer says how its passes were timed.
-    if (gl::is_vulkan()) {
-        add_line(
-            ctx,
-            "gpu passes",
-            std::format(
-                "{}tile-based GPU, {}", vkgl::tile_based() ? "" : "not a ", pass_timing_text()
-            )
-        );
-    }
-#endif
+    // How the passes were timed.
+    add_line(
+        ctx,
+        "gpu passes",
+        std::format("{}tile-based GPU, {}", vk::tile_based() ? "" : "not a ", pass_timing_text())
+    );
     add_sweep_lines(ctx);
     const stats::ProcessMemory memory = stats::process_memory();
 
@@ -857,7 +830,7 @@ perf_capture::Context context(const Shown& shown) {
     return ctx;
 }
 
-// Raw deflate by stb_image_write's compressor (scene/stb_extra.h): a zlib stream, whose two-byte
+// Raw deflate by stb_image_write's compressor (polaris/features/scene/stb_extra.h): a zlib stream, whose two-byte
 // header and four-byte checksum zip does not keep.
 std::vector<std::uint8_t> deflate(std::span<const std::uint8_t> data) {
     int length = 0;
@@ -1222,14 +1195,12 @@ void count_down(const Shown& shown) {
 void step_sweep() {
     const double now = perf_capture::elapsed_s();
 
-#if defined(OPENRAC_VULKAN)
     // The steps' clock stands still while the workers make pipelines.
     if (const stats::Frame* last = stats::history(0);
-        last != nullptr && gl::is_vulkan() && vkgl::pipeline_prewarm_busy()) {
+        last != nullptr && vk::pipeline_prewarm_busy()) {
         g_sweep.compiled_s = last->start_s + last->interval_ms / 1000.0;
         g_sweep.held_s = std::min(kSweepHoldS, g_sweep.held_s + now - g_sweep.seen_s);
     }
-#endif
 
     g_sweep.seen_s = now;
     sweep_collect();

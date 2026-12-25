@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The low-latency frames' sleep (renderer/vulkan/presentation/latency_sleep.h): none until the times are
+// The low-latency frames' sleep (polaris/backends/vulkan/presentation/latency_sleep.h): none until the times are
 // known, none when the processor is the slower, and otherwise one that lets a frame be queued just
 // as the graphics card is free, so that frames come as fast as two in flight would. The expected
 // values are worked out from the simulated frame times each check runs.
 #include <algorithm>
 #include <cmath>
 
-#include "renderer/vulkan/presentation/latency_sleep.h"
+#include "polaris/backends/vulkan/presentation/latency_sleep.h"
 #include "tests/check.h"
 
 namespace {
 
-using openrac::vkgl::LatencySleep;
+using openrac::vk::LatencySleep;
 
 // Frames as the Vulkan layer draws them with low-latency frames: each sleeps, works `cpu` seconds,
 // waits for the frame before it to finish on the card and is queued, the card takes `gpu` for it,

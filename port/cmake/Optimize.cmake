@@ -5,8 +5,7 @@
 # other systems and compilers build exactly as before, and the dev presets
 # keep their fast links. Debug info stays whole, so crash reports symbolize.
 # On a handheld whose GPU has time to spare, the frame waits on the processor
-# (the game's code, and the renderer's calls whichever API carries them):
-# there what the compiler gains, OpenGL and Vulkan both gain.
+# (the game's code and the renderer's calls), so there the compiler's gain shows.
 
 # Makes the archives with LLVM's own archiver, the compiler's version, when it is there.
 macro(openrac_llvm_archiver)

@@ -1,5 +1,5 @@
 // Android: the GPU driver packages the launcher keeps and what the device is (OpenracPlugin.kt),
-// read once and shared by the renderer and driver chips beside each game.
+// read once and shared by the renderer chips beside each game.
 import { api, type GpuDrivers, onAndroid } from "$lib/api";
 
 export const gpu = $state<{ info: GpuDrivers | null }>({ info: null });

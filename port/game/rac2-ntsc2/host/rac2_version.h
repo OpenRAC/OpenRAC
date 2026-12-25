@@ -36,7 +36,6 @@
 #define RAC2_ADDR_0x00188660u 0x00188660u /* versionmap: exact */
 #define RAC2_ADDR_0x0019B278u 0x0019B278u /* versionmap: exact */
 #define RAC2_ADDR_0x0019B4A8u 0x0019B4A8u /* versionmap: exact */
-#define RAC2_ADDR_0x001A72DCu 0x001A72DCu /* versionmap: exact */
 #define RAC2_ADDR_0x001A7340u 0x001A7340u /* versionmap: exact */
 #define RAC2_ADDR_0x001A7350u 0x001A7350u /* versionmap: exact */
 #define RAC2_ADDR_0x001A7354u 0x001A7354u /* versionmap: exact */

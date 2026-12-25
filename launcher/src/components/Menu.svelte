@@ -44,7 +44,7 @@
     disabled?: boolean;
     /** The list's edge lined up with the button's: its right (end) or its left (start). */
     align?: "start" | "end";
-    /** Lower rows, for a longer list of choices (the renderer chip's, with its GPU drivers). */
+    /** Lower rows, for a longer list of choices (the renderer chip's). */
     dense?: boolean;
   } = $props();
 

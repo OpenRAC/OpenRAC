@@ -5,7 +5,7 @@
  * Ratchet & Clank: the game's own renderers and the loaders that prepare their data, which the
  * native port does not run. In the retail program they are hand-written assembly (or not decompiled
  * yet) that turns level data into VU1 and GS packets; the port draws the same things with its own
- * renderers (port/renderer, game/common/frontend.cpp) from the extracted level, so here they do
+ * renderers (port/polaris, game/common/frontend.cpp) from the extracted level, so here they do
  * nothing. Each is where a native renderer takes over.
  */
 #include <math.h>

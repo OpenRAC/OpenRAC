@@ -48,13 +48,14 @@ from shrubs import billboard_mesh, shrub_billboard_fades, shrub_class_normals, s
 from sky import Sky, level_sky, panorama
 from terrain import STORED, terrain
 from occlusion import export_pvs
+from render_features import level_features
 from ties import tie_classes, tie_instances, tie_slot_normals
 from tie_lods import write_tie_lods
 from moby_lods import write_moby_lods
 from terrain_lods import write_terrain_lods
 from shrub_lods import write_shrub_lods
 
-# The export's format: the port reads only its own (scene/level.h kManifestFormat), and its level
+# The export's format: the port reads only its own (polaris/features/scene/level.h kManifestFormat), and its level
 # check names the format in the stamp the launcher waits for, so levels exported before a change
 # are read from the disc again. 2: the mobys' metal packets and the chrome and glass maps. 3: the
 # gadget classes whose bind pose collapses a joint (the Blaster, the Pyrocitor). 4: the textures the
@@ -77,7 +78,7 @@ FORMAT = 4
 # 18: the gameplay copy the probe baker plans enhanced lighting from (bake-inputs/gameplay.bin,
 # manifest bake_inputs).
 # 19: the reviewed emission catalog's textures resolved into probe-emission.json, the level sky
-# and sun profiles (probe-bake.json) the baker reads, from port/enhanced/lighting/profiles/rac2-ntsc.
+# and sun profiles (probe-bake.json) the baker reads, from port/polaris/enhanced/lighting/profiles/rac2-ntsc.
 # 20: the liquid surfaces the baker lights from (bake-inputs/liquids.json and their effect textures,
 # manifest bake_inputs "liquids").
 # Up Your Arsenal, 5: Ratchet's mesh and textures from his first pack (wads.RAC3_PAL), where 4 had
@@ -90,7 +91,7 @@ FORMAT = 4
 # Commando's 9 and 11. 10: his other 30 looks (his armours and skins) as classes of their own, as
 # Going Commando's 7. 11: the gameplay copy the probe baker plans enhanced lighting from
 # (bake-inputs/gameplay.bin, manifest bake_inputs), as Going Commando's 18. 12: the reviewed
-# catalog of glowing textures (materials/version, port/enhanced/lighting/profiles/rac3-pal) and the
+# catalog of glowing textures (materials/version, port/polaris/enhanced/lighting/profiles/rac3-pal) and the
 # levels' sun sets (probe-bake.json), as Going Commando's 19. 13: the loading screen's ship scene
 # as level 97 (level.load_wad_loading). 14: the liquid surfaces the baker lights from
 # (bake-inputs/liquids.json, manifest bake_inputs "liquids": the class 6576 strips), as Going
@@ -257,12 +258,15 @@ class PortLevelWriter(LevelWriter):
                                            p["directional_lights"], terrain_lights[0])
                 p["colours"] = [r | g << 8 | b << 16 | a << 24 for r, g, b, a in lit]
         self.write_objects("shrub", shrubs, shrub_placements)
-        self.write_shrub_billboards(shrub_billboard_fades(level))
+        fades = shrub_billboard_fades(level)
+        self.write_shrub_billboards(fades)
         write_shrub_lods(level, self.dir)
         # The level's own classes, and the ones the loader adds (the ships, spaceships.py).
-        self.write_mobys(moby_instances(level.gameplay, fmt),
-                         {**getattr(level, "extra_moby_classes", {}), **moby_classes(level)})
+        mobys = {**getattr(level, "extra_moby_classes", {}), **moby_classes(level)}
+        self.write_mobys(moby_instances(level.gameplay, fmt), mobys)
         write_moby_lods(level, self.dir)
+        # What the feature inventory reads (port/tools/render_features).
+        self.stats["render_features"] = level_features(ties, fades, mobys)
         collision, = unpack("<I", level.index, 0x14)
         if collision:  # the title world has none
             self.write_collision(level.block(collision), [block for _, _, block in level.chunks if block])
@@ -348,7 +352,7 @@ class PortLevelWriter(LevelWriter):
             self.classes["moby"][str(class_id)] = entry
         # Up Your Arsenal's palettes (moby_class.class_palettes): each palette's textures beside the
         # class's own, and the images to swap on the class's model and its bangles' for a moby that
-        # picks it (the port copies those models: scene/level.cpp, read_moby_palettes).
+        # picks it (the port copies those models: polaris/features/scene/level.cpp, read_moby_palettes).
         for class_id, moby in models.items():
             parts = [class_id] + [BANGLE_CLASSES + class_id * 16 + b for b in range(16)
                                   if BANGLE_CLASSES + class_id * 16 + b in models]

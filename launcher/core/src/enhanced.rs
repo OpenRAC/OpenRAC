@@ -2,12 +2,12 @@
 // Copyright (c) 2026 the OpenRAC contributors
 
 //! Enhanced graphics: the experimental probe lighting, modern shadows and ambient occlusion of the
-//! native port (port/enhanced), as a built-in entry of the Mods tab. It is not a mod the player
+//! native port (port/polaris/enhanced), as a built-in entry of the Mods tab. It is not a mod the player
 //! installs: the game carries the code, off unless `enhanced_rendering = 1` is in the version's
 //! settings file (docs/port/SETTINGS.md), and the entry writes that key and the others it shows
 //! there, a line at a time, as the game fixes are (differences.rs).
 //!
-//! With it on, Play starts the game with the Vulkan renderer, the only one that has it, and with
+//! With it on, Play starts the game with
 //! `--probes <data>/probes/<version>`: the probe bakes made on this computer from the player's own
 //! extracted levels by the `probe-bake` action (openrac-enhanced-baker --bake-all --update).
 //! Each baked level records what it was made from (`openrac-bake.json`); a level whose export or
@@ -392,18 +392,13 @@ pub fn set_setting(data_home: &Path, game: &str, version: &str, key: &str, value
     write_settings(&file, &text)
 }
 
-/// What Play adds: environment variables, then arguments.
-pub type PlayAdditions = (Vec<(String, String)>, Vec<String>);
-
-/// What Play adds when the version's settings switch enhanced rendering on: the Vulkan renderer
-/// and the probe bakes' folder. `settings` is the version's settings file's text.
-pub fn play_additions(settings: &str, data: &Path, version: &str) -> Option<PlayAdditions> {
+/// The arguments Play adds when the version's settings switch enhanced rendering on: the probe
+/// bakes' folder. `settings` is the version's settings file's text.
+pub fn play_args(settings: &str, data: &Path, version: &str) -> Option<Vec<String>> {
     if !read_switch(settings, SWITCH).unwrap_or(false) {
         return None;
     }
-    let env = vec![("OPENRAC_GL_API".to_string(), "vulkan".to_string())];
-    let args = vec!["--probes".to_string(), probes_dir(data, version).display().to_string()];
-    Some((env, args))
+    Some(vec!["--probes".to_string(), probes_dir(data, version).display().to_string()])
 }
 
 #[cfg(test)]
@@ -552,12 +547,11 @@ mod tests {
     }
 
     #[test]
-    fn play_takes_vulkan_and_the_bakes_only_when_on() {
+    fn play_takes_the_bakes_only_when_on() {
         let data = Path::new("/data/rac1");
-        assert_eq!(play_additions("", data, "pal"), None);
-        assert_eq!(play_additions("enhanced_rendering = 0\n", data, "pal"), None);
-        let (env, args) = play_additions("enhanced_rendering = 1\n", data, "pal").unwrap();
-        assert_eq!(env, vec![("OPENRAC_GL_API".to_string(), "vulkan".to_string())]);
+        assert_eq!(play_args("", data, "pal"), None);
+        assert_eq!(play_args("enhanced_rendering = 0\n", data, "pal"), None);
+        let args = play_args("enhanced_rendering = 1\n", data, "pal").unwrap();
         // Joined, not spelled out: Windows joins with a backslash.
         let probes = data.join("probes").join("pal");
         assert_eq!(args, vec!["--probes".to_string(), probes.display().to_string()]);

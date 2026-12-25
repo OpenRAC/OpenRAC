@@ -2,8 +2,6 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * screen_cover.h's native command adapter. Rectangle arithmetic is independent of game addresses.
- * The 24-pixel letterbox limit and black/full-alpha bars follow draw_letterbox_bars in the pinned
- * RAC1 PAL src/game/render/draw.c (seen in game code). No matched C or packet body is copied here.
  */
 #include "screen_cover.h"
 
@@ -14,11 +12,6 @@
 /* Fill records currently use the recorder's default 2D coordinate space (frame_record.h). */
 static const float cover_width = 512.0f;
 static const float cover_height = 448.0f;
-
-/* The bar's maximum is 24 game pixels (seen in game code: draw_letterbox_bars). */
-enum {
-    LETTERBOX_HEIGHT = 24
-};
 
 /* An intersection in half-open game pixels, before conversion to recorder coordinates. */
 typedef struct cover_bounds {
@@ -152,81 +145,6 @@ int rac1_cover_fill_depth(
 
     return openrac_frame_fill_depth(cover.rect, rgba, placed, depth, depth_bits, depth_test, writes)
            != 0;
-}
-
-/* The bars are unblended, full-alpha black (seen in game code: draw_letterbox_bars). */
-static const uint32_t letterbox_black = 0x80000000u;
-
-/* One bar at its own depth: every channel and the depth, as the bar's packet writes them under
- * the game's open masks. */
-static int letterbox_bar_depth(
-    const rac1_cover_view* view, const int* rect, uint32_t depth, int depth_bits, int depth_test
-) {
-    const unsigned writes = OPENRAC_WRITE_COLOUR | OPENRAC_WRITE_DEPTH;
-
-    return rac1_cover_fill_depth(
-        view, rect, letterbox_black, OPENRAC_BLEND_OPAQUE, depth, depth_bits, depth_test, writes
-    );
-}
-
-/* The two bars' rows for an already updated height. Returns -1 for an out-of-contract height or
- * invalid view (the retail path), 0 for a retracted bar (no geometry), 1 with both rows filled. */
-static int letterbox_rows(const rac1_cover_view* view, int height, int* top, int* bottom) {
-    cover_bounds bounds;
-
-    /* Out-of-contract counters must retain the retail path rather than being silently clamped. */
-    if (height < 0 || height > LETTERBOX_HEIGHT || clipped_bounds(view, NULL, &bounds) < 0) {
-        return -1;
-    }
-
-    /* A fully retracted bar emits no geometry (seen in game code: draw_letterbox_bars). */
-    if (height == 0) {
-        return 0;
-    }
-
-    /* Clip before subtraction so malformed tiny native views cannot overflow integer arithmetic. */
-    const int rows = height < view->height ? height : view->height;
-
-    top[0] = 0;
-    top[1] = 0;
-    top[2] = view->width;
-    top[3] = rows;
-    bottom[0] = 0;
-    bottom[1] = view->height - rows;
-    bottom[2] = view->width;
-    bottom[3] = view->height;
-
-    return 1;
-}
-
-int rac1_cover_letterbox(const rac1_cover_view* view, int height) {
-    int top[4];
-    int bottom[4];
-    const int rows = letterbox_rows(view, height, top, bottom);
-
-    /* A retracted bar is handled without geometry; an invalid one keeps the retail path. */
-    if (rows <= 0) {
-        return rows == 0;
-    }
-
-    return rac1_cover_fill(view, top, letterbox_black, OPENRAC_BLEND_OPAQUE)
-           && rac1_cover_fill(view, bottom, letterbox_black, OPENRAC_BLEND_OPAQUE);
-}
-
-int rac1_cover_letterbox_depth(
-    const rac1_cover_view* view, int height, uint32_t depth, int depth_bits, int depth_test
-) {
-    int top[4];
-    int bottom[4];
-    const int rows = letterbox_rows(view, height, top, bottom);
-
-    /* A retracted bar is handled without geometry; an invalid one keeps the retail path. */
-    if (rows <= 0) {
-        return rows == 0;
-    }
-
-    return letterbox_bar_depth(view, top, depth, depth_bits, depth_test)
-           && letterbox_bar_depth(view, bottom, depth, depth_bits, depth_test);
 }
 
 int rac1_cover_clear_depth(const rac1_cover_view* view) {

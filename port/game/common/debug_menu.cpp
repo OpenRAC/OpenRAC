@@ -18,8 +18,8 @@
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "options_menu.h"
-#include "renderer/ui/canvas.h"
-#include "renderer/ui/picture_blit.h"
+#include "polaris/features/ui/canvas.h"
+#include "polaris/features/ui/picture_blit.h"
 
 namespace openrac::frontend::debug_menu {
 

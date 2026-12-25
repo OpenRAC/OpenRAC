@@ -11,7 +11,7 @@
 
 #include "game/rac1/host/screen_cover.h"
 #include "openrac/frame.h"
-#include "renderer/frame/frame_record.h"
+#include "polaris/core/frame/frame_record.h"
 #include "tests/check.h"
 
 namespace {
@@ -175,48 +175,6 @@ void test_empty_fill() {
     CHECK(capture.commands().empty());
 }
 
-// Emits opaque black bars from an already-updated height, without running the retail update again.
-void test_letterbox_rectangles() {
-    Capture capture;
-    const rac1_cover_view view = screen();
-    // The retail PAL bar stops at 24 pixels; 0 is retracted.
-    constexpr int kBarHeight = 24;
-
-    CHECK(rac1_cover_letterbox(&view, 0));
-    CHECK(capture.commands().empty());
-    CHECK(rac1_cover_letterbox(&view, kBarHeight));
-    CHECK(capture.commands().size() == 2);
-    const float top[]{0, 0, kWidth, kBarHeight};
-    const float bottom[]{0, kHeight - kBarHeight, kWidth, kHeight};
-
-    check_rect(capture.commands().at(0), top);
-    check_rect(capture.commands().at(1), bottom);
-
-    // Opaque rather than MIX preserves the source primitive's disabled blending.
-    for (const auto& command : capture.commands()) {
-        CHECK(command.rgba == 0x80000000u);
-        CHECK(command.blend == openrac::renderer::BlendMode::Opaque);
-        CHECK(command.wide && command.anchor == kCursor);
-    }
-}
-
-// Preserves game-pixel bar height when a 416-line view maps into the recorder's default screen.
-void test_letterbox_video_height_and_clip() {
-    Capture capture;
-    rac1_cover_view view = screen();
-
-    // PAL 60 Hz uses 416 game lines; a clip keeps only the lower half of the top bar.
-    view.height = 416;
-    const int clip[]{0, 12, kWidth, 24};
-
-    view.clip = clip;
-    CHECK(rac1_cover_letterbox(&view, 24));
-    CHECK(capture.commands().size() == 1);
-    const float expected[]{0, 12.0f * kHeight / 416.0f, kWidth, 24.0f * kHeight / 416.0f};
-
-    check_rect(capture.commands().at(0), expected);
-}
-
 // Keeps colour/alpha outside the clear mask and preserves the exact before/after-world call order.
 void test_depth_only_clear_and_order() {
     Capture capture;
@@ -261,60 +219,16 @@ void test_depth_clear_scope_fallback() {
     CHECK(capture.commands().empty());
 }
 
-// Emits the bars at their own depth, tested and written, and says when no window drew them.
-void test_letterbox_depth() {
-    constexpr std::uint32_t kBarDepth = 0xFFFFF3;  // draw_letterbox_bars' vertex depth
-    constexpr int kDepthBits = 24;
-    constexpr int kBarHeight = 24;
-    Capture capture;
-    const rac1_cover_view view = screen();
-
-    CHECK(
-        rac1_cover_letterbox_depth(&view, kBarHeight, kBarDepth, kDepthBits, OPENRAC_DEPTH_GEQUAL)
-    );
-    CHECK(capture.commands().size() == 2);
-    const float top[]{0, 0, kWidth, kBarHeight};
-    const float bottom[]{0, kHeight - kBarHeight, kWidth, kHeight};
-
-    check_rect(capture.commands().at(0), top);
-    check_rect(capture.commands().at(1), bottom);
-
-    // The packet's own depth policy and colour, every channel written.
-    for (const auto& command : capture.commands()) {
-        CHECK(command.rgba == 0x80000000u && command.wide && command.anchor == kCursor);
-        CHECK(command.blend == openrac::renderer::BlendMode::Opaque);
-        CHECK(command.depth.enabled && command.depth_write && command.depth_value == kBarDepth);
-        CHECK(command.depth.compare == openrac::renderer::DepthCompare::GreaterEqual);
-        CHECK(command.depth_bits == kDepthBits);
-        CHECK(command.writes == openrac::renderer::kWriteColour);
-    }
-
-    // No window: nothing drawn, so the caller keeps its packet; 0 and 25 behave as for plain bars.
-    g_window = false;
-    CHECK(
-        !rac1_cover_letterbox_depth(&view, kBarHeight, kBarDepth, kDepthBits, OPENRAC_DEPTH_GEQUAL)
-    );
-    g_window = true;
-    CHECK(rac1_cover_letterbox_depth(&view, 0, kBarDepth, kDepthBits, OPENRAC_DEPTH_GEQUAL));
-    CHECK(!rac1_cover_letterbox_depth(
-        &view, kBarHeight + 1, kBarDepth, kDepthBits, OPENRAC_DEPTH_GEQUAL
-    ));
-    CHECK(capture.commands().size() == 2);
-}
-
-// Leaves unsupported dimensions, counter values and blend policies to the caller's original path.
+// Leaves unsupported dimensions and blend policies to the caller's original path.
 void test_invalid_inputs_fall_back() {
     Capture capture;
     rac1_cover_view view = screen();
 
     CHECK(!rac1_cover_fill(nullptr, nullptr, 0, OPENRAC_BLEND_MIX));
     CHECK(!rac1_cover_fill(&view, nullptr, 0, OPENRAC_BLEND_ADD));
-    CHECK(!rac1_cover_letterbox(&view, -1));
-    CHECK(!rac1_cover_letterbox(&view, 25));
     view.width = 0;
     CHECK(!rac1_cover_fill(&view, nullptr, 0, OPENRAC_BLEND_MIX));
     CHECK(!rac1_cover_clear_depth(&view));
-    CHECK(!rac1_cover_letterbox(&view, 0));
     view = screen();
     view.height = -1;
     CHECK(!rac1_cover_fill(&view, nullptr, 0, OPENRAC_BLEND_MIX));
@@ -411,12 +325,9 @@ int main() {
     test_mix_alpha_limits();
     test_clipped_fill();
     test_empty_fill();
-    test_letterbox_rectangles();
-    test_letterbox_video_height_and_clip();
     test_depth_only_clear_and_order();
     test_depth_clear_scope_fallback();
     test_invalid_inputs_fall_back();
-    test_letterbox_depth();
 
     return openrac::test::result();
 }

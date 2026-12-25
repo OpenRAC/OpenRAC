@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-#include "renderer/math.h"
+#include "polaris/core/math.h"
 
 namespace openrac::frontend::debug_overlay {
 

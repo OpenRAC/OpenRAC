@@ -13,7 +13,7 @@ before.
 
 | Call | When | What |
 |---|---|---|
-| `graphics()` | any time | What the port draws with (`openrac_graphics`). OpenGL gives `gl_proc`. From 1.20, native Vulkan handles require `"vulkan_queue": true` |
+| `graphics()` | any time | What the port draws with (`openrac_graphics`): Vulkan. From 1.20, native Vulkan handles require `"vulkan_queue": true` |
 | `on_views(mod, &source)` | during load | Draw views each frame through `source` (`openrac_view_source`): `begin`, `end`, optional `closing`. One mod at a time |
 | `setup_vulkan(mod, &setup)` | during load | Make the Vulkan device through `setup` (`openrac_vulkan_setup`), so the mod can share it. One mod at a time |
 
@@ -30,8 +30,7 @@ like this:
    (`OPENRAC_VIEW_MAX`, 4) and returns how many it filled. With OpenXR this
    is where `xrWaitFrame`, `xrBeginFrame`, `xrLocateViews` and
    `xrAcquireSwapchainImage` go.
-3. The port draws each view and copies it into the view's `texture` (OpenGL)
-   or `image` (Vulkan).
+3. The port draws each view and copies it into the view's `image`.
 4. The port shows the window's picture and submits the frame to the GPU.
 5. It calls `end(user, views, count)` with the same views. `drawn` is 1 when
    the view was drawn anew. With OpenXR this is where
@@ -48,9 +47,9 @@ movie or a still picture instead of the scene call neither.
 | `width`, `height` | 1 to 8192 pixels |
 | `position`, `orientation` | The eye relative to the game's camera, in its view space (X right, Y up, looking down -Z, as OpenXR's), in game units. Orientation is a quaternion x, y, z, w; all zero is the identity |
 | `angle_left`, `angle_right`, `angle_up`, `angle_down` | The field of view as OpenXR's `XrFovf` gives it, in radians. All zero: the game's own vertical one |
-| `texture` | OpenGL: a `GL_TEXTURE_2D` of the port's context, RGBA8 or SRGB8_ALPHA8, at least the view's size |
-| `image`, `image_layout` | Vulkan: a `VkImage` of the port's device, `R8G8B8A8_UNORM` or `_SRGB`, exactly the view's size, usable as a transfer destination; the layout it is in, which it is left in. Mods targeting API 1.20 or later need `"vulkan_queue": true` to supply an image. |
-| `drawn`, `picture` | Set by the port: drawn anew this frame; the port's own GL texture of the view |
+| `texture`, `picture` | From OpenGL builds of the port (before it drew with Vulkan only). Not used now; leave `texture` 0 |
+| `image`, `image_layout` | A `VkImage` of the port's device, `R8G8B8A8_UNORM` or `_SRGB`, exactly the view's size, usable as a transfer destination; the layout it is in, which it is left in. Mods targeting API 1.20 or later need `"vulkan_queue": true` to supply an image. |
+| `drawn` | Set by the port: drawn anew this frame |
 
 The picture is copied byte for byte. An sRGB image gets the game's picture as
 the window shows it.
@@ -91,14 +90,11 @@ this:
   `XrGraphicsBindingVulkanKHR`.
 
 When `create_instance` or `create_device` fails, or the chosen device cannot
-draw the game, the game draws with OpenGL instead. Check `graphics()`.
+draw the game, the game stops with a message.
 
 With native Vulkan access declared, the port submits to the queue on the game's
 thread, where the mod's callbacks run. OpenXR calls that use the queue from
 those callbacks need no lock.
-
-The player picks Vulkan with `OPENRAC_GL_API=vulkan`; OpenGL is the default on
-desktops.
 
 ## Gameplay camera visibility
 

@@ -14,31 +14,15 @@ using std::chrono::duration;
 using std::chrono::duration_cast;
 using std::chrono::steady_clock;
 
-steady_clock::time_point shown_at(
-    steady_clock::time_point now, double cost, double interval, steady_clock::time_point last_swap
-) {
-    const auto ready = now + duration_cast<steady_clock::duration>(duration<double>(cost));
-
-    // Without a refresh to count from, the frame is shown when it is drawn.
-    if (interval <= 0.0 || last_swap.time_since_epoch().count() == 0) {
-        return ready;
-    }
-
-    const double since = duration<double>(ready - last_swap).count();
-    // The whole refreshes from the last swap to the moment the frame is ready, and at least one.
-    const double n = std::max(1.0, std::ceil(since / interval));
-
-    return last_swap + duration_cast<steady_clock::duration>(duration<double>(n * interval));
+steady_clock::time_point shown_at(steady_clock::time_point now, double cost) {
+    return now + duration_cast<steady_clock::duration>(duration<double>(cost));
 }
 
-// NOLINTNEXTLINE(readability-function-size): seven parameters, as the pacing tests and between() call it
 steady_clock::time_point between_limit(
     steady_clock::time_point next_tick,
     duration<double> period,
     double lag,
-    double cost,
     double interval,
-    steady_clock::time_point last_swap,
     double first_shown
 ) {
     // A scene that runs behind its tick keeps drawing until the next tick plus that lag.
@@ -46,15 +30,10 @@ steady_clock::time_point between_limit(
         return next_tick + duration_cast<steady_clock::duration>(period * lag);
     }
 
-    // With no refresh to count from, the next tick's frame is taken to show `first_shown` after its
-    // tick, less half a refresh.
-    if (interval <= 0.0 || last_swap.time_since_epoch().count() == 0) {
-        const double after = std::max(0.0, first_shown - std::max(interval, 0.0) / 2.0);
+    // The next tick's frame is taken to show `first_shown` after its tick, less half a refresh.
+    const double after = std::max(0.0, first_shown - std::max(interval, 0.0) / 2.0);
 
-        return next_tick + duration_cast<steady_clock::duration>(duration<double>(after));
-    }
-
-    return std::max(next_tick, shown_at(next_tick, cost, interval, last_swap));
+    return next_tick + duration_cast<steady_clock::duration>(duration<double>(after));
 }
 
 float tick_alpha(

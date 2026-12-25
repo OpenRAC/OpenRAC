@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1240" viewBox="0 0 1440 1240" role="img" aria-labelledby="title desc">
   <title id="title">OpenRAC shader compiler architecture</title>
-  <desc id="desc">CMake runs a GPU-independent shader compiler during the build. Shared shader assembly combines GLSL and variant recipes. The compiler produces embedded SPIR-V, reflection and an error checkerboard. At runtime Vulkan selects packaged shaders and creates GPU-specific pipelines using local caching and prewarming. Missing graphics variants use the embedded checkerboard, including development builds. OpenGL and ES retain their existing path. Compute shaders and explicitly opted-in tools can use a development runtime compiler.</desc>
+  <desc id="desc">CMake runs a GPU-independent shader compiler during the build. Shared shader assembly combines GLSL and variant recipes. The compiler produces embedded SPIR-V, reflection and an error checkerboard. At runtime Vulkan selects packaged shaders and creates GPU-specific pipelines using local caching and prewarming. Missing graphics variants use the embedded checkerboard, including development builds. Compute shaders and explicitly opted-in tools can use a development runtime compiler.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/></marker>
     <style>
@@ -90,10 +90,6 @@
   <path d="M935 936 H962 V856" class="line"/>
   <path d="M1020 856 V884 H797 V905" class="line"/>
 
-  <rect x="990" y="660" width="375" height="58" rx="12" class="box"/>
-  <text x="1177" y="685" class="label">OpenGL / ES</text>
-  <text x="1177" y="707" class="detail">Existing compilation and caching</text>
-  <path d="M845 689 H990" class="line"/>
   <text x="70" y="1008" class="note">Graphics misses use embedded magenta/black SPIR-V, including development builds.</text>
 
   <rect x="40" y="1080" width="1360" height="120" rx="18" fill="#fff8e9" stroke="#e5cea0"/>

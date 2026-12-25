@@ -3,17 +3,17 @@
 # Copyright (c) 2026 the OpenRAC contributors
 """The port's picture against the PS2 model's, tick by tick (docs/port/RENDER_ORACLE.md).
 
-A run with `regress.py run --oracle EVERY[:FROM]` writes, for each route, the display list of every
-tick (OPENRAC_LIST_STREAM) and a port shot every EVERY frames with the passes the port draws from
-game data hidden (they are not in the lists). `regress.py oracle RUN` then has openrac-gsref
-(tools/interpreter) draw the same lists and compares each shot with the model's picture: where only
-the port drew, where only the model drew, and how far the colours differ where both drew.
+`regress.py run --oracle EVERY[:FROM]` plays each route twice. The first run takes a port shot every
+EVERY frames with the passes the port draws from game data hidden (they are not in the lists). The
+second (the run's "lists" folder) writes the display list of every tick (OPENRAC_LIST_STREAM), with
+the game's own 2D packets in it. `regress.py oracle RUN` then has openrac-gsref (tools/interpreter)
+draw the lists and compares each shot with the model's picture: where only the port drew, where only
+the model drew, and how far the colours differ where both drew.
 
 The model draws on a 512-wide PS2 grid (NTSC rac1: 512 x 416). Its picture is scaled to the port's
 4:3 shot: a one-pixel edge can differ from that alone.
 
-Not run on its own: `regress.py oracle RUN [RUN ...]` and `regress.py native NATIVE_RUN
-REPLAY_RUN` use it.
+Not run on its own: `regress.py oracle RUN [RUN ...]` uses it.
 """
 
 from __future__ import annotations
@@ -30,6 +30,8 @@ SETTINGS = {"aspect": "4:3", "msaa": "1", "render_scale": "100", "window_size": 
             "texture_pack": "0", "own_texture_pack": "0", "enhanced_graphics": "0",
             "texture_filter": "normal", "anisotropy": "1", "draw_distance": "100"}
 STREAM = "lists.orls"
+# The folder in an oracle run that holds the second play of its routes, the one with the lists.
+LISTS = "lists"
 SHOT_PREFIX = "port_"
 # A pixel is drawn when a channel is above this (both pictures start black).
 DRAWN = 24
@@ -55,18 +57,25 @@ def parse_every(text: str) -> tuple[int, int]:
 QUAD_CALLS = {"rac1-ntsc"}
 
 
-def run_env(every: int, start: int, native_2d: bool = False, game: str = "") -> dict[str, str]:
-    """The switches of a route's run in an oracle run. The game sends its own 2D packets
-    (OPENRAC_UI_REPLAY), so the model has the HUD and menus too. native_2d: shots only, with the
-    port's own 2D layer, for `compare_native` against an oracle run of the same routes. The
+def run_env(every: int, start: int, game: str = "") -> dict[str, str]:
+    """The switches of a route's first play in an oracle run, the one the shots come from. The
     effect quads are left out of the port's picture where the model cannot draw them."""
     env = {"OPENRAC_SHOT": f"{every}:{SHOT_PREFIX}", "OPENRAC_SHOT_FROM": str(start),
            "OPENRAC_HIDE_PASSES": NATIVE_PASSES, "OPENRAC_BLACK_CLEAR": "1"}
     if game not in QUAD_CALLS:
         env["OPENRAC_EFFECT_QUADS_OFF"] = "1"
-    if not native_2d:
-        env.update(OPENRAC_LIST_STREAM=STREAM, OPENRAC_UI_REPLAY="1")
     return env
+
+
+def lists_env(env: dict[str, str]) -> dict[str, str]:
+    """The switches of the second play, whose lists the model draws: the game sends its own
+    packets for all it draws while they are written, so the model has the HUD and menus."""
+    return {**env, "OPENRAC_LIST_STREAM": STREAM}
+
+
+def lists_dir(route_dir: Path) -> Path:
+    """The folder of a route's second play."""
+    return route_dir.parent / LISTS / route_dir.name
 
 
 def shots(route_dir: Path) -> dict[int, Path]:
@@ -99,7 +108,7 @@ def run_gsref(gsref: Path, route_dir: Path, ticks: list[int], threads: int = 4) 
     out = route_dir / "gs"
     out.mkdir(exist_ok=True)
     elf = program(route_dir)
-    subprocess.run([str(gsref), str(route_dir / STREAM), str(out), "--at", ",".join(map(str, ticks)),
+    subprocess.run([str(gsref), str(lists_dir(route_dir) / STREAM), str(out), "--at", ",".join(map(str, ticks)),
                     "--threads", str(threads)] + (["--elf", str(elf)] if elf else []),
                    check=True, capture_output=True, text=True)
     return out
@@ -275,7 +284,7 @@ def compare_route(route_dir: Path, gsref: Path | None, threads: int = 4) -> list
     from PIL import Image
 
     taken = shots(route_dir)
-    if not taken or not (route_dir / STREAM).exists():
+    if not taken or not (lists_dir(route_dir) / STREAM).exists():
         return []
     gs_dir = route_dir / "gs"
     if gsref is not None:
@@ -327,49 +336,6 @@ def compare_route(route_dir: Path, gsref: Path | None, threads: int = 4) -> list
             y += r.height
         sheet.resize((sheet.width // 2, sheet.height // 2)).save(route_dir / "oracle.png")
     return results
-
-
-# compare_native: colours further apart than this, after both shots are blurred (the port's own
-# text is sharper than the game's font: its edges alone differ), count as different.
-NATIVE_COLOUR = 40
-# Parts smaller than this many pixels are left out (a glyph's edge, a blinking cursor's corner).
-NATIVE_AREA = 64
-
-
-def compare_native(native_route: Path, replay_route: Path) -> list[dict]:
-    """The port's own 2D layer (a run with --native-2d) against the game's packets (an oracle run
-    of the same route): the boxes where the shots of the same tick differ."""
-    from PIL import Image, ImageChops, ImageFilter
-
-    replay = shots(replay_route)
-    results = []
-    for tick, png in sorted(shots(native_route).items()):
-        if tick not in replay:
-            continue
-        a = Image.open(png).convert("RGB").filter(ImageFilter.GaussianBlur(1.5))
-        b = Image.open(replay[tick]).convert("RGB").filter(ImageFilter.GaussianBlur(1.5))
-        if a.size != b.size:
-            continue
-        off = _drawn(ImageChops.difference(a, b), (0, 0, 0), NATIVE_COLOUR)
-        parts = []
-        for box in _blobs(off, step=2):
-            area = _count(off.crop(box))
-            if area >= NATIVE_AREA:
-                parts.append({"box": list(box), "pixels": area})
-        results.append({"tick": tick, "pixels": _count(off), "parts": parts})
-    (native_route / "native.json").write_text(json.dumps(results, indent=1) + "\n")
-    return results
-
-
-def native_table(name: str, results: list[dict]) -> str:
-    """The ticks where the port's 2D layer differs from the game's packets."""
-    off = [r for r in results if r["parts"]]
-    lines = [f"{name}: {len(off)} of {len(results)} shots differ from the game's 2D packets"]
-    for r in off:
-        boxes = ", ".join(f"{p['box']} {p['pixels']} px" for p in r["parts"][:4])
-        more = f" (+{len(r['parts']) - 4})" if len(r["parts"]) > 4 else ""
-        lines.append(f"  {r['tick']:6d}  {boxes}{more}")
-    return "\n".join(lines)
 
 
 def table(name: str, results: list[dict]) -> str:

@@ -9,13 +9,13 @@
 #include <string>
 #include <vector>
 
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/shader.h"
-#include "renderer/settings/render_opt.h"
-#include "renderer/vulkan/passes/native_compute.h"
-#include "renderer/vulkan/vkgl.h"
-#include "renderer/world/gl_world.h"
+#include "polaris/backends/vulkan/passes/native_compute.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/settings/render_opt.h"
+#include "polaris/core/shader.h"
 #include "tests/check.h"
+#include "tests/gl_calls/gl_calls.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 
@@ -93,7 +93,7 @@ void set_up(Inputs& in, std::string& error) {
         glTexImage2D(
             GL_TEXTURE_2D,
             0,
-            renderer::world::gl::GL_RGBA32F,
+            gl::GL_RGBA32F,
             i == 0 ? kSize : kAtlasSize,
             i == 0 ? kSize : kAtlasSize,
             0,
@@ -106,9 +106,17 @@ void set_up(Inputs& in, std::string& error) {
     }
 
     glBindTexture(GL_TEXTURE_2D, in.textures[2]);
-    CHECK(vkgl::allocate_storage_texture(in.textures[2], 0x822E, kSize, kSize));
+    CHECK(
+        vk::allocate_storage_texture(
+            in.textures[2], openrac::renderer::gpu::Format::R32Float, kSize, kSize
+        )
+    );
     glBindTexture(GL_TEXTURE_2D, in.textures[3]);
-    CHECK(vkgl::allocate_storage_texture(in.textures[3], 0x822E, kSize, kSize));
+    CHECK(
+        vk::allocate_storage_texture(
+            in.textures[3], openrac::renderer::gpu::Format::R32Float, kSize, kSize
+        )
+    );
     CHECK(in.target.create(kSize, kSize, error));
     CHECK(in.display.build("depth union test", kVertex, kFragment, error));
     glGenVertexArrays(1, &in.vao);
@@ -175,7 +183,7 @@ void test_offsets_wrap_the_cached_map(const Inputs& in, test::GlContext& context
     for (const int offset : {-9, 0, 3, 15}) {
         // Compare repeated graph recordings using separate R32F outputs.
         CHECK(
-            vkgl::combine_shadow_depth(
+            vk::combine_shadow_depth(
                 in.textures[0],
                 in.textures[1],
                 in.textures[3],
@@ -184,7 +192,7 @@ void test_offsets_wrap_the_cached_map(const Inputs& in, test::GlContext& context
             )
         );
         CHECK(
-            vkgl::combine_shadow_depth(
+            vk::combine_shadow_depth(
                 in.textures[0],
                 in.textures[1],
                 in.textures[2],
@@ -211,16 +219,16 @@ void test_aliases_and_invalid_regions(const Inputs& in) {
     // Repeated writes and duplicate read-only aliases retain a valid graph boundary.
     for (unsigned repeat = 0; repeat < 2; ++repeat) {
         CHECK(
-            vkgl::combine_shadow_depth(
+            vk::combine_shadow_depth(
                 in.textures[0], in.textures[0], in.textures[2], {1, -1}, {0, 0, kSize, kSize}
             )
         );
     }
 
-    CHECK(!vkgl::combine_shadow_depth(
+    CHECK(!vk::combine_shadow_depth(
         in.textures[2], in.textures[0], in.textures[2], {0, 0}, {0, 0, kSize, kSize}
     ));
-    CHECK(!vkgl::combine_shadow_depth(
+    CHECK(!vk::combine_shadow_depth(
         in.textures[0],
         in.textures[1],
         in.textures[2],
@@ -248,7 +256,7 @@ void test_a_depth_stencil_map_combines_its_depth(const Inputs& in, std::string& 
     // The first and the last recording go to output 2, the middle one to output 3.
     for (const unsigned output : {in.textures[2], in.textures[3], in.textures[2]}) {
         CHECK(
-            vkgl::combine_shadow_depth(
+            vk::combine_shadow_depth(
                 in.textures[0], depth_target.depth_texture(), output, {0, 0}, {0, 0, kSize, kSize}
             )
         );
@@ -278,7 +286,7 @@ int main() {
     std::string error;
 
     // The combination runs only on the Vulkan backend; without it the test reports a skip.
-    if (!context.open(error) || !vkgl::active()) {
+    if (!context.open(error) || !vk::active()) {
         return test::kSkip;
     }
 
@@ -288,7 +296,7 @@ int main() {
     test_offsets_wrap_the_cached_map(in, context);
     test_aliases_and_invalid_regions(in);
     test_a_depth_stencil_map_combines_its_depth(in, error);
-    CHECK(vkgl::submission_counters().validation_errors == 0);
+    CHECK(vk::submission_counters().validation_errors == 0);
     glDeleteVertexArrays(1, &in.vao);
     in.display.release();
     in.target.release();

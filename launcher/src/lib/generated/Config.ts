@@ -110,20 +110,13 @@ christmasTheme: boolean,
  */
 detailedGameLog: boolean, 
 /**
- * The default renderer on Windows, Linux and macOS for a game with no pick of its own:
- * "vulkan" (the port's Vulkan renderer, shown as Metal on macOS, where it runs through
- * MoltenVK) or "opengl" (OpenGL 4.1). Settings no longer shows it; an older launcher's
- * choice is kept. Android's default follows the GPU. iOS uses Metal through MoltenVK.
- */
-renderer: "opengl" | "vulkan", 
-/**
- * Per game (`rac1`): the renderer it starts with in place of the default, picked on its page
- * in Games. "vulkan" or "opengl" (OpenGL ES on Android); a game not listed uses the default:
- * `renderer` on the desktops, the Graphics setting on Android.
+ * Per game (`rac1`): what it draws with, picked on its page in Games: "vulkan" or "opengl"
+ * (OpenGL ES on Android). A game not listed picks by itself: Vulkan, or OpenGL on a device
+ * without Vulkan 1.1 and on Mali and Xclipse phones. Apple's systems have Metal only.
  */
 gameRenderers: Record<string, "opengl" | "vulkan">, 
 /**
- * Android, per game (`rac1`): the GPU driver package it loads with Vulkan, by its id, or
+ * Android, per game (`rac1`): the GPU driver package it loads, by its id, or
  * "system" for the system's driver, picked on its page in Games. A game not listed loads
  * the one picked before per-game drivers (OpenracPlugin.kt), else the system's.
  */

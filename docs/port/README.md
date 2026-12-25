@@ -83,7 +83,7 @@ in [port/](../../port/README.md).
 | [PERFORMANCE_CAPTURE.md](PERFORMANCE_CAPTURE.md) | Recording a stretch of play into one short report |
 | [PROFILING.md](PROFILING.md) | Optional Tracy CPU and Vulkan GPU captures |
 | [RAC1_INTERIOR_INFERENCE.md](RAC1_INTERIOR_INFERENCE.md) | Offline interior lighting for probe bakes |
-| [Enhanced rendering docs](../../port/enhanced/README.md) | [Probe GI](../../port/enhanced/docs/RAC1_PROBE_GI.md), [hero shadow](../../port/enhanced/docs/RAC1_HERO_SHADOW.md), [sun shadows](../../port/enhanced/docs/RAC1_SUN_SHADOW.md), [water](../../port/enhanced/docs/water.md), [atmosphere](../../port/enhanced/docs/atmosphere.md) |
+| [Enhanced rendering docs](../../port/polaris/enhanced/README.md) | [Probe GI](../../port/polaris/enhanced/docs/RAC1_PROBE_GI.md), [hero shadow](../../port/polaris/enhanced/docs/RAC1_HERO_SHADOW.md), [sun shadows](../../port/polaris/enhanced/docs/RAC1_SUN_SHADOW.md), [water](../../port/polaris/enhanced/docs/water.md), [atmosphere](../../port/polaris/enhanced/docs/atmosphere.md) |
 
 ## Background and research
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Characterisation tests for the renderer's textures (renderer/textures/), written before the
+// Characterisation tests for the renderer's textures (polaris/assets/textures/), written before the
 // refactor that splits their long functions: conversion and the chip's layout, the pool's
 // conversions, fields and retirement, the sharper cells, the PCSX2 pack's names, crops, regions
 // and cache, the texture pack's replacements, dumps and animations, and the KTX2, SVG and DDS
@@ -38,13 +38,14 @@
 
 #include "check.h"
 #include "common/log.h"
-#include "renderer/frame/ui_records.h"
-#include "renderer/textures/pack_pictures.h"
-#include "renderer/textures/pcsx2_pack.h"
-#include "renderer/textures/sharp_cells.h"
-#include "renderer/textures/texture.h"
-#include "renderer/textures/texture_pack.h"
-#include "renderer/textures/texture_pool.h"
+#include "polaris/assets/textures/pack_pictures.h"
+#include "polaris/assets/textures/pcsx2_pack.h"
+#include "polaris/assets/textures/sharp_cells.h"
+#include "polaris/assets/textures/texture.h"
+#include "polaris/assets/textures/texture_pack.h"
+#include "polaris/assets/textures/texture_pool.h"
+#include "polaris/core/frame/ui_records.h"
+#include "tests/pcsx2_indexed8.h"
 
 namespace {
 
@@ -548,9 +549,6 @@ void test_pool_conversions() {
         first == pool.resolve(cases[0].tex0, cases[0].texa) ? "same" : "new",
         first == pool.resolve(cases[0].tex0, aem) ? "same" : "new"
     );
-    pool.load_clut(tex0(0, gs::kPsmt8, 0, 0, 0x800));
-    pool.upload(upload(0x800, gs::kPsmct32, {16, 16}, noise(std::size_t{16} * 16 * 4, 19)));
-    text += std::format("loaded clut: {}", described(pool, pool.resolve(cases[2].tex0, texa)));
     pin("pool conversions",
         text,
         "ct32: 64x32 b55bf92d710068a9 uv 1.0000 1.0000\n"
@@ -574,8 +572,7 @@ void test_pool_conversions() {
         "z32: 16x16 51d88627df287325 uv 1.0000 1.0000\n"
         "too big: placeholder\n"
         "nothing: placeholder\n"
-        "again same other texa new\n"
-        "loaded clut: 64x32 345618d83409c184 uv 1.0000 1.0000\n");
+        "again same other texa new\n");
 }
 
 // Returns a glyph page: RGB noise under a ring, a line and an alpha ramp.
@@ -1212,12 +1209,15 @@ std::string indexed_lines(const Pcsx2Pack& p, TexturePool& pool) {
     std::string text;
     Rgba8Image image = convert(p.indexed, gs::kPsmt8, 32, 16, p.palette, {}, AlphaScale::Gs);
 
-    const bool replaced = pcsx2_pack::replace_indexed8(image, p.indexed, p.palette, AlphaScale::Gs);
+    const bool replaced =
+        openrac::test::replace_indexed8(image, p.indexed, p.palette, AlphaScale::Gs);
+
     text += std::format("replace_indexed8 {} {}\n", replaced, image_text(image));
     image = convert(p.indexed, gs::kPsmt8, 32, 16, p.palette, {}, AlphaScale::Gs);
     const bool high =
-        pcsx2_pack::replace_indexed8(image, p.indexed, p.palette, AlphaScale::Gs, true);
-    const bool full = pcsx2_pack::replace_indexed8(image, p.indexed, p.palette);
+        openrac::test::replace_indexed8(image, p.indexed, p.palette, AlphaScale::Gs, true);
+    const bool full = openrac::test::replace_indexed8(image, p.indexed, p.palette);
+
     text += std::format("replace_indexed8 high {} full {}\n", high, full);
     text += std::format("full {}\n", image_text(image));
     const auto held = pcsx2_pack::find_indexed8(
@@ -1257,8 +1257,9 @@ std::string background_lines(const Pcsx2Pack& p) {
 
     Rgba8Image image = convert(p.indexed, gs::kPsmt8, 32, 16, p.palette, {}, AlphaScale::Gs);
 
-    const bool at_once =
-        pcsx2_pack::replace_indexed8(image, p.indexed, p.palette, AlphaScale::Gs, false, &pending);
+    const bool at_once = openrac::test::replace_indexed8(
+        image, p.indexed, p.palette, AlphaScale::Gs, false, &pending
+    );
     const auto start = std::chrono::steady_clock::now();
 
     // Wait for the readers, at most ten seconds.
@@ -1268,8 +1269,9 @@ std::string background_lines(const Pcsx2Pack& p) {
     }
 
     pending = false;
-    const bool later =
-        pcsx2_pack::replace_indexed8(image, p.indexed, p.palette, AlphaScale::Gs, false, &pending);
+    const bool later = openrac::test::replace_indexed8(
+        image, p.indexed, p.palette, AlphaScale::Gs, false, &pending
+    );
     text += std::format(
         "background {} then {} {} pending {}\n", at_once, later, image_text(image), pending
     );
@@ -1452,13 +1454,12 @@ std::string replaced_text(const char* name, Rgba8Image image, const texture_pack
     const bool done = texture_pack::replace(image, origin, &found);
 
     return std::format(
-        "{}: {} {} frames {} blocks {} count {}\n",
+        "{}: {} {} frames {} blocks {}\n",
         name,
         done,
         image_text(image),
         found.animation != nullptr ? found.animation->frames.size() : 0,
-        found.blocks != nullptr,
-        texture_pack::replaced_count()
+        found.blocks != nullptr
     );
 }
 
@@ -1492,24 +1493,24 @@ void write_pack(
 // The lines test_texture_pack() pins.
 constexpr const char* kTexturePackLines =
     "pictures true dumping true\n"
-    "still: true 16x16 29d26550c8ea0939 frames 0 blocks false count 1\n"
-    "still again: true 16x16 29d26550c8ea0939 frames 0 blocks false count 2\n"
-    "folder: true 8x8 d1089aecf150f3c2 frames 3 blocks false count 3\n"
-    "gif: true 12x12 ec4fd60617adb1cd frames 3 blocks false count 4\n"
-    "svg then png: true 4x4 176642f52ad4a66f frames 0 blocks false count 5\n"
-    "unreadable: false 8x8 bc0cc16e6ff4c7fb frames 0 blocks false count 5\n"
-    "level 1: true 8x8 89a17bad1818ec12 frames 0 blocks false count 6\n"
-    "level 3: true 8x8 89a17bad1818ec12 frames 0 blocks false count 7\n"
-    "later: false 8x8 6f9fa274a41b79f5 frames 0 blocks false count 7\n"
+    "still: true 16x16 29d26550c8ea0939 frames 0 blocks false\n"
+    "still again: true 16x16 29d26550c8ea0939 frames 0 blocks false\n"
+    "folder: true 8x8 d1089aecf150f3c2 frames 3 blocks false\n"
+    "gif: true 12x12 ec4fd60617adb1cd frames 3 blocks false\n"
+    "svg then png: true 4x4 176642f52ad4a66f frames 0 blocks false\n"
+    "unreadable: false 8x8 bc0cc16e6ff4c7fb frames 0 blocks false\n"
+    "level 1: true 8x8 89a17bad1818ec12 frames 0 blocks false\n"
+    "level 3: true 8x8 89a17bad1818ec12 frames 0 blocks false\n"
+    "later: false 8x8 6f9fa274a41b79f5 frames 0 blocks false\n"
     "kept true\n"
-    "later again: true 6x6 a4fe3254534b997f frames 0 blocks false count 8\n"
-    "read with level: true 10x10 180d3d20d3961c52 frames 0 blocks false count 9\n"
+    "later again: true 6x6 a4fe3254534b997f frames 0 blocks false\n"
+    "read with level: true 10x10 180d3d20d3961c52 frames 0 blocks false\n"
     "guessed true\n"
-    "mixed sizes: false 8x8 2c29a9ce140220dc frames 0 blocks false count 9\n"
-    "empty alpha: false 4x4 b9b23f3a46fd0825 frames 0 blocks false count 9\n"
-    "opaque: false 4x4 25f738f069e45f86 frames 0 blocks false count 9\n"
-    "shown: false 4x4 905869ead999e76c frames 0 blocks false count 9\n"
-    "no dump: false 4x4 1dea354ab3d90be6 frames 0 blocks false count 9\n"
+    "mixed sizes: false 8x8 2c29a9ce140220dc frames 0 blocks false\n"
+    "empty alpha: false 4x4 b9b23f3a46fd0825 frames 0 blocks false\n"
+    "opaque: false 4x4 25f738f069e45f86 frames 0 blocks false\n"
+    "shown: false 4x4 905869ead999e76c frames 0 blocks false\n"
+    "no dump: false 4x4 1dea354ab3d90be6 frames 0 blocks false\n"
     "  saved Interface/98f568fbc30b192c.png 4x4 0c37179a7bbffd58\n"
     "  saved Interface/a2f52ecd1a823bd6.png 4x4 0b9b234d41d409a9\n"
     "  saved Interface/b713e5485ffd666a.png 8x8 9e0f113c232ed2ec\n"
@@ -1527,7 +1528,7 @@ constexpr const char* kTexturePackLines =
     "0000000000000005.png\n"
     "0000000000000009.png\n"
     "0000000000000005.png\n"
-    "hidden: false 8x8 9e0f113c232ed2ec frames 0 blocks false count 9\n"
+    "hidden: false 8x8 9e0f113c232ed2ec frames 0 blocks false\n"
     "shown versions 2\n";
 
 // Returns what the pack dumps after an undump, a cycling texture and an animation, and the
@@ -1868,17 +1869,13 @@ void test_pool_with_pack() {
     // A 2D image's bigger picture has them too.
     CHECK(pool.has_mipmaps(ui_handle));
     CHECK(pool.replaced_levels(ui_handle) > 1);
-    const TextureHandle opaque = pool.ui_image(98, noise_image(4, 4, 202), nullptr, true);
+    const TextureHandle opaque =
+        pool.ui_image(98, noise_image(4, 4, 202), nullptr, ImageUse::Opaque);
 
     text += "ui opaque: " + described(pool, opaque);
     // A 2D image drawn as the game gives it has no mip levels.
     CHECK(!pool.has_mipmaps(opaque));
     CHECK(pool.replaced_levels(opaque) == 0);
-    ImageUpload generated = upload(0x740, gs::kPsmct32, {4, 4}, noise(64, 203));
-
-    generated.generated = true;
-    pool.upload(generated);
-    text += "generated: " + described(pool, pool.resolve(tex0(0x740, gs::kPsmct32, 2, 2), {}));
     text += saved_text();
     text += changing_lines(pool);
     text += log_lines({"textures:"}, root.string(), lines);
@@ -1891,7 +1888,6 @@ void test_pool_with_pack() {
         "read: 32x16 1b89f053a86d0cc4 uv 1.0000 1.0000 pack\n"
         "ui: 32x16 1b89f053a86d0cc4 uv 1.0000 1.0000 pack\n"
         "ui opaque: 4x4 0ecf88c80032d8f4 uv 1.0000 1.0000\n"
-        "generated: 4x4 89e6dd9114ee08fd uv 1.0000 1.0000\n"
         "  saved Interface/58f6f438b72d23ce.png 32x16 9b491f1e37b0c8a9\n"
         "  saved Interface/5bdc05a999e4896e.png 4x4 5ed52045d1ea3620\n"
         "  saved Interface/bc0d3f283402928e.png 16x8 7cf5d9d5c8fbfa90\n"

@@ -295,7 +295,7 @@ void test_material_type_migration() {
 
     CHECK(saved && materials::parse_catalog(*saved));
     const auto profile_path = std::filesystem::path(__FILE__).parent_path().parent_path()
-                              / "enhanced/lighting/profiles/rac1/material-overrides.json";
+                              / "polaris/enhanced/lighting/profiles/rac1/material-overrides.json";
     const auto profile = materials::read_catalog(profile_path);
 
     CHECK(profile && !profile->presets.empty());

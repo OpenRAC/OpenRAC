@@ -43,10 +43,9 @@ plan, open to change), **open** (needs a decision).
    [port/tools/hostgen](../../port/tools/hostgen/README.md), so the
    matching sources stay as they are and every 64-bit platform works,
    Apple Silicon included.
-8. **The renderer starts on OpenGL 4.1 core, through SDL3** (decided
-   2026-10-09; open decision 2), as OpenGOAL ships it everywhere. The
-   renderer keeps the graphics API behind its own interface so that a
-   second backend can follow.
+8. **The renderer draws with Vulkan 1.1 or later, through SDL3** (it started
+   on OpenGL 4.1, decided 2026-10-09; open decision 2). OpenGL went once
+   Vulkan 1.1 devices could play. macOS and iOS use MoltenVK.
 9. **The port's own code is C++20, built with CMake, in
    [port/](../../port/README.md)** (decided 2026-10-09; open decision 5).
    The games stay the decompilation's C, compiled as C and linked in.
@@ -119,7 +118,7 @@ The launcher runs these steps for the player, as OpenGOAL's launcher does
 ## 4. Open decisions
 
 1. ~~The pointer model~~: decided, OpenGOAL's offsets (section 1, item 7).
-2. ~~The graphics API~~: decided, OpenGL 4.1 core through SDL3 (item 8).
+2. ~~The graphics API~~: decided, Vulkan through SDL3 (item 8).
 3. **The hand-off** (section 2): reading the game's display list, or draw
    lists from rewritten renderer cores, or the first and then the second.
 4. **Floating point**: the console's arithmetic exactly, or IEEE with the

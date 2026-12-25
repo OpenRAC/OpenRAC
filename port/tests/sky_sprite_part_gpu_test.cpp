@@ -5,7 +5,7 @@
 // SDL's offscreen driver): only the sky's part and the part that draws every quad draw them, and
 // the sky's part draws nothing else, so the sprites go between the sky's shells and not over the
 // planets drawn after them. Pixels are compared with the cleared target, never with captured
-// values. Skipped (exit 77) where no OpenGL 4.1 context can be made.
+// values. Skipped (exit 77) where no Vulkan device can be made.
 
 #include <array>
 #include <cstdint>
@@ -15,14 +15,13 @@
 #include <vector>
 
 #include "check.h"
-#include "renderer/effects/effects.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/renderer.h"
-#include "renderer/textures/texture.h"
-#include "renderer/textures/texture_pool.h"
-#include "renderer_gif_builder.h"
+#include "polaris/assets/textures/texture.h"
+#include "polaris/assets/textures/texture_pool.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/renderer.h"
+#include "polaris/features/effects/effects.h"
 #include "renderer_gl_context.h"
+#include "tests/gl_calls/gl_calls.h"
 
 namespace {
 
@@ -32,8 +31,8 @@ using namespace openrac::gl;
 // The target's side, in pixels.
 constexpr int kSide = 16;
 
-// The pool block the quads sample their texture at.
-constexpr std::uint32_t kBlock = 0x100;
+// The pool's key of the texture the quads sample.
+constexpr std::uint32_t kKey = 0x100;
 
 // A white texel at full alpha (0x80 = 1.0).
 constexpr std::uint32_t kTexel = 0x80FFFFFFu;
@@ -53,8 +52,7 @@ EffectQuad whole_quad(bool sky) {
         quad.st[k][1] = static_cast<float>(k >> 1);
     }
 
-    quad.tex0 = openrac::test::tex0(kBlock, 1, gs::kPsmct32, 0, 0, true);
-    quad.alpha = openrac::test::alpha_reg(0, 1, 0, 1);
+    quad.key = kKey;
     quad.sky = sky;
 
     return quad;
@@ -92,12 +90,12 @@ std::vector<std::uint8_t> draw(
     return pixels;
 }
 
-// Places the white texel both quads sample at kBlock.
+// Places the white texel both quads sample at kKey.
 void place_texel(TexturePool& textures) {
     Rgba8Image image(1, 1);
 
     image.set_texel(0, 0, kTexel);
-    textures.place(kBlock, textures.add(image, AlphaScale::Gs, "sky sprite texel"));
+    textures.place(kKey, textures.add(image, AlphaScale::Gs, "sky sprite texel"));
 }
 
 // The sky's part draws a sky sprite and leaves a world effect quad to the rest.
@@ -130,14 +128,14 @@ void test_rest_leaves_sky_sprites_out() {
 
 }  // namespace
 
-// Runs the tests in order on an OpenGL 4.1 context; skips without one.
+// Runs the tests in order on Vulkan; skips without one.
 int main() {
     openrac::test::GlContext context;
     std::string why;
 
-    // A machine without an OpenGL 4.1 context skips the test, as CTest is told.
+    // A machine without Vulkan skips the test, as CTest is told.
     if (!context.open(why)) {
-        std::printf("SKIP: no OpenGL 4.1 core context: %s\n", why.c_str());
+        std::printf("SKIP: no Vulkan device: %s\n", why.c_str());
         return openrac::test::kSkip;
     }
 

@@ -31,8 +31,8 @@ search	../sdk/include
 skip	build/
 skip	game/*/hand/
 
-# The modules (CODING_CONVENTIONS.md, section 9.1). enhanced/tests/ holds test programs, so it is
-# read as tests; enhanced/tools/ (the probe baker) stays with enhanced, whose code it drives.
+# The modules (CODING_CONVENTIONS.md, section 9.1). polaris/enhanced/tests/ holds test programs, so it is
+# read as tests; polaris/enhanced/tools/ (the probe baker) stays with enhanced, whose code it drives.
 module	../sdk/include/	sdk
 module	common/	common
 module	runtime/	runtime
@@ -41,13 +41,14 @@ module	assets/	assets
 module	audio/	audio
 module	media/	media
 module	mpui/	mpui
-module	renderer/vulkan/	renderer/vulkan
-module	renderer/world/	renderer/world
-module	renderer/	renderer
+module	polaris/backends/vulkan/	polaris/backends/vulkan
+module	polaris/features/world/	polaris/features/world
+module	polaris/core/	renderer
 module	materials/	materials
-module	scene/	scene
-module	enhanced/tests/	tests
-module	enhanced/	enhanced
+module	polaris/features/scene/	scene
+module	polaris/enhanced/tests/	tests
+module	polaris/enhanced/	enhanced
+module	polaris/	renderer
 module	game/common/	game/common
 module	voice/	voice
 module	ui/	ui
@@ -65,7 +66,7 @@ module	tests/	tests
 layer	0	sdk common
 layer	1	runtime
 layer	2	platform assets audio media mpui
-layer	3	renderer renderer/vulkan renderer/world materials
+layer	3	renderer polaris/backends/vulkan polaris/features/world materials
 layer	4	scene
 layer	5	enhanced
 layer	6	game/common ui voice
@@ -73,13 +74,12 @@ layer	7	game/*
 layer	8	viewer extract tools android ios tests
 
 # Edges within a layer. audio plays the sound formats assets reads; media's movies carry PSS audio
-# that assets decodes. The world renderers and the Vulkan backend build on renderer's GL-shaped
-# interface, and the Vulkan backend carries out the world renderers' GL calls too (gl_world.h).
+# that assets decodes. The world renderers and the Vulkan backend build on renderer.
 # The tests cover the programs' code.
 allow	audio	assets
 allow	media	assets
-allow	renderer/world	renderer
-allow	renderer/vulkan	renderer renderer/world
+allow	polaris/features/world	renderer
+allow	polaris/backends/vulkan	renderer
 allow	tests	viewer extract ios tools
 # The 2D layer every game shares records through the host program's recorder (openrac/frame.h).
 allow	ui	game/common
@@ -90,5 +90,7 @@ allow	voice	game/common
 allow	game/rac3	game/rac3-pal
 
 # Known violations (docs/restructure/PROGRESS.md names the packages).
-# platform -> renderer/vulkan: the window opens the Vulkan backend itself; no package yet.
-except	platform/window.cpp:37	renderer/vulkan/vkgl.h	no package yet: the renderer should open its backend on the platform's window
+# platform -> renderer: the window opens the backend itself, Vulkan or OpenGL; no package yet.
+except	platform/opengl_context.cpp:18	polaris/backends/opengl/opengl.h	no package yet: the renderer should open its backend on the platform's window
+except	platform/window.cpp:36	polaris/gpu/device.h	no package yet: the renderer should open its backend on the platform's window
+except	platform/window.cpp:35	polaris/backends/vulkan/vk.h	no package yet: the renderer should open its backend on the platform's window

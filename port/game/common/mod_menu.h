@@ -7,7 +7,7 @@
 // debug_menu.cpp makes Planets: the item opens a copy of the Language page. While that page is the
 // one shown, the page is the mod's: the game sees no button of pad 0, the mod's callback runs once
 // a frame with the pad's buttons and draws on a picture of 512 by 448 pixels
-// (renderer/ui/canvas.h), which covers the whole window. When the callback says close, the port
+// (polaris/features/ui/canvas.h), which covers the whole window. When the callback says close, the port
 // presses Triangle for the game, which goes back to the Options page as from any of its pages. A
 // game without a front end (game_host.h, openrac_front_end) shows no entry.
 
@@ -31,7 +31,7 @@ bool is_open();
 // Draws the open page over the finished frame (`framebuffer`, `width` x `height` pixels).
 void draw(unsigned framebuffer, int width, int height);
 
-// GL objects, before the context goes.
+// GPU objects, before the context goes.
 void release();
 
 // The game's text lookup, asked for an id of the entries' own: the label in game memory, or 0 for

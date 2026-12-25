@@ -14,6 +14,11 @@
 #include "game/common/profile.h"
 #include "tests/check.h"
 
+// The profile's sway words are not read here.
+extern "C" std::uint32_t openrac_relocate_data(std::uint32_t address) {
+    return address;
+}
+
 namespace {
 using namespace openrac;
 

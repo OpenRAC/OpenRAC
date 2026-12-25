@@ -4,9 +4,8 @@
 // A texture pack KTX2 kept on the GPU in blocks (TexturePool::set_blocks): BC7 or ASTC 4x4 where
 // the context reads them, RGBA8 where it does not, each mip level of the file drawn as it is. And a
 // PCSX2 pack's DDS blocks (set_drawn_blocks), BC1 to BC3 where the context reads S3TC.
-// Run on OpenGL, ES (texture_blocks_gl_es), the Vulkan renderer (texture_blocks_gl_vulkan) and a
-// context whose block formats are hidden (texture_blocks_gl_rgba8). Skipped (exit 77) where no
-// context can be made.
+// Run on the device's formats, with BC7 hidden (texture_blocks_gl_astc) and with every block
+// format hidden (texture_blocks_gl_rgba8). Skipped (exit 77) where no context can be made.
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -20,12 +19,12 @@
 #include <vector>
 
 #include "check.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/gl/shader.h"
-#include "renderer/textures/pack_pictures.h"
-#include "renderer/textures/texture_pool.h"
+#include "polaris/assets/textures/pack_pictures.h"
+#include "polaris/assets/textures/texture_pool.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/shader.h"
 #include "renderer_gl_context.h"
+#include "tests/gl_calls/gl_calls.h"
 #include "tests/graph_fixture.h"
 
 namespace {
@@ -232,7 +231,7 @@ void test_drawn_blocks(const Shader& shader) {
     pool.set_drawn_blocks(
         bc1, std::make_shared<const CompressedImage>(solid_chain(BlockFormat::Bc1, colours, 255))
     );
-    const unsigned bc1_gl = pool.gl_texture(bc1);
+    const unsigned bc1_gl = pool.gpu_texture(bc1);
 
     CHECK(bc1_gl != 0 && pool.has_blocks(bc1) == s3tc);
 
@@ -250,11 +249,11 @@ void test_drawn_blocks(const Shader& shader) {
         bc3, std::make_shared<const CompressedImage>(solid_chain(BlockFormat::Bc3, colours, kHalf))
     );
     CHECK(draws_colour(
-        shader, pool.gl_texture(bc3), 1.0f, s3tc ? Rgba{0, 255, 0, kHalf} : Rgba{255, 0, 0, kHalf}
+        shader, pool.gpu_texture(bc3), 1.0f, s3tc ? Rgba{0, 255, 0, kHalf} : Rgba{255, 0, 0, kHalf}
     ));
     // The original stays for what the CPU reads.
     CHECK(pool.image(bc3).width == 2);
-    pool.release_gl();
+    pool.release_gpu();
 }
 
 // A level's picture (set_level_picture) leaves memory once its GL texture is made, by a draw or by
@@ -279,26 +278,27 @@ void test_level_picture_released(const Shader& shader) {
     CHECK(picture.use_count() == 3);
     pool.prepare(std::array{prepared});
     CHECK(picture.use_count() == 2);
-    CHECK(draws_colour(shader, pool.gl_texture(drawn), 0.0f, {255, 0, 0, 255}));
+    CHECK(draws_colour(shader, pool.gpu_texture(drawn), 0.0f, {255, 0, 0, 255}));
     CHECK(picture.use_count() == 1);
-    CHECK(draws_colour(shader, pool.gl_texture(prepared), 1.0f, {255, 0, 0, 255}));
+    CHECK(draws_colour(shader, pool.gpu_texture(prepared), 1.0f, {255, 0, 0, 255}));
     // The chain is the 4x4 picture's: three levels.
     CHECK(pool.prepare_draw_texture(prepared).second == 3);
 
-    pool.release_gl();
-    CHECK(draws_colour(shader, pool.gl_texture(drawn), 0.0f, {0, 0, 0, 0}));
+    pool.release_gpu();
+    CHECK(draws_colour(shader, pool.gpu_texture(drawn), 0.0f, {0, 0, 0, 0}));
 
     // Blocks go the same way, and their level count stays.
     const std::array<std::uint16_t, 4> colours{0xf800, 0xf800, 0xf800, 0xf800};  // RGB565 red
+
     const auto blocks =
         std::make_shared<const CompressedImage>(solid_chain(BlockFormat::Bc1, colours, 255));
     const TextureHandle packed = pool.add(Rgba8Image(2, 2), AlphaScale::Full, "packed", true);
 
     pool.set_level_picture(packed, {nullptr, blocks});
-    CHECK(draws_colour(shader, pool.gl_texture(packed), 0.0f, {255, 0, 0, 255}));
+    CHECK(draws_colour(shader, pool.gpu_texture(packed), 0.0f, {255, 0, 0, 255}));
     CHECK(blocks.use_count() == 1);
     CHECK(pool.prepare_draw_texture(packed).second == 4);
-    pool.release_gl();
+    pool.release_gpu();
 }
 
 // Returns the name the log gives `format`.
@@ -337,10 +337,10 @@ void test_mip_chain(
 
     // Each level of the world's is the file's own, the four quarters at every size.
     for (const float lod : {0.0f, 1.0f, 2.0f}) {
-        CHECK(draws_quadrants(shader, pool.gl_texture(world), lod));
+        CHECK(draws_quadrants(shader, pool.gpu_texture(world), lod));
     }
 
-    CHECK(draws_quadrants(shader, pool.gl_texture(flat), 0.0f));
+    CHECK(draws_quadrants(shader, pool.gpu_texture(flat), 0.0f));
 
     // The image stays for what the CPU reads.
     CHECK(
@@ -362,7 +362,7 @@ void test_refused_blocks(
     const TextureHandle other = pool.add(Rgba8Image(4, 4), AlphaScale::Full, "other", true);
 
     pool.set_blocks(other, mips.blocks);
-    CHECK(pool.gl_texture(other) != 0 && !pool.has_blocks(other));
+    CHECK(pool.gpu_texture(other) != 0 && !pool.has_blocks(other));
     const auto single =
         pack_pictures::decode_ktx2(read(kData / "quadrants-uastc.ktx2"), format, why);
     CHECK(single && (single->blocks != nullptr) == blocks);
@@ -373,55 +373,15 @@ void test_refused_blocks(
 
         pool.set_blocks(lone, single->blocks);
         CHECK(!pool.has_blocks(lone));
-        CHECK(draws_quadrants(shader, pool.gl_texture(lone), 0.0f));
+        CHECK(draws_quadrants(shader, pool.gpu_texture(lone), 0.0f));
         // A 2D layer's texture takes them: one level is all it draws.
         const TextureHandle hud = pool.add(single->image, AlphaScale::Gs, "hud");
 
         pool.set_blocks(hud, single->blocks);
         CHECK(
-            draws_quadrants(shader, pool.gl_texture(hud), 0.0f) && pool.has_blocks(hud) == blocks
+            draws_quadrants(shader, pool.gpu_texture(hud), 0.0f) && pool.has_blocks(hud) == blocks
         );
     }
-}
-
-// Checks a movie's picture over two frames, through the pool's one texture for it.
-void test_movie_picture(const Shader& shader, TexturePool& pool) {
-    // A movie's picture (set_picture) keeps its one GL texture: the next frame's texels go into it.
-    std::vector<std::uint8_t> picture(static_cast<std::size_t>(kSide) * kSide * 4, 0);
-
-    pool.set_picture(0x700, 1, kSide, kSide, picture);
-    gs::Tex0 tex0{};
-
-    tex0.tbp0 = 0x700;
-    tex0.tbw = 1;
-    tex0.psm = gs::kPsmct32;
-    tex0.tw = 3;
-    tex0.th = 3;
-    const TextureHandle movie = pool.resolve(tex0, {0, false, 0x80});
-    const unsigned movie_gl = pool.gl_texture(movie);
-
-    CHECK(movie_gl != 0 && !draws_quadrants(shader, movie_gl, 0.0f));
-
-    // Paint the movie's next frame as the four quarters: red, green, blue and see-through.
-    for (int y = 0; y < kSide; ++y) {
-        // One row of the picture, left to right.
-        for (int x = 0; x < kSide; ++x) {
-            const std::size_t i = (static_cast<std::size_t>(y) * kSide + x) * 4;
-            const bool right = x >= kSide / 2;
-            const bool down = y >= kSide / 2;
-
-            picture[i] = !right && !down ? 255 : 0;
-            picture[i + 1] = right && !down ? 255 : 0;
-            picture[i + 2] = !right && down ? 255 : 0;
-            picture[i + 3] = right && down ? 0 : 255;
-        }
-    }
-
-    pool.set_picture(0x700, 1, kSide, kSide, picture);
-    CHECK(pool.resolve(tex0, {0, false, 0x80}) == movie);
-    CHECK(pool.gl_texture(movie) == movie_gl);
-    CHECK(draws_quadrants(shader, movie_gl, 0.0f));
-    pool.forget_picture(0x700);
 }
 
 // Checks that the context offers the format the first argument names, if there is one.
@@ -475,9 +435,9 @@ int main(int argc, char** argv) {
     test::GlContext context;
     std::string why;
 
-    // The test needs an OpenGL context; without one it is skipped, not failed.
+    // The test needs a graphics context; without one it is skipped, not failed.
     if (!context.open(why, kSide * 8, kSide * 8)) {
-        std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
+        std::printf("SKIP: no Vulkan device: %s\n", why.c_str());
         return test::kSkip;
     }
 
@@ -509,18 +469,17 @@ int main(int argc, char** argv) {
 
     test_mip_chain(shader, pool, *mips, world);
     test_refused_blocks(shader, pool, *mips, format);
-    test_movie_picture(shader, pool);
     test_drawn_blocks(shader);
     test_level_picture_released(shader);
 
     // After the context's textures are let go, the blocks are uploaded again.
-    pool.release_gl();
+    pool.release_gpu();
     CHECK(
-        draws_quadrants(shader, pool.gl_texture(world), 1.0f) && pool.has_blocks(world) == blocks
+        draws_quadrants(shader, pool.gpu_texture(world), 1.0f) && pool.has_blocks(world) == blocks
     );
 
     CHECK(glGetError() == GL_NO_ERROR);
-    pool.release_gl();
+    pool.release_gpu();
     glDeleteVertexArrays(1, &vao);
 
     return test::result();

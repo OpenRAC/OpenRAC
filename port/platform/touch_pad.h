@@ -19,8 +19,8 @@
 // inside its safe area (a camera's notch). The player makes them smaller or larger (set_scale(),
 // which brings them nearer the edges too) and moves them (set_editing(): a finger drags the group
 // it lands on); where each group was moved to is a line of text for the settings file (layout()).
-// Nothing here touches SDL or GL: input.cpp feeds it events and the frontend draws controls()
-// (renderer/ui/touch_overlay.h).
+// Nothing here touches SDL or the GPU: input.cpp feeds it events and the frontend draws controls()
+// (polaris/features/ui/touch_overlay.h).
 //
 // That is the Classic style. In the Arc style the buttons are actions (touch_actions.h): an icon
 // each, sized by how often it is used, the largest in the corner under the right thumb and the

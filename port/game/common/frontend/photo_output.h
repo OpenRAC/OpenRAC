@@ -10,7 +10,7 @@
 #include <array>
 #include <string>
 
-#include "scene/screenshot.h"
+#include "polaris/features/scene/screenshot.h"
 
 namespace openrac::frontend::photo_output {
 

@@ -65,16 +65,16 @@ in (`OPENRAC_ENHANCED_RENDERING`, ON by default). They stay off until the
 `enhanced_rendering` setting or `OPENRAC_ENHANCED=1` turns them on; off, the
 game draws exactly as a build without them.
 
-- Players turn it on in the launcher: Mods, **Enhanced graphics**. That plays
-  with Vulkan and bakes the probes on their computer from their own extracted
+- Players turn it on in the launcher: Mods, **Enhanced graphics**. That
+  bakes the probes on their computer from their own extracted
   levels, into `<data>/probes/<version>` (`--probes`).
-- It needs Vulkan and a bake that matches the level. OpenGL, or a level
+- It needs a bake that matches the level. A level
   without a bake, keeps the original lighting.
 - Only the offline baker needs Embree: `python3 tools/build_port.py
   --probe-baker` builds a pinned Embree into `openrac-enhanced-baker` (or
   `-DOPENRAC_PROBE_BAKER=ON` with Embree 4 installed). The game never links it.
 
-Its sources, shaders, tools and tests are in [`enhanced/`](enhanced/README.md).
+Its sources, shaders, tools and tests are in [`polaris/enhanced/`](polaris/enhanced/README.md).
 
 ## What is here
 
@@ -86,11 +86,9 @@ Its sources, shaders, tools and tests are in [`enhanced/`](enhanced/README.md).
 | [game/](game/README.md) | One directory per game version, plus [game/common/](game/common): the library replacements (disc, memory card, graphics, kernel, pads, sound) and the program, `openrac-<id>` |
 | [game/common/net/](game/common/net/README.md) | TLS 1.3 streams for OpenRAC services and the certificate pins shared with the launcher |
 | [platform/](platform/README.md) | Window, pads, audio output, timing (SDL3) |
-| [renderer/](renderer/README.md) | The OpenGL 4.1 renderer, in OpenGOAL's style. [graph/](renderer/graph/README.md) plans passes and barriers, [ui/](renderer/ui/README.md) draws over the picture, and [vulkan/](renderer/vulkan/README.md) runs it on Vulkan 1.3 through MoltenVK on Apple platforms. |
-| [scene/](scene/README.md) | A level and its live mobys, ready to draw |
+| [polaris/](polaris/README.md) | Polaris, the renderer, in one folder: its interface to the graphics card, its [Vulkan](polaris/backends/vulkan/README.md) and [OpenGL](polaris/backends/opengl/README.md) backends, the [level scene](polaris/features/scene/README.md), the 2D layer and [Enhanced rendering](polaris/enhanced/README.md) |
 | [materials/](materials/README.md) | CPU-only material catalogs, override resolution and shared validation |
 | [viewer/](viewer/README.md) | `openrac-viewer`: one extracted level with a free camera |
-| [enhanced/](enhanced/README.md) | Enhanced rendering (above) |
 | [assets/](assets) | Readers for the disc and its level, picture and sound data |
 | [audio/](audio/README.md), [media/](media/README.md) | The sound engine; the movie decoder |
 | [extract/](extract/README.md) | `openrac-extractor`: sets a game up from the player's disc |

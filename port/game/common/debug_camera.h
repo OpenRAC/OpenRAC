@@ -14,9 +14,9 @@
 #include <vector>
 
 #include "game/common/frontend/photo_capture.h"
-#include "renderer/renderer.h"
-#include "scene/camera_glide.h"
-#include "scene/fly_camera.h"
+#include "polaris/core/renderer.h"
+#include "polaris/features/scene/camera_glide.h"
+#include "polaris/features/scene/fly_camera.h"
 
 namespace openrac::frontend {
 // Ordinary freecam follows its own visibility; inspection follows the live game camera.

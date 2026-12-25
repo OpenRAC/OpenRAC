@@ -82,13 +82,13 @@ def programs(root=ROOT):
 PORT_READS = ("launcher/src-tauri/icons/", "launcher/src-tauri/tauri.conf.json", "docs/port/DEBUGGING.md")
 # Files outside launcher/ that the launcher's Rust side reads (include_str!, its checkout tests).
 LAUNCHER_READS = re.compile(r"^port/(game/[^/]+/(differences\.json|icon\.png|hostgen\.json)$"
-                            r"|platform/bindings\.(cpp|h)$|enhanced/lighting/profiles/)")
+                            r"|platform/bindings\.(cpp|h)$|polaris/enhanced/lighting/profiles/)")
 # Files outside launcher/ that the launcher's pages import (src/lib/mock.ts and the tests).
 PAGES_READS = re.compile(r"^(games/[^/]+/game\.json|port/game/[^/]+/differences\.json"
                          r"|port/platform/bindings\.(cpp|h)|progress/summary\.json"
                          r"|sdk/include/openrac/keys\.h)$")
-SHARED_SOURCES = ("port/CMakeLists.txt", "port/tests", "port/renderer", "port/runtime", "port/platform",
-                  "port/scene", "port/enhanced", "port/viewer", "port/game/common")
+SHARED_SOURCES = ("port/CMakeLists.txt", "port/tests", "port/polaris", "port/runtime", "port/platform",
+                  "port/viewer", "port/game/common")
 
 
 def shared_game_dirs(root=ROOT):

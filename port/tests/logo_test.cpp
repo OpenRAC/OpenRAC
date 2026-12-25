@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The logo's coverage mask (renderer/ui/logo.h): its size follows the height asked for, the mark
+// The logo's coverage mask (polaris/features/ui/logo.h): its size follows the height asked for, the mark
 // alone is the logo's left part, and the shapes are filled where the logo is solid and empty in
 // its holes.
 
 #include <cstdint>
 
 #include "check.h"
-#include "renderer/ui/logo.h"
+#include "polaris/features/ui/logo.h"
 
 namespace {
 

@@ -69,9 +69,9 @@ if(APPLE)
   add_compile_definitions(_LIBCPP_DISABLE_AVAILABILITY)
 endif()
 
-# Experimental lighting (port/enhanced) is compiled in and chosen when the game starts: the
+# Experimental lighting (port/polaris/enhanced) is compiled in and chosen when the game starts: the
 # `enhanced_rendering` setting, which the launcher's Mods entry writes, or OPENRAC_ENHANCED=1. Off
-# by default, so a build with it draws as one without it until a player turns it on (renderer/gl/gl.h).
+# by default, so a build with it draws as one without it until a player turns it on (polaris/core/settings/enhanced_rendering.h).
 # OFF leaves it out altogether.
 option(OPENRAC_ENHANCED_RENDERING "Compile in the experimental Vulkan lighting and shadows (off at run time by default)" ON)
 if(OPENRAC_ENHANCED_RENDERING)
@@ -127,6 +127,7 @@ add_custom_target(openrac_build_info
   VERBATIM)
 add_library(openrac_common STATIC
   common/breadcrumbs.cpp
+  common/cache_file.cpp
   common/cache_folder.cpp
   common/crash.cpp
   common/crash_symbols.cpp
@@ -252,33 +253,33 @@ openrac_add_test(latency_sleep INCLUDES .)
 openrac_add_test(swapchain_images INCLUDES .)
 openrac_add_test(shadow_atlas INCLUDES .)
 openrac_add_test(joint_name INCLUDES .)
-# HDR output's arithmetic and choices (renderer/hdr.h); no GPU.
+# HDR output's arithmetic and choices (common/hdr.h); no GPU.
 openrac_add_test(hdr INCLUDES .)
 openrac_add_test(frame_counter INCLUDES .)
 openrac_add_test(render_worker SOURCES tests/render_worker_test.cpp
   game/common/frontend/render_worker.cpp INCLUDES . LIBS openrac_common Threads::Threads)
 openrac_add_test(settings SOURCES tests/settings_test.cpp game/common/settings.cpp
                           LIBS openrac_common)
-# Texture packs: names by hash, replacement, the dump (renderer/textures/texture_pack.h).
-openrac_add_test(texture_pack SOURCES tests/texture_pack_test.cpp renderer/textures/texture_pack.cpp
+# Texture packs: names by hash, replacement, the dump (polaris/assets/textures/texture_pack.h).
+openrac_add_test(texture_pack SOURCES tests/texture_pack_test.cpp polaris/assets/textures/texture_pack.cpp polaris/assets/textures/texture_dump.cpp polaris/assets/textures/texture_watch.cpp
                               INCLUDES . LIBS openrac_common)
-# Pictures the game makes of two others and a mask (renderer/textures/masked_pictures.h).
+# Pictures the game makes of two others and a mask (polaris/assets/textures/masked_pictures.h).
 openrac_add_test(masked_pictures
-  SOURCES tests/masked_pictures_test.cpp renderer/textures/masked_pictures.cpp INCLUDES .)
+  SOURCES tests/masked_pictures_test.cpp polaris/assets/textures/masked_pictures.cpp INCLUDES .)
 # The launcher's colours for the options drawer (game/common/ui_colors.h).
 openrac_add_test(ui_colors SOURCES tests/ui_colors_test.cpp game/common/ui_colors.cpp
                            INCLUDES . LIBS openrac_common)
 # The in-game menu's entries, and every option the old menus had (game/common/menu_catalog.h).
 openrac_add_test(menu_catalog SOURCES tests/menu_catalog_test.cpp game/common/menu_catalog.cpp
                               INCLUDES .)
-# The CPU picture of the developer menu and the mods' menu pages (renderer/ui/canvas.h).
-openrac_add_test(ui_canvas SOURCES tests/ui_canvas_test.cpp renderer/ui/canvas.cpp INCLUDES .)
+# The CPU picture of the developer menu and the mods' menu pages (polaris/features/ui/canvas.h).
+openrac_add_test(ui_canvas SOURCES tests/ui_canvas_test.cpp polaris/features/ui/canvas.cpp INCLUDES .)
 # What mods draw over the game, gathered on the CPU, and a point of the level found on the picture.
-openrac_add_test(ui_overlay_list SOURCES tests/ui_overlay_list_test.cpp renderer/ui/overlay_list.cpp
-                 renderer/ui/canvas.cpp INCLUDES .)
-# The mods' overlay pictures (renderer/ui/overlay_images.h): owners, limits and let-gos.
+openrac_add_test(ui_overlay_list SOURCES tests/ui_overlay_list_test.cpp polaris/features/ui/overlay_list.cpp
+                 polaris/features/ui/canvas.cpp INCLUDES .)
+# The mods' overlay pictures (polaris/features/ui/overlay_images.h): owners, limits and let-gos.
 openrac_add_test(overlay_images LIBS openrac_overlay_images)
-openrac_add_test(scripted_moby_colour SOURCES enhanced/tests/scripted_moby_colour_test.cpp
+openrac_add_test(scripted_moby_colour SOURCES polaris/enhanced/tests/scripted_moby_colour_test.cpp
                                       INCLUDES .)
 openrac_add_test(pause_options INCLUDES .)
 openrac_add_test(exit_words INCLUDES .)
@@ -296,9 +297,9 @@ openrac_add_test(presence_line
 openrac_add_test(picture_lists INCLUDES .)
 # The split-screen views each moby is drawn in (game/common/frontend/view_mobys.h).
 openrac_add_test(view_mobys INCLUDES .)
-# The mobys' colour passes and their depth writes (scene/moby_passes.h).
+# The mobys' colour passes and their depth writes (polaris/features/scene/moby_passes.h).
 openrac_add_test(moby_passes INCLUDES .)
-# Which streamed terrain chunk is drawn, of several with as many fragments (scene/terrain_chunk.h).
+# Which streamed terrain chunk is drawn, of several with as many fragments (polaris/features/scene/terrain_chunk.h).
 openrac_add_test(terrain_chunk INCLUDES .)
 # How each tick's frames start: cleared, the last picture, or under the tick's 2D
 # (game/common/frontend/tick_picture.h).
@@ -391,16 +392,16 @@ openrac_add_test(program_options
   SOURCES tests/program_options_test.cpp tests/program_options_stubs/game.c
           game/common/program/options.cpp game/common/program/custom_map.cpp
   INCLUDES . game/common game/common/include runtime/include LIBS openrac_common)
-# The 2D layer's sharper cells (renderer/textures/sharp_cells.h), a library of their own: the
+# The 2D layer's sharper cells (polaris/assets/textures/sharp_cells.h), a library of their own: the
 # renderer draws from them, and the built-ins and the mods' interface (openrac_api.sharp_cells) set
 # them, in builds without a window too.
-add_library(openrac_sharp_cells STATIC renderer/textures/sharp_cells.cpp)
+add_library(openrac_sharp_cells STATIC polaris/assets/textures/sharp_cells.cpp)
 target_include_directories(openrac_sharp_cells PUBLIC .)
 openrac_warnings(openrac_sharp_cells)
-# The mods' overlay pictures (renderer/ui/overlay_images.h), a library of their own for the same
+# The mods' overlay pictures (polaris/features/ui/overlay_images.h), a library of their own for the same
 # reason: the mods' interface (openrac_api.overlay_image_create) keeps them, the renderer's overlay
 # draws them.
-add_library(openrac_overlay_images STATIC renderer/ui/overlay_images.cpp)
+add_library(openrac_overlay_images STATIC polaris/features/ui/overlay_images.cpp)
 target_include_directories(openrac_overlay_images PUBLIC .)
 openrac_warnings(openrac_overlay_images)
 
@@ -485,7 +486,7 @@ openrac_add_test(mod_api INCLUDES game/common LIBS openrac_mods)
 # The mods' play state (mod_play.h): figures, reset_play, drop_figures and play_update, pinned
 # before the conventions pass splits them.
 openrac_add_test(mod_play INCLUDES game/common LIBS openrac_mods)
-# The 2D layer's sharper cells of several owners (renderer/textures/sharp_cells.h): the built-ins'
+# The 2D layer's sharper cells of several owners (polaris/assets/textures/sharp_cells.h): the built-ins'
 # and each mod's pages kept apart and drawn together.
 openrac_add_test(sharp_cells LIBS openrac_sharp_cells)
 
@@ -586,19 +587,19 @@ endif()
 
 # Probe assets and CPU sampling need neither a graphics context nor Embree.
 add_library(openrac_lighting STATIC
-  enhanced/lighting/probes.cpp
-  enhanced/lighting/probe_fit.cpp
-  enhanced/lighting/probe_texture.cpp
-  enhanced/lighting/probe_depth.cpp
-  enhanced/lighting/probe_atlas.cpp
-  enhanced/lighting/probe_regions.cpp
-  enhanced/lighting/probe_bricks.cpp
-  enhanced/lighting/probe_brick_build.cpp
-  enhanced/lighting/probe_brick_candidates.cpp
-  enhanced/lighting/probe_brick_gpu.cpp
-  enhanced/lighting/environment.cpp
-  enhanced/lighting/environment_filter.cpp
-  enhanced/lighting/bake_lz4.cpp)
+  polaris/enhanced/lighting/probes.cpp
+  polaris/enhanced/lighting/probe_fit.cpp
+  polaris/enhanced/lighting/probe_texture.cpp
+  polaris/enhanced/lighting/probe_depth.cpp
+  polaris/enhanced/lighting/probe_atlas.cpp
+  polaris/enhanced/lighting/probe_regions.cpp
+  polaris/enhanced/lighting/probe_bricks.cpp
+  polaris/enhanced/lighting/probe_brick_build.cpp
+  polaris/enhanced/lighting/probe_brick_candidates.cpp
+  polaris/enhanced/lighting/probe_brick_gpu.cpp
+  polaris/enhanced/lighting/environment.cpp
+  polaris/enhanced/lighting/environment_filter.cpp
+  polaris/enhanced/lighting/bake_lz4.cpp)
 target_include_directories(openrac_lighting PUBLIC .)
 option(OPENRAC_BAKE_LZ4 "Enable LZ4 bake asset storage" ON)
 if(OPENRAC_BAKE_LZ4)
@@ -613,10 +614,10 @@ endif()
 # Shared probe-format timings use the same optional profiling backend as the offline baker.
 target_link_libraries(openrac_lighting PRIVATE openrac_common)
 openrac_warnings(openrac_lighting)
-openrac_add_test(environment SOURCES enhanced/tests/environment_test.cpp LIBS openrac_lighting)
-openrac_add_test(probe_bricks SOURCES enhanced/tests/probe_bricks_test.cpp LIBS openrac_lighting)
+openrac_add_test(environment SOURCES polaris/enhanced/tests/environment_test.cpp LIBS openrac_lighting)
+openrac_add_test(probe_bricks SOURCES polaris/enhanced/tests/probe_bricks_test.cpp LIBS openrac_lighting)
 foreach(name IN ITEMS probes probe_atlas probe_regions probe_decode pin)
-  openrac_add_test(lighting_${name} SOURCES enhanced/tests/lighting/${name}.cpp
+  openrac_add_test(lighting_${name} SOURCES polaris/enhanced/tests/lighting/${name}.cpp
                                     LIBS openrac_lighting)
   set_tests_properties(lighting_${name} PROPERTIES SKIP_RETURN_CODE 77)
 endforeach()
@@ -644,8 +645,6 @@ openrac_add_c_test(particle_update)
 openrac_add_c_test(scale_matrix)
 openrac_add_c_test(rows_multiply NO_FP_CONTRACT)
 openrac_add_c_test(vendor_draw NO_STRICT_ALIASING NO_FP_CONTRACT MATH)
-openrac_add_c_test(effect_quad NO_STRICT_ALIASING NO_FP_CONTRACT
-  INCLUDES game/common/include runtime/include game/rac1-pal/host)
 
 # The shared rac1 host C's scene actors, with PAL's table and a stand-in for its prototypes.
 openrac_add_c_test(scene_actors NO_STRICT_ALIASING WRAPV
@@ -776,7 +775,7 @@ openrac_add_c_test(rac3_mp_keyboard
 # Up Your Arsenal's multiplayer images as each copy of SendImage hands them over, let go with the
 # executable, and its 2D screen from the frame block a split-screen view does not move.
 openrac_add_c_test(rac3_mp_images NO_STRICT_ALIASING
-  INCLUDES game/common/include runtime/include game/rac3-pal/host)
+  INCLUDES . game/common/include runtime/include game/rac3-pal/host)
 # The map camera, collision state, split view and native reticle records.
 openrac_add_c_test(rac3_mp_ping NO_STRICT_ALIASING MATH
   INCLUDES game/common/include runtime/include game/rac3-pal/host . ../sdk/include)
@@ -795,11 +794,11 @@ openrac_add_c_test(rac3_crate_debris NO_STRICT_ALIASING
   SOURCES tests/rac3_crate_debris_test.c game/rac3-pal/host/crate_debris.c
   INCLUDES tests/rac3_host runtime/include)
 # Up Your Arsenal's alpha-fail masks through the levels' host C (render.c, textures.c,
-# effect_state.c) on a synthetic level: native, or the older call when OPENRAC_UI_SKIP names
-# rac3_effect_masks. Also the mobys MobyProc's world pass finds hidden.
+# effect_state.c) on a synthetic level. Also the mobys MobyProc's world pass finds hidden.
 openrac_add_c_test(rac3_effect_masks NO_STRICT_ALIASING MATH
   SOURCES tests/rac3_effect_masks_test.c game/rac3-pal/host/render.c game/rac3-pal/host/textures.c
-          game/rac3-pal/host/effect_state.c
+          game/rac3-pal/host/effect_state.c game/common/lib/strip_state.c game/common/lib/ui_state.c
+          game/common/lib/world_quad.c
   INCLUDES tests/rac3_host game/rac3-pal/host . game/common/include runtime/include)
 # The card filter against the game's calls on a real folder: a party never writes a player's saves.
 openrac_add_c_test(mc_filter SOURCES tests/mc_filter_test.c game/common/lib/mc.c
@@ -821,9 +820,9 @@ if(OPENRAC_PORT_WINDOW)
     early_lighting enhanced_rendering environment_selection foliage_gpu fsr3_frame fsr3_motion
     fur fur_detail fur_lighting fur_shell graph_immediate_work
     gtao gtao_depth gtao_horizon local_lights moby_energy_shader moby_obsidian_shader
-    moby_platinum_shader photo_dof
+    moby_platinum_shader photo_dof gpu_draw
     precise_depth probe_compression_gpu probe_depth_gpu probe_gpu probe_sphere_culling
-    program_cache render_equivalence_support render_opt renderer_shader shader_error shadow_graph sun_shadow
+    render_equivalence_support render_opt renderer_shader shader_error shadow_graph sun_shadow
     surface_normals texture_blocks_gl texture_filter tracy_vulkan vulkan_buffer
     vulkan_failure vulkan_hdr vulkan_prewarm vulkan_uniform water_gpu water_runtime wetness_gpu
   )

@@ -66,7 +66,7 @@ CountingResource g_profiling_storage;
 
 // The variables the port's modules declare through stats::probe: what probe accepted
 // while it called getenv, on when set to anything, is what each row of the table must keep.
-constexpr std::array<std::string_view, 28> kProbedVariables = {
+constexpr std::array<std::string_view, 27> kProbedVariables = {
     "OPENRAC_CAMERA_INSTANCE_CULL_OFF",
     "OPENRAC_CAM_LOG",
     "OPENRAC_DEBUG",
@@ -92,7 +92,6 @@ constexpr std::array<std::string_view, 28> kProbedVariables = {
     "OPENRAC_SUN_INSTANCE_CULL_OFF",
     "OPENRAC_SUN_RECEIVER_CULL_OFF",
     "OPENRAC_SUN_TIMING_DETAIL",
-    "OPENRAC_VK_EFFECT_UPLOAD_REUSE_OFF",
     "OPENRAC_VK_PARTICLE_TEXTURE_REUSE_OFF",
     "OPENRAC_VK_UNIFORM_REUSE_OFF",
 };

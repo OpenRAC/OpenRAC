@@ -42,6 +42,9 @@ typedef struct openrac_game_ui_image {
 #define OPENRAC_UI_CLIP 8u
 #define OPENRAC_UI_NEAREST 16u
 #define OPENRAC_UI_REPEAT 32u
+/* The quad's alpha alone replaces the target's; its colour is not drawn (a mask for what is drawn
+ * after by the target's alpha: openrac_frame_zoom). */
+#define OPENRAC_UI_MASK 64u
 
 /* A quad of the 2D layer: four corners in strip order (0-1-2, 1-2-3) in the game's screen pixels,
  * from the top left of the screen the game draws its 2D in (`screen_width` x `screen_height`: 512 x

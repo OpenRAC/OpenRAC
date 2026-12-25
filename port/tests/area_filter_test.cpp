@@ -12,9 +12,8 @@
 #include <vector>
 
 #include "check.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/shader.h"
-#include "renderer/renderer.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/shader.h"
 #include "renderer_gl_context.h"
 #include "renderer_shaders.h"
 #include "tests/graph_fixture.h"

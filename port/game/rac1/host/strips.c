@@ -1,197 +1,157 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
 /*
- * Hoven's and Oltanis' reflective effect lists on the native strip record (openrac_frame_strip,
- * docs/port/FRAME_RECORDER.md 3.2): draw_textured_effect_list's entries (0x20 bytes: a bounding
- * sphere, then at +0x10 the positions, +0x14 the ST, +0x18 the normals and +0x1C the vertex count)
- * each draw one strip twice, the second time with the environment ST that
- * compute_reflection_env_uvs makes and the list's second texture.
- *
- * The state the routine gives the GS is the static block it sends first (its two contexts, read
- * from the discs' data, the same in both levels): TEST depth-tested nearer-or-equal with no alpha
- * test, CLAMP repeating, TEX1 linear; context 1's ALPHA (Cs - Cd) FIX + Cd with FIX 0x80 (the
- * texture's own colour), context 2's the same with FIX 0x40 (an even mix over the first). The
- * texture function every effect texture has (GetEffectTex): modulate, with the alpha. The strip
- * is the font program's (font_queue_vu_state): GS fog on, the F line the view context's.
- *
- * The effect textures are the callers' (Hoven's 0x2C and 0x2D, Oltanis' 0x2E and 0x2F), found in
- * the effect texture table by their index; the game's getter, which pages them into the list for
- * the chip, is not called when the window draws natively. Without a window (or under
- * OPENRAC_UI_REPLAY) the game's routine runs as it was.
+ * Ratchet & Clank's world strips (seas, liquids, ice, glints, beams), recorded where the game draws
+ * them (common/lib/strip_state.h, docs/port/FRAME_RECORDER.md 3.2). Four routines of the game send
+ * strips to its strip program; each is wrapped here. Without a window the game's own runs.
  */
-#include <string.h>
+#include "strips.h"
 
+#include "../../common/lib/strip_state.h"
+#include "../../common/lib/ui_state.h"
 #include "openrac/frame.h"
-#include "openrac/material.h"
 #include "rac1.h"
 
-#if !RAC1_OMIT(func_L12_002E8530)
+/* The list cursor the routines send through (g_render_packet_cursor). */
+#define LIST_CURSOR OPENRAC_DATA(RAC1_ADDR(0x00161000u))
 
-/* The effect texture table, its pixels' base, the view context, the scratchpad's two work areas,
- * and the most vertices a strip holds (assumed). */
-#define EFFECT_TABLE OPENRAC_DATA(RAC1_ADDR(0x0018D540u))
-#define EFFECT_BASE OPENRAC_DATA(RAC1_ADDR(0x0015F560u))
-#define VIEW_CONTEXT OPENRAC_DATA(RAC1_ADDR(0x0018CE00u))
-#define SCRATCH_COLOURS 0x70000000u
-#define SCRATCH_ST 0x70001000u
-#define MOST_VERTICES 0xB3u
+int rac1_strip_image(uint64_t texture, openrac_game_ui_image* image) {
+    uint32_t pixels = 0, palette = 0;
 
-/* The effect texture n of the table (16 bytes each: the pixels' and the palette's offsets in units
- * of 16 at +8 and +0xA, the log2 sides as halfwords at +0xC and +0xE; always 8 bits, swizzled). */
-static int effect_image(int n, openrac_game_ui_image* out) {
-    const gaddr base = GREF(gaddr, EFFECT_BASE);
-
-    /* An index past the table, or no base yet: no texture. */
-    if (n < 0 || n > 4095 || base == 0) {
-        return 0;
+    /* The game mixes a few in its memory each time it draws with them. */
+    if (openrac_strip_sent_image(texture, image) == OPENRAC_STRIP_IMAGE) {
+        return OPENRAC_STRIP_IMAGE;
     }
 
-    const gaddr e = EFFECT_TABLE + 16u * (gaddr)n;
-    const unsigned log2_width = GREF(uint16_t, e + 0xCu);
-    const unsigned log2_height = GREF(uint16_t, e + 0xEu);
-
-    /* Sides past 1024 pixels are no effect texture; the table entry is not one. */
-    if (log2_width > 10 || log2_height > 10) {
-        return 0;
+    /* The effect table has none of that name. */
+    if (rac1_effect_texture(texture, &pixels, &palette) == 0) {
+        return OPENRAC_STRIP_NO_IMAGE;
     }
 
-    out->pixels = base + 16u * (gaddr)GREF(uint16_t, e + 8u);
-    out->palette = base + 16u * (gaddr)GREF(uint16_t, e + 0xAu);
-    out->width = (uint16_t)(1u << log2_width);
-    out->height = (uint16_t)(1u << log2_height);
-    out->bits = 8;
-    out->swizzled = 1;
-    out->reserved[0] = out->reserved[1] = 0;
-
-    return 1;
+    return openrac_strip_paletted_image(texture, pixels, palette, image);
 }
 
-/* A pass's material: (Cs - Cd) FIX / 0x80 + Cd, tested nearer-or-equal against the world and
- * written (the shadows drawn after the ice test against it), bilinear, repeated, the texture's
- * colour and alpha modulated by the vertex. */
-static void pass_material(openrac_material* m, uint8_t fix) {
-    memset(m, 0, sizeof *m);
-    m->source_k = 1;
-    m->source_m = 0;
-    m->dest_k = -1;
-    m->dest_m = 1;
-    m->weight = OPENRAC_MATERIAL_WEIGHT_CONSTANT;
-    m->constant = fix;
-    m->alpha_test = OPENRAC_MATERIAL_TEST_ALWAYS;
-    m->depth_test = OPENRAC_MATERIAL_DEPTH_NEARER_OR_EQUAL;
-    m->combine = OPENRAC_MATERIAL_MODULATE;
-    m->writes = OPENRAC_MATERIAL_WRITE_COLOUR;
-    m->flags = OPENRAC_MATERIAL_DEPTH_WRITE | OPENRAC_MATERIAL_BLEND
-               | OPENRAC_MATERIAL_TEXTURE_ALPHA | OPENRAC_MATERIAL_LINEAR_MAG
-               | OPENRAC_MATERIAL_LINEAR_MIN | OPENRAC_MATERIAL_REPEAT_S
-               | OPENRAC_MATERIAL_REPEAT_T;
+/* The strips drawn next go at the list's cursor, with what the game sent up to there. */
+static void at_cursor(void) {
+    openrac_ui_state_catch_up(GREF(gaddr, LIST_CURSOR));
+    openrac_frame_anchor_at(LIST_CURSOR);
 }
 
-/* The font program's fog: the F line font_queue_vu_state copies out of the view context (+0x210
- * the multiplier, +0x1AC the offset, +0x22C and +0x228 the far and near F), towards the view's fog
- * colour (+0x23C, +0x240, +0x244 as the background's 0..255). */
-static void fog_line(openrac_frame_strip_desc* d) {
-    float f[4];
-
-    memcpy(&f[0], G(VIEW_CONTEXT + 0x210u), 4);
-    memcpy(&f[1], G(VIEW_CONTEXT + 0x1ACu), 4);
-    memcpy(&f[2], G(VIEW_CONTEXT + 0x22Cu), 4);
-    memcpy(&f[3], G(VIEW_CONTEXT + 0x228u), 4);
-    memcpy(d->fog, f, sizeof f);
-    d->fog_colour = (GREF(uint32_t, VIEW_CONTEXT + 0x23Cu) & 0xFFu)
-                    | (GREF(uint32_t, VIEW_CONTEXT + 0x240u) & 0xFFu) << 8
-                    | (GREF(uint32_t, VIEW_CONTEXT + 0x244u) & 0xFFu) << 16;
-    d->flags |= OPENRAC_STRIP_FOG;
-}
-
-/* The list's entries as draw_textured_effect_list draws them. 0 when the window does not take the
- * textures or the call (nothing was recorded), so the caller runs the game's. */
-static int draw_effect_list(
-    gaddr list, int count, int first_texture, int second_texture, gaddr cursor
-) {
-    openrac_game_ui_image first, second;
-
-    /* No window, no entries, or a texture not found: the game's routine runs. */
-    if (!openrac_frame_native() || count <= 0 || !effect_image(first_texture, &first)
-        || !effect_image(second_texture, &second)) {
-        return 0;
+/* draw_env_overlay_mesh: one strip. */
+void func_L00_001FDE48(int count, gaddr vertices, gaddr colours, gaddr uv, int mode) {
+    /* A second pass over an enhanced pool. */
+    if (rac1_water_strip_left_out()) {
+        return;
     }
 
-    uint32_t* white = (uint32_t*)G(SCRATCH_COLOURS);
+    const openrac_strip strip =
+        {.count = count,
+         .positions = vertices,
+         .colours = colours,
+         .coordinates = uv,
+         .cut = mode & 1,
+         .image = rac1_strip_image};
 
-    /* A white vertex colour of 0x80, the GS's 1.0, for every vertex. */
-    for (unsigned i = 0; i < MOST_VERTICES; ++i) {
-        white[i] = 0x80808080u;
-    }
+    at_cursor();
 
-    openrac_frame_strip_desc d;
-
-    memset(&d, 0, sizeof d);
-    fog_line(&d);
-    d.rgba = white;
-    openrac_frame_anchor_at(cursor);
-
-    /* Each entry of 0x20 bytes, in the list's order. */
-    for (int i = 0; i < count; ++i, list += 0x20u) {
-        /* An entry whose bounding sphere is off screen is skipped, as the game's cull says
-         * (assumed). */
-        if (func_L00_00200290(list, 256.0f) == -1) {
-            continue;
-        }
-
-        const int n = GREF(int, list + 0x1Cu);
-
-        /* An empty strip, or one longer than the scratch holds, is skipped. */
-        if (n <= 0 || (unsigned)n > MOST_VERTICES) {
-            continue;
-        }
-
-        func_L12_002677B4(
-            n, (int)GREF(gaddr, list + 0x10u), (int)GREF(gaddr, list + 0x18u), (int)SCRATCH_ST
-        );
-        d.count = (uint32_t)n;
-        d.position = (const float*)G(GREF(gaddr, list + 0x10u));
-        d.st = (const float*)G(GREF(gaddr, list + 0x14u));
-        pass_material(&d.material, 0x80);
-        d.image = first;
-        (void)openrac_frame_strip(&d);
-        d.st = (const float*)G(SCRATCH_ST);
-        pass_material(&d.material, 0x40);
-        d.image = second;
-        (void)openrac_frame_strip(&d);
-    }
-
-    return 1;
-}
-
-/* draw_level_12_effects (Hoven): 0x2F entries, textures 0x2C and 0x2D. */
-void func_L12_002E8530(void) {
-    /* The window took the list, or the game's routine draws it. */
-    if (!draw_effect_list(
-            OPENRAC_LDATA(12, RAC1_LADDR(12, 0x001F5740u)),
-            0x2F,
-            0x2C,
-            0x2D,
-            OPENRAC_LDATA(12, RAC1_LADDR(12, 0x00161240u))
-        )) {
-        func_L12_002E8530__game();
+    /* The window took it, or the game draws it. */
+    if (!openrac_strip_draw(&strip)) {
+        func_L00_001FDE48__game(count, vertices, colours, uv, mode);
     }
 }
 
-/* draw_level14_textured_effect_list (Oltanis): 0x13 entries, textures 0x2E and 0x2F. The effect
- * list routine is one function with a place in each level, so its render packet cursor is level
- * 12's address, relocated to the level that runs. */
-void func_L14_00308EB0(void) {
-    /* The window took the list, or the game's routine draws it. */
-    if (!draw_effect_list(
-            OPENRAC_LDATA(14, RAC1_LADDR(14, 0x001F62C0u)),
-            0x13,
-            0x2E,
-            0x2F,
-            OPENRAC_LDATA(12, RAC1_LADDR(12, 0x00161240u))
-        )) {
-        func_L14_00308EB0__game();
+/* emit_textured_strip_packet: two layers over the same vertices. */
+void func_L01_0021F9C8(int count, gaddr vertices, gaddr colours, gaddr uv, gaddr uv2, int mode) {
+    openrac_strip strip =
+        {.count = count,
+         .positions = vertices,
+         .colours = colours,
+         .coordinates = uv,
+         .cut = mode & 1,
+         .image = rac1_strip_image};
+
+    at_cursor();
+    const int first = openrac_strip_draw(&strip);
+
+    strip.layer = 1;
+    strip.coordinates = uv2;
+
+    /* The window took both, or the game draws them. */
+    if (!first || !openrac_strip_draw(&strip)) {
+        func_L01_0021F9C8__game(count, vertices, colours, uv, uv2, mode);
     }
 }
 
-#endif /* !RAC1_OMIT(func_L12_002E8530) */
+/* The strip program's entry that cuts what it draws; the other one is 0xC. */
+#define CUTTING_ENTRY 0xEu
+
+/* ripple_emit_sub_block: a tile of a rippling liquid, two strips over the same vertices, which the
+ * routine picks from its grid. It runs, and the strips are recorded from the packets it made. */
+void func_L01_00263338(unsigned int entry, int first) {
+    at_cursor();
+    const gaddr packet = GREF(gaddr, LIST_CURSOR);
+
+    func_L01_00263338__game(entry, first);
+    (void)openrac_strip_draw_sent(packet, packet, entry == CUTTING_ENTRY, rac1_strip_image);
+    (void)openrac_strip_draw_sent(
+        openrac_strip_next_packet(packet), packet, entry == CUTTING_ENTRY, rac1_strip_image
+    );
+}
+
+/* blarg_draw_strand_strip: four strips, made in the routine as the ripples' are. */
+void func_L06_00216B38(gaddr settings, gaddr matrix) {
+    enum {
+        STRIPS = 4
+    };
+
+    at_cursor();
+    gaddr packet = GREF(gaddr, LIST_CURSOR);
+
+    func_L06_00216B38__game(settings, matrix);
+
+    /* The routine's four packets, in order. */
+    for (int i = 0; i < STRIPS; ++i) {
+        (void)openrac_strip_draw_sent(packet, packet, 1, rac1_strip_image);
+        packet = openrac_strip_next_packet(packet);
+    }
+}
+
+/* Runs `call`, which sends the strips' settings itself: they are taken as its strips are drawn, and
+ * after it until another such routine runs. */
+#define FOLLOWED(call)                                                                             \
+    do {                                                                                           \
+        openrac_ui_state_follow(GREF(gaddr, LIST_CURSOR));                                         \
+        call;                                                                                      \
+        openrac_ui_state_followed(GREF(gaddr, LIST_CURSOR));                                       \
+    } while (0)
+
+/* font_queue_vu_state: the strip program and its view, before a group of strips. The group's settings
+ * may come after it. */
+void func_001F7868(void) {
+    FOLLOWED(func_001F7868__game());
+}
+
+/* build_interpolated_dma_packet: a liquid grid's view, settings and picture. */
+void func_L02_002A52D0(gaddr grid) {
+    FOLLOWED(func_L02_002A52D0__game(grid));
+}
+
+/* restore_view_after_textured_grid: the fog's colour as it was. */
+void func_L02_002A58C0(void) {
+    FOLLOWED(func_L02_002A58C0__game());
+}
+
+/* render_water_grids: the rippling pools. */
+void func_L01_002BA380(gaddr water, int count) {
+    FOLLOWED(func_L01_002BA380__game(water, count));
+}
+
+/* draw_level09_scrolling_textured_strips. */
+void func_L09_0021E770(RAC1_TYPE_gaspar_strips_params) {
+    FOLLOWED(func_L09_0021E770__game(RAC1_TYPE_gaspar_strips_args));
+}
+
+/* build_packet_and_draw_scaled_entries: surfaces with the liquid grid's picture. */
+void func_L09_002C2B08(gaddr settings, gaddr list, int count) {
+    FOLLOWED(func_L09_002C2B08__game(settings, list, count));
+}

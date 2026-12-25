@@ -107,10 +107,12 @@ def check_command_lines(viewer, missing):
     status, _ = run(viewer, ['--frames', '2', missing])
     assert status == FAILED, f'option before the level: {status}'
 
+    manifest = Path(missing) / 'manifest.json'
+
     for args in ACCEPTED:
         status, output = run(viewer, [missing, *args])
         assert status == FAILED, f'{args}: {status}\n{output}'
-        assert f"cannot read {Path(missing) / 'manifest.json'}" in output, f'{args}: {output}'
+        assert f'cannot read {manifest}' in output, f'{args}: {output}'
 
     for args in REFUSED:
         status, output = run(viewer, [missing, *args])

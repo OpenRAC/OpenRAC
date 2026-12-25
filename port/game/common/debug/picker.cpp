@@ -14,10 +14,9 @@
 #include <string>
 
 #include "debug/menu_ui.h"
-#include "enhanced/renderer/material_runtime.h"
 #include "frontend.h"
-#include "renderer/gl/gl.h"
-#include "scene/object_picker.h"
+#include "polaris/enhanced/renderer/material_runtime.h"
+#include "polaris/features/scene/object_picker.h"
 
 namespace openrac::frontend::debug_overlay {
 namespace {

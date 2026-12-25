@@ -5,8 +5,8 @@
 #include <cstdio>
 #include <stdexcept>
 
-#include "renderer/vulkan/pipelines/shader_backend.h"
-#include "renderer/vulkan/pipelines/shader_package.h"
+#include "polaris/backends/vulkan/pipelines/shader_backend.h"
+#include "polaris/backends/vulkan/pipelines/shader_package.h"
 #include "tools/shader_compiler/compiler.h"
 #include "tools/shader_compiler/file_io.h"
 
@@ -31,7 +31,7 @@ void save_report(
 // Runs the invocation while the executable boundary retains exception reporting.
 int run_compiler(int argc, char** argv) {
     using namespace openrac::shader_compiler;
-    using namespace openrac::vkgl;
+    using namespace openrac::vk;
 
     if (argc == 2 && std::string_view(argv[1]) == "--version") {
         std::printf(

@@ -357,9 +357,6 @@
       {:else if !mod.enabled && mod.settings.length}
         <p class="notice dim"><Icon name="info" size={16} /><span>{T.MOD_PAGE.offNote}</span></p>
       {/if}
-      {#if builtIn}
-        <p class="notice"><Icon name="info" size={16} /><span>{T.ENHANCED.vulkan}</span></p>
-      {/if}
       {#if shared && mod.enabled}
         <p class="notice"><Icon name="info" size={16} /><span>{shared}</span></p>
       {/if}

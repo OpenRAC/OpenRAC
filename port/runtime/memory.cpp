@@ -121,10 +121,13 @@ bool map_with_placeholders(std::uint8_t** base_out, std::uint32_t ram_size) {
         return false;
     }
 
-    auto virtual_alloc2 =
-        reinterpret_cast<VirtualAlloc2Fn>(GetProcAddress(kernelbase, "VirtualAlloc2"));
-    auto map_view3 =
-        reinterpret_cast<MapViewOfFile3Fn>(GetProcAddress(kernelbase, "MapViewOfFile3"));
+    // As a plain pointer: a cast between two function types is a warning.
+    const auto find = [kernelbase](const char* name) {
+        return reinterpret_cast<void*>(GetProcAddress(kernelbase, name));
+    };
+
+    auto virtual_alloc2 = reinterpret_cast<VirtualAlloc2Fn>(find("VirtualAlloc2"));
+    auto map_view3 = reinterpret_cast<MapViewOfFile3Fn>(find("MapViewOfFile3"));
 
     // A Windows before 10 1803 has neither.
     if (virtual_alloc2 == nullptr || map_view3 == nullptr) {

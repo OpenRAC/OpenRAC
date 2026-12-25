@@ -13,7 +13,7 @@
 // program hands over to the pump where it would read the system's events (poll_event), and
 // while the system holds the pump in its loop, SDL's live-resize timer (every 10 ms: an expose
 // event, seen by an event watch) hands back to the program for one more frame. Nothing runs at
-// the same time as anything else, so the program's SDL and OpenGL calls stay on the thread that
+// the same time as anything else, so the program's SDL and graphics calls stay on the thread that
 // made the window, as both want. Elsewhere there is no such loop, and run_pumped only calls the
 // program.
 #pragma once

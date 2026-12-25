@@ -633,26 +633,24 @@ async fn enhanced_set_enabled(
     enhanced_view(state, game, version).await
 }
 
-/// OpenGL was picked: HDR is turned off in every game, or in `game` alone when it was picked for
-/// that game, as HDR would start it with Vulkan (core hdr.rs). Returns the games' settings files it
-/// changed, such as `rac1-ntsc`.
+/// What `game` draws with, picked on its page: "vulkan" or "opengl", or None to let the game pick.
+/// Saved in the settings.
 #[tauri::command]
-async fn hdr_off_for_opengl(game: Option<String>) -> Result<Vec<String>, String> {
-    let home = openrac_launcher_core::saves::data_home();
-    let changed = tauri::async_runtime::spawn_blocking(move || match game {
-        Some(game) => openrac_launcher_core::hdr::turn_off_for_game(&home, &game),
-        None => openrac_launcher_core::hdr::turn_off_everywhere(&home),
-    })
-    .await
-    .map_err(|e| e.to_string())??;
-    // Said in the log only when a game had HDR on.
-    if !changed.is_empty() {
-        launcher_log::line(&format!("OpenGL picked: HDR off in {}", changed.join(", ")));
-    }
-    Ok(changed)
+async fn choose_renderer(state: State<'_, AppState>, game: String, renderer: Option<String>) -> Result<Config, String> {
+    let file = state.config_file.clone().ok_or("no per-user config folder")?;
+    let mut config = state.config.lock().unwrap().clone();
+    match &renderer {
+        Some(name) => config.game_renderers.insert(game.clone(), name.clone()),
+        None => config.game_renderers.remove(&game),
+    };
+    let saved = config.clone();
+    tauri::async_runtime::spawn_blocking(move || config::save(&file, &saved)).await.map_err(|e| e.to_string())??;
+    launcher_log::line(&format!("{game}: renderer {}", renderer.as_deref().unwrap_or("automatic")));
+    *state.config.lock().unwrap() = config.clone();
+    Ok(config)
 }
 
-/// Android: the GPU driver `game` loads with Vulkan, picked on its page: a package id, "system",
+/// Android: the GPU driver `game` loads, picked on its page: a package id, "system",
 /// or None for the one picked before per-game drivers. Saved in the settings.
 #[tauri::command]
 async fn choose_gpu_driver(state: State<'_, AppState>, game: String, driver: Option<String>) -> Result<Config, String> {
@@ -665,20 +663,6 @@ async fn choose_gpu_driver(state: State<'_, AppState>, game: String, driver: Opt
     let saved = config.clone();
     tauri::async_runtime::spawn_blocking(move || config::save(&file, &saved)).await.map_err(|e| e.to_string())??;
     launcher_log::line(&format!("{game}: GPU driver {}", driver.as_deref().unwrap_or("default")));
-    *state.config.lock().unwrap() = config.clone();
-    Ok(config)
-}
-
-/// The renderer `game` starts with, picked on its page: "vulkan" or "opengl", or None for the
-/// default again. Saved in the settings.
-#[tauri::command]
-async fn choose_renderer(state: State<'_, AppState>, game: String, renderer: Option<String>) -> Result<Config, String> {
-    let file = state.config_file.clone().ok_or("no per-user config folder")?;
-    let mut config = state.config.lock().unwrap().clone();
-    config.set_game_renderer(&game, renderer.as_deref());
-    let saved = config.clone();
-    tauri::async_runtime::spawn_blocking(move || config::save(&file, &saved)).await.map_err(|e| e.to_string())??;
-    launcher_log::line(&format!("{game}: renderer {}", renderer.as_deref().unwrap_or("default")));
     *state.config.lock().unwrap() = config.clone();
     Ok(config)
 }
@@ -3874,7 +3858,6 @@ pub fn run() {
             server_list,
             enhanced_view,
             enhanced_set_enabled,
-            hdr_off_for_opengl,
             choose_renderer,
             choose_gpu_driver,
             texture_packs_view,
@@ -3961,7 +3944,6 @@ pub fn run() {
             android::gpu_driver_import,
             android::gpu_driver_select,
             android::gpu_driver_remove,
-            android::gpu_renderer_select,
             android::background_status,
             android::tools_ready,
             launcher_update_check,

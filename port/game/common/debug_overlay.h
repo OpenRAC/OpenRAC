@@ -30,9 +30,9 @@
 #include "game/common/menu_catalog.h"
 #include "game/common/profile.h"
 #include "game/common/review_camera.h"
-#include "renderer/math.h"
-#include "renderer/renderer.h"
-#include "scene/object_picker.h"
+#include "polaris/core/math.h"
+#include "polaris/core/renderer.h"
+#include "polaris/features/scene/object_picker.h"
 
 struct ImDrawData;
 
@@ -159,6 +159,19 @@ struct Shown {
 // Draws the overlay over the frame in the window, if it is shown.
 void draw(const Shown& shown);
 
+// What the screen shown while shaders are made has on it (debug/compile_screen.cpp).
+struct CompileScreen {
+    std::string_view game;  // The game's id ("rac1-pal").
+    unsigned art = 0;       // The game's art as a texture, first row the top; 0 none.
+    int art_width = 0;
+    int art_height = 0;
+    float done = 0.0f;   // The share made.
+    float light = 1.0f;  // How far it has come out of black.
+};
+
+// Fills the window (`shown`'s) with `screen`.
+void draw_compile_screen(const Shown& shown, const CompileScreen& screen);
+
 // Screen-space diagnostics may be built before queuing a scene, while the frontend still owns
 // the last completed renderer state. A null result leaves the overlay on the presentation path.
 std::shared_ptr<const ImDrawData> prepare(const Shown& shown);
@@ -251,7 +264,7 @@ void notify(Notification n);
 // Hides the card with this id, if there is one.
 void dismiss(std::string_view id);
 
-// GL objects and the ImGui context, before the window's context goes.
+// GPU objects and the ImGui context, before the window's context goes.
 void release();
 
 // ---- The game's own Video pages (options_menu.h, page_rows) ----

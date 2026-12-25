@@ -10,7 +10,7 @@
 #include <cstddef>
 #include <utility>
 
-#include "renderer/textures/pack_pictures.h"
+#include "polaris/assets/textures/pack_pictures.h"
 
 namespace openrac::intro {
 namespace {

@@ -5,7 +5,7 @@
  * Going Commando: the 2D layer's draw routines, wrapped (libraries.tsv, port = wrap) as Ratchet &
  * Clank's are (rac1/host/ui2d.c): each routine's quad goes to the window as a record, marked as a
  * glyph of text inside the font's prints, so text is drawn from the font's distance field, sharp at
- * any size (OPENRAC_UI_REPLAY replays the packets, for comparing). The routines were paired with
+ * any size. The routines were paired with
  * Ratchet & Clank's instruction by instruction; the differences are the addresses, the HUD's depth
  * being a word the HUD's update sets, and a second glyph routine with float corners and a colour
  * for each (func_0027E1A0), which the HUD's scaled counters and the GUI's text elements use.
@@ -13,9 +13,7 @@
  * The rest of the 2D layer's routines go the same way: the HUD's gradient sprite (func_0028EA58, a
  * colour a corner, shaded), the turned sprite (func_0027E4A8), the ring segments (func_0027E920, a
  * colour a corner unshaded, and the texture's wrap) and the pages' boxes, of flat colour
- * (func_0027DE50) or shaded across (func_0027EA28). What is still sent as the game's packets is
- * drawn at the frame's resolution all the same (the chip's coordinates are scaled to the frame);
- * OPENRAC_UI_RESIDUAL lists it.
+ * (func_0027DE50) or shaded across (func_0027EA28).
  */
 #include <stdint.h>
 #include <string.h>
@@ -24,11 +22,9 @@
 #include "game_protos.h"
 #include "openrac/game_host.h"
 #include "rac2.h"
+#include "ui_place.h"
 #include "ui_quads.h"
 
-/* The offset the game adds to every 2D position (g_gsPixelOffsetX, Y), shared by every program. */
-#define SCREEN_OFX GREF(int, RAC2_ADDR(0x001A7350u))
-#define SCREEN_OFY GREF(int, RAC2_ADDR(0x001A7354u))
 /* The display list's cursor, the HUD's depth, and its texture tables: by a HUD texture's number
  * (g_hudIconMap) its palette's and its pixels' entries, each 8 bytes (g_hudTextureSlots: +6 and +7
  * the log2 of the size). The loaded program's copies. */
@@ -216,16 +212,6 @@ static int send(const openrac_game_ui_rect* q) {
     return openrac_ui_record(q, LIST_CURSOR);
 }
 
-/* Returns a 12.4 x in screen pixels as the chip's coordinate, with the game's 2D offset added. */
-static int to_screen_x(int sixteenths) {
-    return sixteenths + SCREEN_OFX - 8;
-}
-
-/* Returns a 12.4 y in screen pixels as the chip's coordinate, with the game's 2D offset added. */
-static int to_screen_y(int sixteenths) {
-    return sixteenths + SCREEN_OFY - 8;
-}
-
 /* A HUD texture's size: 1 << its entry's +6/+7 log2 sizes. */
 static void hud_size(int tex, int* tw, int* th) {
     const gaddr pair = HUD_ICON_MAP + (gaddr)tex * 4;
@@ -321,16 +307,21 @@ void func_0027E018(
         prompt_glyph((float)x, (float)y, (float)w, (float)h, u, v);
     }
 
-    /* With the 2D layer replayed, the game's own packet goes out. */
+    /* Not taken: the game's own packet goes out. */
     if (!send(&q)) {
         func_0027E018__game(x, y, w, h, u, v, uw, vh, rgba, tex);
     }
 }
 
+/* The game's word for the texture's wrap (CLAMP_1): held to texels (u0, v0) to (u1, v1). */
+static uint64_t wrap_held_to(int u0, int v0, int u1, int v1) {
+    return 0xAu | (uint64_t)u0 << 4 | (uint64_t)u1 << 14 | (uint64_t)v0 << 24 | (uint64_t)v1 << 34;
+}
+
 /* DrawTexturedQuad2d: func_0027E018 with float corners and a colour for each corner, which leaves
- * out a quad off the chip's 4096 x 4096 coordinate window's used part as the game does. Only a
- * glyph comes here natively: elsewhere it may be a gradient, and the game's packet holds the
- * texels to the quad (a region CLAMP), which a record does not. */
+ * out a quad off the chip's 4096 x 4096 coordinate window's used part as the game does. A glyph of
+ * one colour is drawn as text is; any other quad is shaded between its colours, its texture held to
+ * the quad's own texels. */
 void func_0027E1A0(
     float x,
     float y,
@@ -343,15 +334,9 @@ void func_0027E1A0(
     gaddr colours,
     unsigned long long tex
 ) {
-    const int same = g_glyphs > 0 && GREF(uint32_t, colours + 4) == GREF(uint32_t, colours)
-                     && GREF(uint32_t, colours + 8) == GREF(uint32_t, colours)
-                     && GREF(uint32_t, colours + 12) == GREF(uint32_t, colours);
-
-    /* A quad outside a print or with mixed corner colours goes the game's way (see above). */
-    if (!same) {
-        func_0027E1A0__game(x, y, w, h, u, v, uw, vh, colours, tex);
-        return;
-    }
+    const int glyph = g_glyphs > 0 && GREF(uint32_t, colours + 4) == GREF(uint32_t, colours)
+                      && GREF(uint32_t, colours + 8) == GREF(uint32_t, colours)
+                      && GREF(uint32_t, colours + 12) == GREF(uint32_t, colours);
 
     const int x0 = to_screen_x(func_00283CF0(x * 16.0f));
     const int x1 = to_screen_x(func_00283CF0((x + w) * 16.0f));
@@ -371,13 +356,27 @@ void func_0027E1A0(
     q.z = 0xFFFFF0u;
     q.rgba = GREF(uint32_t, colours);
     q.tex0 = tex;
-    q.flags = 1u;
-    prompt_glyph(x, y, w, h, u, v);
 
-    /* With the 2D layer replayed, the game's own packet goes out. */
-    if (!send(&q)) {
+    /* A glyph may be a button icon that starts a spot; another quad has its four colours. */
+    if (glyph) {
+        q.flags = 1u;
+        prompt_glyph(x, y, w, h, u, v);
+    } else {
+        q.flags = 4u | 16u | 32u;
+        q.clamp = wrap_held_to(u, v, u + uw, v + vh);
+
+        /* Each corner's colour. */
+        for (int i = 0; i < 4; ++i) {
+            q.corners[i] = GREF(uint32_t, colours + 4u * (gaddr)i);
+        }
+    }
+
+    /* Not taken: the game's own packet goes out. */
+    if (!openrac_ui_record(&q, LIST_CURSOR)) {
         func_0027E1A0__game(x, y, w, h, u, v, uw, vh, colours, tex);
     }
+
+    openrac_ui_state_set(8, 5); /* the wrap the packet leaves behind it: clamped */
 }
 
 /* A HUD texture as a sprite at (x, y), w x h pixels, its whole texture, with alpha. */
@@ -389,7 +388,7 @@ void func_0028E868(int tex, int x, int y, int w, int h, int alpha) {
     hud_common(&q, func_0028E640(tex), alpha);
     hud_rect(&q, x * 16, y * 16, (x + w) * 16, (y + h) * 16, 0, 0, tw * 16, th * 16);
 
-    /* With the 2D layer replayed, the game's own packet goes out. */
+    /* Not taken: the game's own packet goes out. */
     if (!send(&q)) {
         func_0028E868__game(tex, x, y, w, h, alpha);
     }
@@ -402,7 +401,7 @@ void func_0028ECD8(int tex, int x, int y, int w, int h, int alpha) {
     hud_common(&q, func_0028E640(tex), alpha);
     hud_rect(&q, x * 16, y * 16, (x + w) * 16, (y + h) * 16, 0, 0, w * 16, h * 16);
 
-    /* With the 2D layer replayed, the game's own packet goes out. */
+    /* Not taken: the game's own packet goes out. */
     if (!send(&q)) {
         func_0028ECD8__game(tex, x, y, w, h, alpha);
     }
@@ -417,7 +416,7 @@ void func_0028EE98(int tex, int x, int y, int w, int h, int alpha) {
     hud_common(&q, func_0028E640(tex), alpha);
     hud_rect(&q, x, y, x + w, y + h, 0, 0, tw * 16, th * 16);
 
-    /* With the 2D layer replayed, the game's own packet goes out. */
+    /* Not taken: the game's own packet goes out. */
     if (!send(&q)) {
         func_0028EE98__game(tex, x, y, w, h, alpha);
     }
@@ -433,7 +432,7 @@ void func_0028F078(int tex, int x, int y, int w, int h, int alpha, unsigned int 
     q.rgba = ((uint32_t)alpha << 24) | (colour & 0xFFFFFFu);
     hud_rect(&q, x, y, x + w, y + h, 0, 0, tw * 16, th * 16);
 
-    /* With the 2D layer replayed, the game's own packet goes out. */
+    /* Not taken: the game's own packet goes out. */
     if (!send(&q)) {
         func_0028F078__game(tex, x, y, w, h, alpha, colour);
     }
@@ -449,7 +448,7 @@ void func_0028F278(
     hud_common(&q, (unsigned long long)tex0, alpha);
     hud_rect(&q, x, y, x + w, y + h, u, v, u + (1 << (lw + 4)), v + (1 << (lh + 4)));
 
-    /* With the 2D layer replayed, the game's own packet goes out. */
+    /* Not taken: the game's own packet goes out. */
     if (!send(&q)) {
         func_0028F278__game(tex0, x, y, lw, lh, w, h, u, v, alpha);
     }
@@ -477,7 +476,7 @@ void func_0028F410(int u, int v, long long tex, float x, float y, float w, float
         q.v[i] = (uint32_t)vs[i];
     }
 
-    /* With the 2D layer replayed, the game's own packet goes out. */
+    /* Not taken: the game's own packet goes out. */
     if (!send(&q)) {
         func_0028F410__game(u, v, tex, x, y, w, h, rot);
     }
@@ -493,7 +492,7 @@ void func_0028F788(
     hud_common(&q, func_0028E640(tex), alpha);
     hud_rect(&q, x0, y0, x1, y1, u0, v0, u1, v1);
 
-    /* With the 2D layer replayed, the game's own packet goes out. */
+    /* Not taken: the game's own packet goes out. */
     if (!send(&q)) {
         func_0028F788__game(tex, x0, y0, x1, y1, u0, v0, u1, v1, alpha);
     }
@@ -528,7 +527,7 @@ void func_0028EA58(int tex, int x, int y, int w, int h, gaddr colours) {
         q.corners[i] = GREF(uint32_t, colours + 4u * (gaddr)i);
     }
 
-    /* With the 2D layer replayed, the game's own packet goes out. */
+    /* Not taken: the game's own packet goes out. */
     if (!send(&q)) {
         func_0028EA58__game(tex, x, y, w, h, colours);
     }
@@ -575,19 +574,13 @@ void func_0027E4A8(
 
     memset(&q, 0, sizeof(q));
 
-    /* The corners become 12.4 chip coordinates, rounded as the game does (func_00283CF0). */
-    for (int i = 0; i < 4; ++i) {
-        q.x[i] = (uint32_t)to_screen_x(func_00283CF0(px[i] * 16.0f)) & 0xFFFFu;
-        q.y[i] = (uint32_t)to_screen_y(func_00283CF0(py[i] * 16.0f)) & 0xFFFFu;
-        q.u[i] = (uint32_t)us[i];
-        q.v[i] = (uint32_t)vs[i];
-    }
+    rac2_place_corners(&q, px, py, us, vs);
 
     q.z = (uint32_t)z;
     q.rgba = (uint32_t)colour;
     q.tex0 = (unsigned long long)tex0;
 
-    /* With the 2D layer replayed, the game's own packet goes out. */
+    /* Not taken: the game's own packet goes out. */
     if (!send(&q)) {
         func_0027E4A8__game(cx, cy, w, h, angle, tw, th, tex0, z, colour, flip_u, flip_v, pu, pv);
     }
@@ -616,7 +609,7 @@ void func_0027E920(gaddr xyz, gaddr uv, gaddr colours, unsigned long long tex0, 
     q.flags = 4u | 16u;
     q.clamp = clamped ? 5u : 0u;
 
-    /* With the 2D layer replayed, the game's own packet goes out. */
+    /* Not taken: the game's own packet goes out. */
     if (!send(&q)) {
         func_0027E920__game(xyz, uv, colours, tex0, clamped);
     }
@@ -643,7 +636,7 @@ void func_0027DE50(int top, int bottom, int left, int right, unsigned long long 
     q.rgba = (uint32_t)colour;
     q.flags = 8u;
 
-    /* With the 2D layer replayed, the game's own packet goes out. */
+    /* Not taken: the game's own packet goes out. */
     if (!send(&q)) {
         func_0027DE50__game(top, bottom, left, right, colour);
     }
@@ -670,7 +663,7 @@ void func_0027EA28(gaddr xyz, gaddr colours) {
     q.z = (uint32_t)(GREF(uint64_t, xyz) >> 32);
     q.flags = 4u | 8u | 32u;
 
-    /* With the 2D layer replayed, the game's own packet goes out. */
+    /* Not taken: the game's own packet goes out. */
     if (!send(&q)) {
         func_0027EA28__game(xyz, colours);
     }
@@ -695,7 +688,7 @@ void rac2_ui_box(float left, float top, float right, float bottom, uint32_t colo
     q.rgba = colour;
     q.flags = 8u;
 
-    /* With the 2D layer replayed, the game's box goes out at whole pixels. */
+    /* Not taken: the game's box goes out at whole pixels. */
     if (!send(&q)) {
         func_0027DE50__game(
             (int)(top + 0.5f), (int)(bottom + 0.5f), (int)(left + 0.5f), (int)(right + 0.5f), colour

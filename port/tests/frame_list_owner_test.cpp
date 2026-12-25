@@ -10,7 +10,8 @@
 
 #include "frame_list_owner/game_protos.h"
 #include "openrac/frame.h"
-#include "renderer/frame/frame_record.h"
+#include "polaris/core/frame/frame_record.h"
+#include "standalone_recording.h"
 #include "tests/check.h"
 
 namespace {
@@ -94,7 +95,7 @@ void test_real_reset_wrapper_retires_old_ui() {
     CHECK(fixture.init_calls == 2 && fixture.side_effect == kInitEffect);
     CHECK(fixture.recorder.open().list_generation != generation);
     CHECK(fixture.recorder.match(kA, tags) == nullptr);
-    CHECK(fixture.recorder.latest_unanchored() == nullptr);
+    CHECK(openrac::test::standalone_recording(fixture.recorder) == nullptr);
 }
 
 // Starts ownership in the newly selected buffer while the old submitted buffer remains intact.
@@ -135,7 +136,7 @@ void test_root_alias_and_invalid_root_are_not_new_matching_heuristics() {
     fixture.recorder.close();
     CHECK(fixture.recorder.open().list_root == UINT32_MAX);
     CHECK(fixture.recorder.match(kB, tags) == nullptr);
-    CHECK(fixture.recorder.latest_unanchored() == nullptr);
+    CHECK(openrac::test::standalone_recording(fixture.recorder) == nullptr);
 }
 
 }  // namespace

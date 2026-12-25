@@ -20,7 +20,7 @@ OpenRAC/
 ├── extractor/              level extractor (OpenRAC Editor reads levels with it)
 ├── launcher/               desktop app to set up, build and play every game (Tauri)
 ├── port/                   the native PC port: runtime, hostgen, materials, renderer, platform, the games' programs
-│   ├── renderer/graph/     CPU-only frame dependencies and barrier planning
+│   ├── polaris/            the renderer: interface, backends, scene, 2D, Enhanced
 │   └── tools/shader_compiler/ build-time Vulkan SPIR-V, reflection and variant recipes
 ├── sdk/                    the mod SDK: headers, CMake package, templates, tools, the generated catalogue
 ├── tools/                  repository-wide tools: openrac.py, extractor.py, sources.py

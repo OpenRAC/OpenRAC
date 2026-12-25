@@ -72,9 +72,9 @@ static void packet_call(uint32_t count, gaddr data) {
     GREF(gaddr, OPENRAC_DATA(RAC1_ADDR(0x00161000u))) = at + 16;
 }
 
-/* func_001FB848's copy that calls 0x29 quadwords of the resident data at 0x00151C60. */
+/* The level copy of append_palette_transfer_packet. */
 void func_L00_00201300(void) {
-    packet_call(0x29, RAC1_ADDR(0x00151C60u));
+    func_001FB8A8();
 }
 
 /* Three neighbours in each level, each calling its own three quadwords: level 0's data addresses,

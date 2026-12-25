@@ -35,8 +35,8 @@ otherwise.
 | 8 | VU0 macro memory ops address VU0 data memory | a (`b9046220`) | asmc.py `vu0`, `openrac_vu0_addr` (ee_ops.h) |
 | 9 | VCLIP, MAC and STATUS flags via CFC2 | a (`b9046220`) | asmc.py `vu0`, `openrac_vu0_mac`, `openrac_vu0_set_mac`, `openrac_vu0_set_div`, `openrac_vu0_clip` (ee_ops.h) |
 | 10 | MMI semantics | b (most), a (the rest, `5b7f0765`) | `openrac_ee_mmi`, `openrac_ee_pmul`, `openrac_ee_pmfhl_*` (ee_ops.h); asmc.py `stmt` |
-| 11 | VIF UNPACK V4-5 | b (sizes), c (contents) | `direct_packets` ([frontend.cpp](../../port/game/common/frontend.cpp)) |
-| 12 | The GIF is a stream | b (`910fef95`) | `GifInterpreter::gif` ([direct.cpp](../../port/renderer/direct/direct.cpp)), `direct_packets` |
+| 11 | VIF UNPACK V4-5 | b (sizes), c (contents) | `ListDecoder` ([display_list.cpp](../../port/game/common/frontend/display_list.cpp)) |
+| 12 | The GIF is a stream | b (`910fef95`) | `ListDecoder` ([display_list.cpp](../../port/game/common/frontend/display_list.cpp)) |
 | 13 | Progressive XGKICK | c | no VU1 program runs |
 | 14 | Kernel thread priorities, no time-slicing | c | one thread: [kernel.c](../../port/game/common/lib/kernel.c) |
 | 15 | SetupHeap with an explicit size | b | `openrac_lib_EndOfHeap` (kernel.c), rac4's `rac4EndOfHeap` |
@@ -222,7 +222,7 @@ rs, results sign-extended to 64 bits), `padsbh`, `pmfhl.slw`, `pmfhl.lh` and `pm
 ## 11. VIF UNPACK V4-5
 
 **b** for the size: the frontend's walk over the game's DMA lists steps over an `UNPACK` by
-its size, and V4-5's is two bytes an element (`direct_packets`). **c** for the contents: the
+its size, and V4-5's is two bytes an element (`display_list.cpp`). **c** for the contents: the
 port does not run the VU1 programs the unpacked data is for; the world, the mobys and the
 effects are drawn by the port's own renderers from what the game holds in memory, and no
 renderer reads V4-5 data. One that does must expand it as R = `(p & 0x1F) << 3`,
@@ -230,11 +230,10 @@ G = `(p & 0x3E0) >> 2`, B = `(p & 0x7C00) >> 7`, A = `(p & 0x8000) >> 8`.
 
 ## 12. The GIF is a stream
 
-**b.** `GifInterpreter::gif` keeps a tag's unfinished data and joins it with the next transfer
-(`910fef95`), so an `IMAGE` whose data runs on into the next DIRECT, or the next packet, is read
-whole; image data continues only where a transfer was opened (TRXDIR), and only with the data of
+**b.** No packet is drawn, but the walk over the list reads the registers and images the world's
+effect strips use. An `IMAGE` whose data runs on into the next DIRECT is read whole; image data continues only where a transfer was opened (TRXDIR), and only with the data of
 the following DIRECT or DIRECTHL. The DMA walk reads the upper eight bytes of every tag as VIF
-codes, as a list sent with TTE has them (`direct_packets`), so a `REF`'s `NOP` + `DIRECT` is not
+codes, as a list sent with TTE has them, so a `REF`'s `NOP` + `DIRECT` is not
 taken for image data.
 
 ## 13. Progressive XGKICK

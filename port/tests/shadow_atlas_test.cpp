@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The shadow atlas's redraw groups (scene/shadow_atlas.h): which views each pass redraws, and
+// The shadow atlas's redraw groups (polaris/features/scene/shadow_atlas.h): which views each pass redraws, and
 // that a pass's clear rectangle never covers a far cascade kept from an earlier frame. The masks
 // are view bits as the header gives them: bits 0 to 3 the cascades, bit 4 (16) the hero's view.
 
 #include <algorithm>
 #include <array>
 
-#include "scene/shadow_atlas.h"
+#include "polaris/features/scene/shadow_atlas.h"
 #include "tests/check.h"
 
 using namespace openrac;
@@ -119,11 +119,13 @@ void test_far_terrain_membership() {
     std::array<float, 4> depth{0, 1, 0, 10};
     float scale = 1.f;
     std::uint64_t revision = 1;
+
     const auto settle = [&] {
         for (unsigned frame = 0; frame < 5; ++frame) {
             CHECK(!cache.update(true, depth, scale, revision));
             CHECK(!cache.included);
         }
+
         CHECK(cache.update(true, depth, scale, revision));
         CHECK(cache.included);
         CHECK(!cache.update(true, depth, scale, revision));

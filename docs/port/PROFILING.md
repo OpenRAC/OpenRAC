@@ -37,7 +37,7 @@ have separate frame streams; picture markers measure API presentation, not physi
 Vulkan interpolation jobs own their snapshots across simulation ticks, allowing simulation and
 pose preparation to continue until graphics ownership is needed. The window thread presents
 completed jobs, with one frame in flight. `Queue interpolated frame` marks submission.
-OpenGL and synchronous Vulkan keep the window-thread path.
+Synchronous Vulkan keeps the window-thread path.
 
 Vulkan selects its next slot after presentation but reclaims it at first graphics use.
 `Prepare Vulkan frame slot` covers cleanup and command-buffer setup; `vulkan frame wait`
@@ -47,7 +47,7 @@ measures the remaining fence wait before reuse.
 graphics on the same queue, splitting scopes across submissions. Timestamp boundaries finish
 deferred secondary passes, which can change grouping and add overhead. Collection does not
 wait for each frame's timestamps. Initial GPU/CPU calibration waits during context creation
-and gives approximate timing. OpenGL and devices without GPU timestamps retain CPU tracing.
+and gives approximate timing. Devices without GPU timestamps retain CPU tracing.
 
 Zones begin/end on their owning thread; snapshots never carry live zones. Worker overlap is
 independent of F3's frame handoff. Compare captures using the same build and settings.

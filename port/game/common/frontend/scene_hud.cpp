@@ -13,21 +13,20 @@
 #include "game/common/frontend/effects_dump.h"
 #include "game/common/frontend/geometry.h"
 #include "game/common/frontend/scene_frame_internal.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/features/direct/direct_draw.h"
+#include "polaris/features/direct/frame_snapshot.h"
+#include "polaris/features/scene/vendor_preview.h"
+#include "polaris/features/scene/visual_frame.h"
+#include "polaris/gpu/target.h"
 #include "program/program.h"
-#include "renderer/direct/direct.h"
-#include "renderer/gl/gl.h"
-#include "scene/vendor_preview.h"
-#include "scene/visual_frame.h"
-#if defined(OPENRAC_VULKAN)
-#include "renderer/vulkan/vkgl.h"
-#endif
 
 namespace openrac::frontend {
 namespace {
 
 // Offscreen target geometry decoded from the native HUD callback arguments.
 struct MobyTarget {
-    std::uint64_t marker;  // Address/count marker in the owned HUD packets.
+    std::uint64_t mobys;   // The mobys' address and count (FrameOp::Mobys).
     unsigned framebuffer;  // GPU framebuffer selected by the HUD renderer.
     int size;              // Square target extent in pixels.
     float centre_x;        // Horizontal projection centre in native HUD pixels.
@@ -38,18 +37,15 @@ struct MobyTarget {
 // Puts `world` in the frame's snapshot (images.cpp's store_image): the menu that read the frame
 // back as it opened then draws this world under it, not the one it opened on.
 void refresh_frame_snapshot(const renderer::FrameBuffer& world) {
-    using namespace gl;
-    const renderer::FrameSnapshot& snap = renderer::g_frame_snapshot;
+    renderer::FrameSnapshot& snap = renderer::g_frame_snapshot;
 
     // A snapshot the menu never made, or one of another size, cannot take this world.
-    if (snap.texture == 0 || snap.width != world.width() || snap.height != world.height()) {
+    if (snap.texture == 0 || snap.frame.width() != world.width()
+        || snap.frame.height() != world.height()) {
         return;
     }
 
-    glBindTexture(GL_TEXTURE_2D, snap.texture);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, world.resolved());
-    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, snap.width, snap.height);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    snap.frame.copy_from({world.resolved(), world.width(), world.height()});
 }
 
 // Returns the offscreen panel's frame input for `target`: `camera`'s view, its focal lengths as the
@@ -77,22 +73,22 @@ renderer::FrameInput panel_input(const MobyTarget& target, const host::GameState
     return panel;
 }
 
-// Draws the off-screen vendor preview items of `marker`'s range with `panel`'s camera, each with
+// Draws the off-screen vendor preview items of the range `mobys` names with `panel`'s camera, each with
 // its own projection and turn.
 void draw_preview_items(
     SceneRenderState& owner,
     const Kept& scene,
-    std::uint64_t marker,
+    std::uint64_t mobys,
     const renderer::FrameInput& panel,
     renderer::RenderState& state
 ) {
-    const std::uint32_t first = static_cast<std::uint32_t>(marker);
-    // The HUD marker packs the first game address below a 16-bit instance count.
-    const std::uint32_t count = static_cast<std::uint32_t>(marker >> 32) & 0xFFFFu;
+    const std::uint32_t first = static_cast<std::uint32_t>(mobys);
+    // The command packs the first game address below a 16-bit instance count.
+    const std::uint32_t count = static_cast<std::uint32_t>(mobys >> 32) & 0xFFFFu;
 
     // Vendor preview items get their own projection and turn, one at a time.
     for (const Kept::TargetMoby& moby : scene.target_mobys) {
-        // Only off-screen preview items inside this marker's range of 256-byte records (0x100) are
+        // Only off-screen preview items inside this range of 256-byte records (0x100) are
         // drawn here.
         if (moby.on_screen || moby.preview_item_class < 0 || moby.address < first
             || moby.address >= first + count * 0x100u) {
@@ -100,6 +96,7 @@ void draw_preview_items(
         }
 
         auto inset = panel;
+
         const auto adjustment = moby.visual_frame
                                     ? scene::visual_frame(*moby.visual_frame).model
                                     : scene::vendor_preview::get(moby.preview_item_class);
@@ -123,15 +120,15 @@ void draw_preview_items(
 
 // Draws menu mobys using their captured cameras, without reading live game memory.
 void draw_target_mobys(SceneRenderState& owner, const Kept& scene, const MobyTarget& target) {
-    const std::uint32_t first = static_cast<std::uint32_t>(target.marker);
-    // The HUD marker packs the first game address below a 16-bit instance count.
-    const std::uint32_t count = static_cast<std::uint32_t>(target.marker >> 32) & 0xFFFFu;
+    const std::uint32_t first = static_cast<std::uint32_t>(target.mobys);
+    // The command packs the first game address below a 16-bit instance count.
+    const std::uint32_t count = static_cast<std::uint32_t>(target.mobys >> 32) & 0xFFFFu;
     std::vector<scene::Instance> instances;
     const host::GameState* camera = nullptr;
 
     // The captured page objects occupy consecutive 256-byte moby records.
     for (const Kept::TargetMoby& moby : scene.target_mobys) {
-        // Other markers draw different ranges of the captured menu objects.
+        // Other commands draw different ranges of the captured menu objects.
         if (!moby.on_screen && moby.address >= first && moby.address < first + count * 0x100u) {
             // A vendor preview item is drawn below with its own adjusted camera, not in this batch.
             if (moby.preview_item_class < 0) {
@@ -147,14 +144,11 @@ void draw_target_mobys(SceneRenderState& owner, const Kept& scene, const MobyTar
         return;
     }
 
-    gl::glViewport(0, 0, target.size, target.size);
-    gl::glDisable(gl::GL_SCISSOR_TEST);
+    renderer::gpu::set_target(target.framebuffer, {.width = target.size, .height = target.size});
 
     // Each panel decides whether it starts a new depth layer.
     if (target.clear_depth) {
-        gl::glDepthMask(gl::GL_TRUE);
-        gl::glClearDepth(0.0);
-        gl::glClear(gl::GL_DEPTH_BUFFER_BIT);
+        renderer::gpu::clear({.depth = 0.0f});
     }
 
     const renderer::FrameInput panel = panel_input(target, *camera);
@@ -166,7 +160,7 @@ void draw_target_mobys(SceneRenderState& owner, const Kept& scene, const MobyTar
     };
     owner.scene.draw_mobys(instances, panel, state);
 
-    draw_preview_items(owner, scene, target.marker, panel, state);
+    draw_preview_items(owner, scene, target.mobys, panel, state);
 }
 
 // Draws a menu's mobys on the screen over the world drawn under it (frontend/menu_layers.h), with
@@ -175,17 +169,17 @@ void draw_target_mobys(SceneRenderState& owner, const Kept& scene, const MobyTar
 void draw_screen_mobys(
     SceneRenderState& owner,
     const Kept& scene,
-    std::uint64_t marker,
+    std::uint64_t mobys,
     const renderer::RenderTarget& target,
     bool clear_depth
 ) {
-    const std::uint32_t first = static_cast<std::uint32_t>(marker);
-    // The HUD marker packs the first game address below a 16-bit instance count.
-    const std::uint32_t count = static_cast<std::uint32_t>(marker >> 32) & 0xFFFFu;
+    const std::uint32_t first = static_cast<std::uint32_t>(mobys);
+    // The command packs the first game address below a 16-bit instance count.
+    const std::uint32_t count = static_cast<std::uint32_t>(mobys >> 32) & 0xFFFFu;
     std::vector<scene::Instance> instances;
     const host::GameState* camera = nullptr;
 
-    // The on-screen menu mobys in this marker's range of 256-byte records (0x100) are drawn
+    // The on-screen menu mobys in this range of 256-byte records (0x100) are drawn
     // together.
     for (const Kept::TargetMoby& moby : scene.target_mobys) {
         // Each on-screen moby in the range is drawn, with the camera of the last one.
@@ -202,9 +196,7 @@ void draw_screen_mobys(
 
     // The first menu moby drawn on the screen clears the world's depth so it is not hidden by it.
     if (clear_depth) {
-        gl::glDepthMask(gl::GL_TRUE);
-        gl::glClearDepth(0.0);
-        gl::glClear(gl::GL_DEPTH_BUFFER_BIT);
+        renderer::gpu::clear({.depth = 0.0f});
     }
 
     // The frame's projection (scene_frame.cpp's set_camera), from the menu's camera.
@@ -286,21 +278,18 @@ void retain_world(
     // The copy ends the frame's pass. When the HUD does not test the world's depth, the
     // depth is let go first: a tiled GPU (a phone's) then neither writes it out nor
     // reads it back for the HUD's pass.
-    if (!temporal && !owner.renderer->hud_reads_depth() && gl::glInvalidateFramebuffer != nullptr) {
-        const gl::GLenum dropped[] = {gl::GL_DEPTH_ATTACHMENT, gl::GL_STENCIL_ATTACHMENT};
-
-        gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, target.framebuffer);
-        gl::glInvalidateFramebuffer(gl::GL_FRAMEBUFFER, 2, dropped);
+    if (!temporal && !owner.renderer->hud_reads_depth()) {
+        renderer::gpu::drop(target.framebuffer, renderer::gpu::kDepth | renderer::gpu::kStencil);
     }
-#if defined(OPENRAC_VULKAN)
+
     // Nothing draws on the frame after this: its samples are resolved now and let go, so
     // a tiled GPU does not write them out, and the copy reads the resolved colour.
-    if (!temporal && !owner.renderer->hud_draws() && gl::is_vulkan() && owner.frame.samples() > 1
-        && !owner.frame.resolves_itself() && !owner.frame.samples_let_go()
-        && vkgl::resolve_dropping_samples(target.framebuffer, target.resolve_framebuffer)) {
+    if (!temporal && !owner.renderer->hud_draws() && owner.frame.samples() > 1
+        && !owner.frame.samples_let_go()
+        && vk::resolve_dropping_samples(target.framebuffer, target.resolve_framebuffer)) {
         owner.frame.samples_dropped();
     }
-#endif
+
     owner.frame.blit_to(owner.last_world.id(), target.width, target.height);
     owner.last_world_tick = scene.frame;
 
@@ -325,14 +314,13 @@ void hold_world_under_2d(SceneFrame& frame) {
     // Only right after the world was drawn (the menu opening) or right after a menu tick with its
     // snapshot (the menu closing): other ticks without a world (a new game's captions between its
     // scenes) are drawn on black, as they come.
-    constexpr std::size_t kSnapshotBytes = 0x40000;
     // 3 ticks is how soon after a drawn world a tick without one still counts as right after it.
     const bool after_world = owner.last_world_tick != 0 && scene.frame - owner.last_world_tick <= 3;
 
     // A newly opened page may omit the snapshot transfer for its first few ticks.
     // 0x0F is the level's own layers (kLevelLayers): a tick that drew none of them drew no level.
     if (first && frame.has_camera && (scene.draws & 0x0Fu) == 0
-        && scene.before_world < kSnapshotBytes && (after_world || owner.last_tick_menu)
+        && scene.before_world < kMenuSnapshotBytes && (after_world || owner.last_tick_menu)
         && owner.last_world.width() == width && owner.last_world.height() == height) {
         owner.hold_last_world = true;
     } else if (first) {
@@ -376,30 +364,21 @@ void set_packets(SceneFrame& frame) {
 
     // Shadow direction easing follows display time rather than the number of rendered frames.
     input.seconds = std::chrono::duration<double>(started.time_since_epoch()).count();
-    // The 2D of a frame without a world (0x1F, the world layers: none drawn) has nothing to come
-    // before. It all goes in the later part, which alone knows how much wider than the picture the
-    // window is: in the earlier part, a piece wholly beside the picture would not be drawn.
-    const bool world = (scene.draws & 0x1Fu) != 0;
-    const std::size_t before_world = world ? scene.before_world : 0;
-
-    input.direct_before_world = std::span<const std::uint8_t>(scene.packets).first(before_world);
     input.level_drawn = (scene.draws & kLevelLayers) != 0;
-    input.packets[static_cast<std::size_t>(renderer::Bucket::Hud)] =
-        std::span<const std::uint8_t>(scene.packets).subspan(before_world);
     set_effects(frame);
     input.sky_shells = scene.sky_shells;
     input.sky_shell_mask = scene.sky_shell_mask;
     input.sky_shells_under_sprites = scene.sky_shells_under_sprites;
 
     blend_sky_shells(frame);
-    input.effect_uploads = scene.effect_uploads;
     input.effect_images = scene.effect_images;
-    input.ui_quads = scene.ui_quads;
     input.recording = scene.recording.empty() ? nullptr : &scene.recording;
     input.splices = scene.splices;
-    input.splices_before_world =
-        world ? std::min(scene.splices_before_world, scene.splices.size()) : 0;
-    input.hud_packets_offset = before_world;
+    // A frame without a world has nothing to come before: all its 2D goes in the later part, which
+    // alone knows how much wider than the picture the window is.
+    input.splices_before_world = (scene.draws & kLevelLayers) != 0
+                                     ? std::min(scene.splices_before_world, scene.splices.size())
+                                     : 0;
     effects_dump::offer(input, input.water_interactor);
 }
 
@@ -407,10 +386,10 @@ void set_target_mobys(SceneFrame& frame) {
     SceneRenderState& owner = frame.owner;
     const Kept& scene = frame.scene;
 
-    // The renderer calls this on the render path for each HUD marker of a target texture; it reads
+    // The renderer calls this on the render path for each FrameOp::Mobys of a target texture; it reads
     // `scene`, which outlives the frame.
     frame.input.target_mobys = [&owner, &scene](
-                                   std::uint64_t marker,
+                                   std::uint64_t mobys,
                                    unsigned framebuffer,
                                    int size,
                                    float centre_x,
@@ -418,16 +397,16 @@ void set_target_mobys(SceneFrame& frame) {
                                    bool clear_depth
                                ) {
         draw_target_mobys(
-            owner, scene, {marker, framebuffer, size, centre_x, centre_y, clear_depth}
+            owner, scene, {mobys, framebuffer, size, centre_x, centre_y, clear_depth}
         );
     };
 
-    // Over a world drawn under a menu, the menu's mobys go on the screen at their markers.
+    // Over a world drawn under a menu, the menu's mobys go on the screen at their places.
     if (scene.world_under_menu || (scene.backdrop && !scene.target_mobys.empty())) {
         frame.input.screen_mobys =
             [&owner,
-             &scene](std::uint64_t marker, const renderer::RenderTarget& target, bool clear_depth) {
-                draw_screen_mobys(owner, scene, marker, target, clear_depth);
+             &scene](std::uint64_t mobys, const renderer::RenderTarget& target, bool clear_depth) {
+                draw_screen_mobys(owner, scene, mobys, target, clear_depth);
             };
     }
 }
@@ -463,9 +442,10 @@ void retain_background(SceneFrame& frame) {
 
         // The renderer calls this on the render path before the HUD's 2D, once a frame; `owner` and
         // `scene` outlive it.
-        input.before_hud = [&owner, &scene, temporal](const renderer::RenderTarget& target) {
-            retain_world(owner, scene, temporal, target);
-        };
+        input.passes.at(renderer::AfterWorld::KeepWorld) =
+            [&owner, &scene, temporal](const renderer::RenderTarget& target) {
+                retain_world(owner, scene, temporal, target);
+            };
     }
 }
 

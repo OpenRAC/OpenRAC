@@ -33,7 +33,7 @@
 #include "game/rac1/ship_visor.h"
 #include "game/rac1/shrub_proc.h"
 #include "openrac/guest.h"
-#include "renderer/math.h"
+#include "polaris/core/math.h"
 
 namespace openrac::game::rac1 {
 namespace {
@@ -322,13 +322,8 @@ public:
         std::span<const std::uint8_t> ram, int level
     ) const override {
         const bool ntsc = &m_boot == &kRac1Ntsc;
-        const GameAddresses& a = addresses(level);
-        const std::uint32_t frames = sway_frame_counter(ntsc, level);
 
-        return {
-            tie_sway(ram, a, tie_class_table(ntsc, level), frames, level),
-            shrub_sway(ram, a, shrub_class_table(ntsc, level), frames),
-        };
+        return host::scenery_sway(ram, sway_addresses(ntsc, level, addresses(level)), kTieSway);
     }
 
     [[nodiscard]] std::uint32_t shown_chain(
@@ -357,13 +352,6 @@ public:
 
     // Only quads with an id move (rac1_effect_quad_id: the ship's glass).
     [[nodiscard]] bool interpolates_effect_quads() const override { return true; }
-
-    // The liquids' strip program: entry 0 loads the clip matrix, entry 0xE cuts each triangle at
-    // the clip planes before the GS draws it. Its VU1 code is the same in SCUS-97199 and
-    // SCES-50916.
-    [[nodiscard]] std::optional<StripCutProgram> strip_cut_program() const override {
-        return StripCutProgram{0x0, 0xE};
-    }
 
     [[nodiscard]] bool gameplay_essential(int class_id) const override {
         return essential_moby(class_id);

@@ -57,13 +57,10 @@ struct Program {
 
 // How often a level started one Program, and what its first start looked like.
 struct ProgramCount {
-    // Starts counted, starts a renderer of the port reads, ticks with a start, and the last such
-    // tick (UINT64_MAX before the first).
-    std::uint64_t calls = 0, drawn = 0, ticks = 0, last_tick = UINT64_MAX;
+    // Starts counted, ticks with a start, and the last such tick (UINT64_MAX before the first).
+    std::uint64_t calls = 0, ticks = 0, last_tick = UINT64_MAX;
     std::uint32_t ram = 0;  // where the first batch's data came from
-    // The GS ALPHA, TEST and TEX0 registers at the first start.
-    std::uint64_t alpha = 0, test = 0, tex0 = 0;
-    std::string sample;  // the first 64 bytes of that data, in hex
+    std::string sample;     // the first 64 bytes of that data, in hex
 };
 
 // How a level's particles of one type fared in particle_quads.
@@ -76,34 +73,12 @@ struct ParticleCount {
     std::string update;
 };
 
-// A program start with the GS state it draws with: the program, ALPHA, TEST and the format bits of
-// TEX0 (PSM, TCC, TFX, CPSM, CSM), the PS2 side of the renderer tests' coverage
-// (docs/port/RENDER_ORACLE.md). The texture's address is left out: it changes as pages move.
-struct State {
-    // The VIF command and entry (0 for MSCNT), as in Program.
-    std::uint32_t command, entry;
-    // The microcode's hash, ALPHA, TEST, and TEX0's format bits alone (kTexFormat).
-    std::uint64_t code, alpha, test, tex;
-    auto operator<=>(const State&) const = default;
-};
-
-// How often a level started a program with one State, and how often a renderer read it.
-struct StateCount {
-    // Starts counted, and starts a renderer of the port reads.
-    std::uint64_t calls = 0, drawn = 0;
-};
-
-// TEX0's format bits: PSM (20-25), TCC (34), TFX (35-36), CPSM (51-54), CSM (55).
-constexpr std::uint64_t kTexFormat = (0x3Full << 20) | (0x7ull << 34) | (0x1Full << 51);
-
 // What one level drew, over every tick it ran.
 struct Level {
     // Ticks the level ran.
     std::uint64_t ticks = 0;
     // Program starts, by signature.
     std::map<Program, ProgramCount> programs;
-    // Program starts, by GS state.
-    std::map<State, StateCount> states;
     // Particles, by type.
     std::map<unsigned, ParticleCount> particles;
 };
@@ -120,7 +95,7 @@ const char* command_name(std::uint32_t command) {
     return command == 0x15 ? "MSCALF" : "MSCNT";
 }
 
-// Returns a level's programs as JSON array entries: undrawn first, the most called first.
+// Returns a level's programs as JSON array entries, the most called first.
 std::string programs_json(const Level& l) {
     std::vector<std::pair<const Program*, const ProgramCount*>> rows;
 
@@ -131,13 +106,9 @@ std::string programs_json(const Level& l) {
         rows.emplace_back(&p, &c);
     }
 
-    // Undrawn first, the most called first.
-    std::ranges::sort(rows, [](const auto& a, const auto& b) {
-        const auto left = [](const ProgramCount& c) {
-            return c.calls - c.drawn;
-        };
-        return std::tuple(left(*b.second), b.second->calls)
-               < std::tuple(left(*a.second), a.second->calls);
+    // The most called first, equals in the map's order.
+    std::ranges::stable_sort(rows, [](const auto& a, const auto& b) {
+        return a.second->calls > b.second->calls;
     });
     std::string out;
     bool first = true;
@@ -146,47 +117,17 @@ std::string programs_json(const Level& l) {
     for (const auto& [p, c] : rows) {
         out += std::format(
             "{}\n  {{\"command\": \"{}\", \"entry\": \"{:#x}\", \"code\": \"{:016x}\", "
-            "\"layout\": \"{}\", \"calls\": {}, \"drawn\": {}, \"ticks\": {}, "
-            "\"ram\": \"{:#x}\", \"alpha\": \"{:#x}\", \"test\": \"{:#x}\", "
-            "\"tex0\": \"{:#x}\", \"sample\": \"{}\"}}",
+            "\"layout\": \"{}\", \"calls\": {}, \"ticks\": {}, "
+            "\"ram\": \"{:#x}\", \"sample\": \"{}\"}}",
             first ? "" : ",",
             command_name(p->command),
             p->entry,
             p->code,
             p->layout,
             c->calls,
-            c->drawn,
             c->ticks,
             c->ram,
-            c->alpha,
-            c->test,
-            c->tex0,
             c->sample
-        );
-        first = false;
-    }
-
-    return out;
-}
-
-// Returns a level's GS states as JSON array entries, and how often each drew.
-std::string states_json(const Level& l) {
-    std::string out;
-    bool first = true;
-
-    // One entry per GS state the level drew with, and how often.
-    for (const auto& [st, c] : l.states) {
-        out += std::format(
-            "{}\n  {{\"entry\": \"{:#x}\", \"code\": \"{:016x}\", \"alpha\": \"{:#x}\", "
-            "\"test\": \"{:#x}\", \"tex\": \"{:#x}\", \"calls\": {}, \"drawn\": {}}}",
-            first ? "" : ",",
-            st.entry,
-            st.code,
-            st.alpha,
-            st.test,
-            st.tex,
-            c.calls,
-            c.drawn
         );
         first = false;
     }
@@ -230,8 +171,6 @@ std::string level_json(int number, const Level& l, bool first) {
     );
 
     out += programs_json(l);
-    out += "], \"states\": [";
-    out += states_json(l);
     out += "], \"particles\": [";
     out += particles_json(l);
     out += "]}";
@@ -307,7 +246,7 @@ struct Coverage {
         std::string out = "{\"levels\": {";
         bool first_level = true;
 
-        // One object per level, with its programs, states and particles.
+        // One object per level, with its programs and particles.
         for (const auto& [number, l] : levels) {
             out += level_json(number, l, first_level);
             first_level = false;
@@ -433,15 +372,7 @@ void unpack(
     }
 }
 
-// NOLINTNEXTLINE(readability-function-size): six parameters, the VIF walk's in frame.cpp
-void start(
-    std::uint32_t command,
-    std::uint32_t entry,
-    bool drawn,
-    std::uint64_t alpha,
-    std::uint64_t test,
-    std::uint64_t tex0
-) {
+void start(std::uint32_t command, std::uint32_t entry) {
     Coverage* c = coverage();
 
     // Nothing is counted without a file, or before the first tick names its level.
@@ -460,23 +391,13 @@ void start(
     ProgramCount& n =
         c->level->programs[Program{command, command == 0x17 ? 0 : entry, code, c->layout}];
 
-    // The first start of a program keeps its GS state and data sample.
+    // The first start of a program keeps its data sample.
     if (n.calls == 0) {
         n.ram = c->ram.value_or(0);
-        n.alpha = alpha;
-        n.test = test;
-        n.tex0 = tex0;
         n.sample = c->sample;
     }
 
     n.calls++;
-    n.drawn += drawn ? 1 : 0;
-    // The state keeps TEX0's format bits alone; MSCNT counts with entry 0 as above.
-    StateCount& state =
-        c->level->states
-            [State{command, command == 0x17 ? 0 : entry, code, alpha, test, tex0 & kTexFormat}];
-    state.calls++;
-    state.drawn += drawn ? 1 : 0;
 
     // A program's ticks count each tick it starts in once.
     if (n.last_tick != c->tick) {

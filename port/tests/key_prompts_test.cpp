@@ -22,7 +22,7 @@
 #include "game/common/key_prompts.h"
 #include "key_prompts_fonts.h"
 #include "openrac/keys.h"
-#include "renderer/textures/sharp_cells.h"
+#include "polaris/assets/textures/sharp_cells.h"
 
 namespace {
 

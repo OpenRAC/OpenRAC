@@ -34,8 +34,8 @@
 #include "mod_touch.h"
 #include "mods.h"
 #include "openrac/guest.h"
-#include "renderer/textures/sharp_cells.h"
-#include "renderer/ui/overlay_images.h"
+#include "polaris/assets/textures/sharp_cells.h"
+#include "polaris/features/ui/overlay_images.h"
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the game's calls into the mods' world are C function pointers game_host.h declares
 
@@ -987,7 +987,9 @@ std::shared_ptr<const VisualDefinition> visual_definition(int id) {
     if (id < OPENRAC_VISUAL_ID_FIRST) {
         return {};
     }
+
     const std::lock_guard<std::mutex> lock(g_props_lock);
+
     for (const auto& mod : g_loaded) {
         for (const auto& definition : mod->visual_definitions) {
             if (definition->id == id) {
@@ -995,6 +997,7 @@ std::shared_ptr<const VisualDefinition> visual_definition(int id) {
             }
         }
     }
+
     return {};
 }
 
@@ -1624,14 +1627,17 @@ void drop_mod_outputs(const openrac_mod* mod) {
         std::erase_if(g_visuals, [&](const auto& set) { return set.mod == mod; });
         // Remove private import ids with their output; an in-flight snapshot still owns its data.
         bool removed = false;
+
         for (const auto& owner : g_loaded) {
             if (owner.get() != mod) {
                 continue;
             }
+
             for (const auto& definition : owner->visual_definitions) {
                 removed |= std::erase(g_visual_classes, definition->id) != 0;
             }
         }
+
         if (removed) {
             ++g_visual_generation;
         }

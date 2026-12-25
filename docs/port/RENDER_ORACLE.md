@@ -34,8 +34,10 @@ An oracle run makes both pictures hold the same things:
 - The port hides the sky, terrain, ties, shrubs and mobys (`OPENRAC_HIDE_PASSES`) and clears
   to black (`OPENRAC_BLACK_CLEAR`). In a game without call records it also leaves out the
   effect quads (`OPENRAC_EFFECT_QUADS_OFF`).
-- The game sends its own 2D packets (`OPENRAC_UI_REPLAY`), and the port draws those, so the
-  model has the HUD and menus too. The port's own 2D layer is checked apart (below).
+- Each route is played twice. The shots come from the first play. The second play writes the
+  lists. While it does, the window records nothing, so the game sends all of its own packets
+  and the model has the HUD, the menus and the effect strips too. The port never draws those
+  packets.
 - The game's image uploads (`sceGsExecLoadImage`) go around the list, so the port also writes
   them into the stream (`ORLI` records). The model loads them as the GS would.
 - The model clears the buffers it draws to at the start of each tick (`--clear 0` keeps them).
@@ -58,9 +60,9 @@ python3 port/tools/regress/regress.py run --game rac1-ntsc --levels 1 --oracle 5
 python3 port/tools/regress/regress.py oracle latest:rac1-ntsc
 ```
 
-`--oracle EVERY[:FROM]` makes each route write every tick's list (`OPENRAC_LIST_STREAM`) and a
-shot every EVERY frames from FROM, at the PS2's shape (4:3, one sample). `oracle` runs
-`openrac-gsref` on each route and prints one line a shot:
+`--oracle EVERY[:FROM]` makes each route write a shot every EVERY frames from FROM, at the PS2's
+shape (4:3, one sample), and, in the run's `lists` folder, every tick's list
+(`OPENRAC_LIST_STREAM`). `oracle` runs `openrac-gsref` on each route and prints one line a shot:
 
 - `overlap`: the share of drawn pixels both pictures drew.
 - `port only`, `model only`: pixels only one side drew, with nothing drawn on the other side
@@ -87,20 +89,6 @@ port only, green model only).
 
 Going Commando runs repeat only with a fixed clock (`--env OPENRAC_CLOCK=...`): its menu seeds
 random numbers from it.
-
-## The port's own 2D layer
-
-The port draws text, icons and panels itself (sharp at any size). To check them against the
-game's packets, run the same routes twice and compare the shots:
-
-```sh
-python3 port/tools/regress/regress.py run --game rac1-ntsc --set wide --only 01-pause-0 --oracle 30 --out build/regress/runs/r
-python3 port/tools/regress/regress.py run --game rac1-ntsc --set wide --only 01-pause-0 --oracle 30 --native-2d --out build/regress/runs/n
-python3 port/tools/regress/regress.py native build/regress/runs/n build/regress/runs/r
-```
-
-Both shots are blurred a little first, as the port's text is sharper than the game's font.
-`native` prints the boxes where they still differ.
 
 `openrac-gsref STREAM OUT --at T,T` also works alone. It writes the model's picture of those
 ticks, each primitive's state and box, and every GS state of the run.

@@ -33,13 +33,11 @@ class Program:
     layout: str
     routes: set = field(default_factory=set)
     calls: int = 0
-    undrawn: int = 0
     example: dict = field(default_factory=dict)
 
     def as_dict(self) -> dict:
         return {"command": self.command, "entry": self.entry, "code": self.code, "layout": self.layout,
-                "routes": sorted(map(str, self.routes)), "calls": self.calls, "undrawn": self.undrawn,
-                "example": self.example}
+                "routes": sorted(map(str, self.routes)), "calls": self.calls, "example": self.example}
 
 
 @dataclass
@@ -64,16 +62,14 @@ def merge(files: list[tuple[str, int | str, dict]]) -> dict[str, tuple[list[Prog
         for level, entry in coverage.get("levels", {}).items():
             where = f"{route}@{level}" if str(route) != str(level) else str(level)
             for p in entry.get("programs", []):
-                undrawn = int(p["calls"]) - int(p["drawn"])
-                if undrawn <= 0 or (p["code"], p["entry"]) in SETUP:
+                if (p["code"], p["entry"]) in SETUP:
                     continue
                 key = (p["command"], p["entry"], p["code"], p["layout"])
                 row = programs.setdefault(game, {}).setdefault(key, Program(*key))
                 row.routes.add(where)
                 row.calls += int(p["calls"])
-                row.undrawn += undrawn
                 if not row.example:
-                    row.example = {k: p[k] for k in ("ram", "alpha", "test", "tex0", "sample") if k in p}
+                    row.example = {k: p[k] for k in ("ram", "sample") if k in p}
                     row.example["level"] = level
             for p in entry.get("particles", []):
                 if not p.get("left_out"):
@@ -87,28 +83,9 @@ def merge(files: list[tuple[str, int | str, dict]]) -> dict[str, tuple[list[Prog
                     row.left_out[reason] = row.left_out.get(reason, 0) + int(n)
     out = {}
     for game in sorted(set(programs) | set(particles)):
-        ps = sorted(programs.get(game, {}).values(), key=lambda r: (-len(r.routes), -r.undrawn, r.entry))
+        ps = sorted(programs.get(game, {}).values(), key=lambda r: (-len(r.routes), -r.calls, r.entry))
         qs = sorted(particles.get(game, {}).values(), key=lambda r: (-len(r.routes), -sum(r.left_out.values()), r.type))
         out[game] = (ps, qs)
-    return out
-
-
-def states(files: list[tuple[str, int | str, dict]]) -> dict[str, dict[str, int]]:
-    """Each game's GS states (a program start with its ALPHA, TEST and texture format): how many
-    were seen, how many the port never drew, and how many routes saw each on average. The PS2 side
-    of the renderer tests' coverage (docs/port/RENDER_ORACLE.md)."""
-    seen: dict[str, dict[tuple, list]] = {}
-    for game, route, coverage in files:
-        for level, entry in coverage.get("levels", {}).items():
-            for st in entry.get("states", []):
-                key = (level, st["entry"], st["code"], st["alpha"], st["test"], st["tex"])
-                row = seen.setdefault(game, {}).setdefault(key, [0, 0])
-                row[0] += int(st["calls"])
-                row[1] += int(st["drawn"])
-    out = {}
-    for game, rows in sorted(seen.items()):
-        out[game] = {"states": len(rows), "never_drawn": sum(1 for c, d in rows.values() if d == 0),
-                     "levels": len({k[0] for k in rows})}
     return out
 
 
@@ -122,9 +99,9 @@ def load_run(run: Path) -> list[tuple[str, int | str, dict]]:
 def table(game: str, programs: list[Program], particles: list[Particle], top: int) -> str:
     """The programs and particle types as text, TOP rows of each."""
     lines = [f"{game}: {len(programs)} VU1 program signatures left undrawn",
-             "  routes   undrawn  command  entry    code              layout"]
+             "  routes     calls  command  entry    code              layout"]
     for r in programs[:top]:
-        lines.append(f"  {len(r.routes):6d}  {r.undrawn:8d}  {r.command:<7}  {r.entry:<7}  {r.code}  {r.layout}"
+        lines.append(f"  {len(r.routes):6d}  {r.calls:8d}  {r.command:<7}  {r.entry:<7}  {r.code}  {r.layout}"
                      f"  (level {r.example.get('level')}, data at {r.example.get('ram')})")
     lines.append(f"{game}: {len(particles)} particle types with particles left out")
     lines.append("  routes     drawn  type  left out                         update")

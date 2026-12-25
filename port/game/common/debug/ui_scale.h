@@ -35,4 +35,17 @@ inline float ui_scale(
     );
 }
 
+// Returns the scale of a screen that fills its window (debug/compile_screen.cpp), for a window of
+// `width` by `height`. It follows the window alone, so that the screen has the same shape at every
+// size, and is never under `least` but where the texts would not fit.
+inline float full_screen_scale(float width, float height, float least) {
+    // The window's sides at a scale of 1: the least that holds the texts, and the usual height.
+    constexpr float kLeastWidth = 460.0f;
+    constexpr float kLeastHeight = 300.0f;
+    constexpr float kHeight = 600.0f;
+    const float wanted = std::max(height / kHeight, std::min(least, height / kLeastHeight));
+
+    return std::clamp(std::min(wanted, width / kLeastWidth), 0.5f, 5.0f);
+}
+
 }  // namespace openrac::frontend::debug_overlay

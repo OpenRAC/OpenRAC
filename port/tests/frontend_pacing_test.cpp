@@ -61,33 +61,11 @@ bool near(float a, float b) {
     return (a > b ? a - b : b - a) <= kTolerance;
 }
 
-// With no refresh interval, or no swap that waited, a frame is shown when it is drawn.
-void test_a_frame_without_a_refresh_is_shown_when_drawn() {
+// A frame is shown when it is drawn.
+void test_a_frame_is_shown_when_drawn() {
     const auto now = start();
 
-    CHECK(shown_at(now, kCost, 0.0, now - milliseconds(5)) == now + span(kCost));
-    CHECK(shown_at(now, kCost, kRefresh, steady_clock::time_point{}) == now + span(kCost));
-}
-
-// A frame is shown at the first refresh after it is drawn, counted from the last swap that waited.
-void test_a_frame_is_shown_at_the_next_refresh() {
-    const auto now = start();
-    // Drawn 5 + 4 = 9 ms after the last swap: the first refresh, 16.7 ms after it.
-    const auto swap = now - milliseconds(5);
-
-    CHECK(shown_at(now, kCost, kRefresh, swap) == swap + span(1 * kRefresh));
-    // Drawn 40 + 4 = 44 ms after it: the third refresh (44 / 16.7 = 2.64, rounded up).
-    const auto old_swap = now - milliseconds(40);
-
-    CHECK(shown_at(now, kCost, kRefresh, old_swap) == old_swap + span(3 * kRefresh));
-}
-
-// A frame drawn before the last swap's time is still shown no sooner than the refresh after it.
-void test_a_frame_is_shown_one_refresh_after_the_swap_at_least() {
-    const auto now = start();
-    const auto swap = now + milliseconds(10);
-
-    CHECK(shown_at(now, kCost, kRefresh, swap) == swap + span(1 * kRefresh));
+    CHECK(shown_at(now, kCost) == now + span(kCost));
 }
 
 // The scene is at the last tick until half a tick has passed, and at the kept one a tick later.
@@ -180,41 +158,18 @@ void test_frames_between_ticks_stop_a_lag_after_the_next_tick() {
         const auto next_tick = start() + span(period.count());
         const auto lagged = next_tick + duration_cast<steady_clock::duration>(period * kLagTicks);
 
-        CHECK(between_limit(next_tick, period, kLagTicks, kCost, kRefresh, start()) == lagged);
-        CHECK(between_limit(next_tick, period, kLagTicks, kCost, 0.0, {}) == lagged);
+        CHECK(between_limit(next_tick, period, kLagTicks, kRefresh) == lagged);
+        CHECK(between_limit(next_tick, period, kLagTicks, 0.0) == lagged);
     }
 }
 
-// Low-latency frames on a 120 Hz display with NTSC's 60 ticks a second, the swap counting the
-// refreshes: the tick's own frame is swapped 9 ms after the tick (its game logic and drawing), and
-// the next frame, due a refresh after the tick and costing 4 ms, is for the refresh 17.3 ms after
-// it, past the next tick but before the next tick's own frame (at 25.6 ms). It is drawn: left out,
-// the display showed one frame a tick (60 frames a second), the regression this pins.
-void test_low_latency_frames_reach_the_refresh_before_the_next_tick_frame() {
-    constexpr double kFast = 1.0 / 120.0;
-    const duration<double> period(1.0 / 60.0);
-    const auto tick = start();
-    const auto next_tick = tick + span(period.count());
-    const auto swap = tick + span(0.009);
-    const auto display = shown_at(tick + span(kFast), kCost, kFast, swap);
-
-    CHECK(display == swap + span(kFast));
-    CHECK(display > next_tick);
-    const auto limit = between_limit(next_tick, period, kLowLatencyLagTicks, kCost, kFast, swap);
-
-    CHECK(display < limit);
-    // The next tick's own frame's refresh is the limit: a frame for it would be shown with it.
-    CHECK(limit == shown_at(next_tick, kCost, kFast, swap));
-    CHECK(!(shown_at(next_tick - span(0.001), kCost, kFast, swap) < limit));
-}
-
-// Low-latency frames without a refresh to count from stop at the next tick, as before.
-void test_low_latency_frames_without_refreshes_stop_at_the_next_tick() {
+// Low-latency frames stop at the next tick when its own frame's time is not known.
+void test_low_latency_frames_stop_at_the_next_tick() {
     const duration<double> period(1.0 / 60.0);
     const auto next_tick = start() + span(period.count());
 
-    CHECK(between_limit(next_tick, period, kLowLatencyLagTicks, kCost, 0.0, start()) == next_tick);
-    CHECK(between_limit(next_tick, period, kLowLatencyLagTicks, kCost, kRefresh, {}) == next_tick);
+    CHECK(between_limit(next_tick, period, kLowLatencyLagTicks, 0.0) == next_tick);
+    CHECK(between_limit(next_tick, period, kLowLatencyLagTicks, kRefresh) == next_tick);
 }
 
 // The render thread on Vulkan, whose swaps do not tell the refreshes, on a 120 Hz display at 60
@@ -230,16 +185,13 @@ void test_render_thread_frames_reach_the_refresh_before_the_next_tick_frame() {
     const auto display = start() + span(first_shown + kFast);
 
     CHECK(display > next_tick);
-    const auto limit =
-        between_limit(next_tick, period, kLowLatencyLagTicks, kCost, kFast, {}, first_shown);
+    const auto limit = between_limit(next_tick, period, kLowLatencyLagTicks, kFast, first_shown);
     CHECK(display < limit);
     // Half a refresh before the next tick's own frame: a frame for that refresh is left out.
     CHECK(limit == next_tick + span(first_shown - kFast / 2.0));
     CHECK(!(next_tick + span(first_shown) < limit));
     // Its own frame shown less than half a refresh after the tick: the next tick is the limit.
-    CHECK(
-        between_limit(next_tick, period, kLowLatencyLagTicks, kCost, kFast, {}, 0.003) == next_tick
-    );
+    CHECK(between_limit(next_tick, period, kLowLatencyLagTicks, kFast, 0.003) == next_tick);
 }
 
 // Held by its start, a frame starts at its time; held by its showing, its lead before it, the lead
@@ -271,17 +223,14 @@ void test_the_tick_waits_for_a_frame_no_longer_than_its_work_allows() {
 }  // namespace
 
 int main() {
-    test_a_frame_without_a_refresh_is_shown_when_drawn();
-    test_a_frame_is_shown_at_the_next_refresh();
-    test_a_frame_is_shown_one_refresh_after_the_swap_at_least();
+    test_a_frame_is_shown_when_drawn();
     test_the_alpha_is_held_at_the_edges_of_a_tick();
     test_the_alpha_runs_over_a_tick();
     test_the_alpha_without_a_lag_reaches_the_kept_tick();
     test_no_cap_lets_a_frame_start();
     test_a_cap_holds_a_frame_until_it_is_due();
     test_frames_between_ticks_stop_a_lag_after_the_next_tick();
-    test_low_latency_frames_reach_the_refresh_before_the_next_tick_frame();
-    test_low_latency_frames_without_refreshes_stop_at_the_next_tick();
+    test_low_latency_frames_stop_at_the_next_tick();
     test_render_thread_frames_reach_the_refresh_before_the_next_tick_frame();
     test_a_frame_held_by_its_showing_starts_its_lead_early();
     test_the_tick_waits_for_a_frame_no_longer_than_its_work_allows();

@@ -28,12 +28,13 @@
 
 #include "check.h"
 #include "game/common/particle_texture_cache.h"
-#include "renderer/frame/ui_records.h"
-#include "renderer/textures/pcsx2_pack.h"
-#include "renderer/textures/sharp_cells.h"
-#include "renderer/textures/texture.h"
-#include "renderer/textures/texture_pack.h"
-#include "renderer/textures/texture_pool.h"
+#include "polaris/assets/textures/pcsx2_pack.h"
+#include "polaris/assets/textures/sharp_cells.h"
+#include "polaris/assets/textures/texture.h"
+#include "polaris/assets/textures/texture_pack.h"
+#include "polaris/assets/textures/texture_pool.h"
+#include "polaris/core/frame/ui_records.h"
+#include "tests/pcsx2_indexed8.h"
 
 namespace {
 
@@ -124,7 +125,7 @@ void check_ui_image(const PackIndices& indices, const PackPalette& palette) {
     // The same indices sent as the top byte of 32-bit words have a name of their own.
     Rgba8Image image(32, 16);
 
-    CHECK(!pcsx2_pack::replace_indexed8(image, indices, palette, AlphaScale::Gs, true));
+    CHECK(!openrac::test::replace_indexed8(image, indices, palette, AlphaScale::Gs, true));
 }
 
 // A native 2D image a built-in painted (the key prompts, sharp_cells.h) is drawn from its sharper
@@ -212,12 +213,14 @@ void check_background_loading(
     const std::uint64_t seen = pcsx2_pack::ready_version();
 
     CHECK(
-        !pcsx2_pack::replace_indexed8(image, indices, palette, AlphaScale::Full, false, &pending)
+        !openrac::test::replace_indexed8(image, indices, palette, AlphaScale::Full, false, &pending)
     );
     CHECK(pending && image.width == 32);
     CHECK(wait_ready(seen));
     pending = false;
-    CHECK(pcsx2_pack::replace_indexed8(image, indices, palette, AlphaScale::Full, false, &pending));
+    CHECK(
+        openrac::test::replace_indexed8(image, indices, palette, AlphaScale::Full, false, &pending)
+    );
     CHECK(!pending && image.width == 4);
     check_ui_image_loaded_later(folder, indices, palette);
     // Off, a picture is read at once.
@@ -225,7 +228,9 @@ void check_background_loading(
     pcsx2_pack::configure(folder, nullptr);
     pending = false;
     image = Rgba8Image(32, 16);
-    CHECK(pcsx2_pack::replace_indexed8(image, indices, palette, AlphaScale::Full, false, &pending));
+    CHECK(
+        openrac::test::replace_indexed8(image, indices, palette, AlphaScale::Full, false, &pending)
+    );
     CHECK(!pending && image.width == 4);
     pcsx2_pack::set_loading(true, false);
 }
@@ -372,27 +377,27 @@ void test_pcsx2_texture_pack() {
     Rgba8Image image(32, 16);
 
     pcsx2_pack::configure({}, nullptr);
-    CHECK(!pcsx2_pack::replace_indexed8(image, indices, palette));
+    CHECK(!openrac::test::replace_indexed8(image, indices, palette));
 
     pcsx2_pack::configure(folder, nullptr);
     ++palette[0];
-    CHECK(!pcsx2_pack::replace_indexed8(image, indices, palette));
+    CHECK(!openrac::test::replace_indexed8(image, indices, palette));
     --palette[0];
-    CHECK(pcsx2_pack::replace_indexed8(image, indices, palette, AlphaScale::Gs));
+    CHECK(openrac::test::replace_indexed8(image, indices, palette, AlphaScale::Gs));
     CHECK(image.width == 4 && image.height == 4 && image.texel(3, 3) == rgba(255, 0, 0, 64));
     image = Rgba8Image(32, 16);
-    CHECK(pcsx2_pack::replace_indexed8(image, indices, palette));
+    CHECK(openrac::test::replace_indexed8(image, indices, palette));
     CHECK(image.texel(3, 3) == rgba(255, 0, 0, 128));
     check_ui_image(indices, palette);
     fs::remove(file);
     image = Rgba8Image(32, 16);
-    CHECK(pcsx2_pack::replace_indexed8(image, indices, palette));
+    CHECK(openrac::test::replace_indexed8(image, indices, palette));
     CHECK(image.texel(3, 3) == rgba(255, 0, 0, 128));
     write_dds(file, dds);
     // Reopening an explicitly selected external folder keeps its replacement available.
     pcsx2_pack::configure(folder, nullptr);
     image = Rgba8Image(32, 16);
-    CHECK(pcsx2_pack::replace_indexed8(image, indices, palette));
+    CHECK(openrac::test::replace_indexed8(image, indices, palette));
     CHECK(image.texel(3, 3) == rgba(255, 0, 0, 128));
     check_level_picture(indices, palette, image);
     check_background_loading(folder, indices, palette);
@@ -511,7 +516,7 @@ void check_dxt5_blocks(const PackIndices& indices, const PackPalette& palette) {
     // A caller that changes texels gets them decoded from the blocks.
     Rgba8Image image(32, 16);
 
-    CHECK(pcsx2_pack::replace_indexed8(image, indices, palette));
+    CHECK(openrac::test::replace_indexed8(image, indices, palette));
     CHECK(image.width == 8 && image.texel(0, 0) == rgba(255, 0, 0, 128));
 }
 
@@ -1329,10 +1334,6 @@ void test_pool() {
     CHECK(textures.ensure_mipmaps(f) && textures.has_mipmaps(f));
     CHECK(textures.ensure_mipmaps(f));
     CHECK(!textures.ensure_mipmaps(0) && !textures.ensure_mipmaps(0x7FFFFFF));
-    CHECK(!gs::Tex1::decode(0x60).mipmapped());                      // bilinear, one level
-    CHECK(!gs::Tex1::decode(5u << 6).mipmapped());                   // MXL 0
-    CHECK(gs::Tex1::decode(0x20u | 5u << 6 | 6u << 2).mipmapped());  // linear mipmap linear, MXL 6
-    CHECK(gs::Tex1::decode(2u << 6 | 1u << 2).mipmapped());
 
     // Conversions nobody uses are dropped after a while; assets stay.
     const std::size_t before = textures.size();
@@ -1606,55 +1607,13 @@ void check_inner_texture(TexturePool& textures, const gs::Texa& texa) {
     }
 }
 
-// Checks that a texture keeps the CLUT TEX0 loaded after another is sent to its place.
-void check_loaded_clut(TexturePool& textures, const gs::Texa& texa) {
-    // An 8-bit texture whose 256-colour CLUT is at block 0x300; TEX0 loads it, then the game puts
-    // another CLUT there: the texture keeps the loaded colours.
-    const ImageUpload indices{0x280, 2, gs::kPsmt8, 0, 0, 2, 1, {1, 2}};
-
-    textures.upload(indices);
-    auto clut = [](std::uint8_t red) {
-        ImageUpload c{
-            0x300,
-            1,
-            gs::kPsmct32,
-            0,
-            0,
-            16,
-            16,
-            std::vector<std::uint8_t>(std::size_t{16} * 16 * 4)
-        };
-
-        // All 256 entries of one red.
-        for (std::size_t i = 0; i < 256; ++i) {
-            c.data[i * 4] = red;
-            c.data[i * 4 + 3] = 0x80;
-        }
-
-        return c;
-    };
-    gs::Tex0 t8 = tex0(0x280, gs::kPsmt8, 1, 0, 0x300);
-
-    t8.tbw = 2;
-    textures.upload(clut(10));
-    textures.load_clut(t8);
-    textures.upload(clut(99));
-    const TextureHandle loaded = textures.resolve(t8, texa);
-
-    CHECK(textures.image(loaded).texel(0, 0) == rgba(10, 0, 0, 0x80));
-    textures.load_clut(t8);  // loaded again: the new one
-    CHECK(textures.image(textures.resolve(t8, texa)).texel(0, 0) == rgba(99, 0, 0, 0x80));
-}
-
 // What the 2D layer needs of the pool beyond whole textures at their own base: a texture or CLUT
-// inside a larger transfer, and a CLUT read as it was when TEX0 loaded it.
-void test_inside_and_loaded() {
+// inside a larger transfer.
+void test_inside_transfer() {
     TexturePool textures;
     const gs::Texa texa{0, false, 0x80};
 
     check_inner_texture(textures, texa);
-
-    check_loaded_clut(textures, texa);
 
     // A 16-colour CLUT sent inside a larger transfer: block 0x341 is the second block of the
     // upload at 0x340, pixels 8 to 15 of its first two rows.
@@ -1725,27 +1684,19 @@ void check_cached_placed(CachePair& pools, const ImageUpload& a) {
     CHECK(pools.cached.resolve(tex0(a.dbp, gs::kPsmct32, 3, 3), texa) != pb);
 }
 
-// Loaded CLUTs stay loaded until explicitly refreshed; animated palette
-// changes and identical reuploads must behave like the uncached path.
+// Animated palette changes and identical reuploads behave like the uncached path.
 void check_cached_cluts(CachePair& pools) {
-    // Loaded CLUTs stay loaded until explicitly refreshed; animated palette
-    // changes and identical reuploads must behave like the uncached path.
     const auto indices = upload(0x280, gs::kPsmt8, 16, 16, std::vector<std::uint8_t>(256, 7));
     auto palette = upload(0x300, gs::kPsmct32, 16, 16, clut256());
     const auto indexed = tex0(0x280, gs::kPsmt8, 4, 4, 0x300);
 
     send_both(pools, indices, false);
     send_both(pools, palette, false);
-    pools.reference.load_clut(indexed);
-    pools.cached.load_clut(indexed);
     send_both(pools, indices, true);
     send_both(pools, palette, true);
     compare_pools(pools, indexed);
     palette.data[std::size_t{7} * 4] ^= 0xff;
     send_both(pools, palette, false);
-    compare_pools(pools, indexed);
-    pools.reference.load_clut(indexed);
-    pools.cached.load_clut(indexed);
     compare_pools(pools, indexed);
     send_both(pools, palette, true);
     compare_pools(pools, indexed);
@@ -1830,7 +1781,7 @@ bool save_dump_marker(const std::filesystem::path& file, const Rgba8Image&) {
 
 // Checks a draw's export after an invisible draw of identical pixels populated the conversion
 // cache.
-bool empty_alpha_upload_is_dumped(const gs::Tex0& sample, const gs::Alpha* blend) {
+bool empty_alpha_upload_is_dumped(const gs::Tex0& sample, const Blend* blend) {
     namespace fs = std::filesystem;
     const fs::path root = fs::temp_directory_path() / "openrac_empty_alpha_dump_test";
     std::error_code error;
@@ -1846,7 +1797,7 @@ bool empty_alpha_upload_is_dumped(const gs::Tex0& sample, const gs::Alpha* blend
     pixels[0] = 255;
     textures.upload(upload(0x100, gs::kPsmct32, 2, 2, pixels));
     const gs::Tex0 invisible = tex0(0x100, gs::kPsmct32, 1, 1);
-    const gs::Alpha source_over{0, 1, 0, 1, 0};
+    const Blend source_over = Blend::of(BlendMode::Mix);
     const TextureHandle rgba = textures.resolve(invisible, texa, &source_over);
 
     const fs::path saved =
@@ -1868,10 +1819,14 @@ bool empty_alpha_upload_is_dumped(const gs::Tex0& sample, const gs::Alpha* blend
 // Preserves zero-alpha artwork whenever the sampling or blend can display its colours.
 void test_empty_alpha_draw_modes() {
     gs::Tex0 sample = tex0(0x100, gs::kPsmct32, 1, 1);
-    const gs::Alpha source_over{0, 1, 0, 1, 0};
-    // FIX blending keeps source colour independently of texture alpha; 0x80 is unit weight.
-    const gs::Alpha fixed{0, 1, 2, 1, 0x80};
-    const gs::Alpha destination{0, 1, 1, 1, 0};
+    const Blend source_over = Blend::of(BlendMode::Mix);
+    // A constant weight keeps the source's colour whatever the texture's alpha.
+    Blend fixed = source_over;
+    Blend destination = source_over;
+
+    fixed.weight = BlendWeight::Constant;
+    fixed.constant = 1.0f;
+    destination.weight = BlendWeight::DestinationAlpha;
 
     CHECK(!empty_alpha_upload_is_dumped(sample, &source_over));
     CHECK(empty_alpha_upload_is_dumped(sample, nullptr));
@@ -1900,7 +1855,7 @@ void test_settled_empty_alpha_upload() {
     TexturePool textures;
     const gs::Texa texa{0, false, 0x80};
     const gs::Tex0 sample = tex0(0x100, gs::kPsmct32, 1, 1);
-    const gs::Alpha source_over{0, 1, 0, 1, 0};
+    const Blend source_over = Blend::of(BlendMode::Mix);
     // Distinct 2x2 pictures fill LiveWatch's detection window, with red changing once per tick.
     std::vector<std::uint8_t> pixels(std::size_t{2} * 2 * 4);
     TextureHandle shown = textures.placeholder();
@@ -2027,62 +1982,6 @@ void test_thin_glyph_marks() {
     CHECK(!inside(1, 3) && !inside(5, 3) && !inside(8, 9) && !inside(12, 9));
 }
 
-// A movie's picture (set_picture): one texture at its block, refilled in place each frame, kept
-// while it is shown and read only by a draw that samples it whole.
-void test_pictures() {
-    TexturePool textures;
-    const gs::Texa texa{0, false, 0x80};
-    std::vector<std::uint8_t> pixels(std::size_t{4} * 4 * 4, 7);
-
-    // What the game uploaded there before is not what the memory holds once a picture is put.
-    textures.upload(upload(0x700, gs::kPsmct32, 4, 4, std::vector<std::uint8_t>(64, 1)));
-    textures.set_picture(0x700, 1, 4, 4, pixels);
-    CHECK(textures.picture_at(0x700));
-    const TextureHandle first = textures.resolve(tex0(0x700, gs::kPsmct32, 2, 2), texa);
-
-    CHECK(first != textures.placeholder());
-    CHECK(textures.image(first).texel(0, 0) == rgba(7, 7, 7, 7));
-    CHECK(textures.alpha_scale(first) == AlphaScale::Gs);
-
-    // The next frame: the same texture with the new texels, and no texture more.
-    const std::size_t count = textures.size();
-
-    pixels[0] = 200;
-    textures.set_picture(0x700, 1, 4, 4, pixels);
-    CHECK(textures.resolve(tex0(0x700, gs::kPsmct32, 2, 2), texa) == first);
-    CHECK(textures.image(first).texel(0, 0) == rgba(200, 7, 7, 7));
-    CHECK(textures.size() == count);
-
-    // A bigger texture at that block, as wide a buffer, holds the picture in its top left (Going
-    // Commando's movie strips read 1024 x 1024 over its 512 x 512 picture): the picture's texture,
-    // the draw's coordinates scaled to it.
-    CHECK(textures.resolve(tex0(0x700, gs::kPsmct32, 3, 4), texa) == first);
-    CHECK(textures.uv_scale(first)[0] == 2.0f && textures.uv_scale(first)[1] == 4.0f);
-    CHECK(textures.resolve(tex0(0x700, gs::kPsmct32, 2, 2), texa) == first);
-    CHECK(textures.uv_scale(first)[0] == 1.0f && textures.uv_scale(first)[1] == 1.0f);
-
-    // Another view of that memory is not the picture: another format, another buffer width, or
-    // less than the picture.
-    gs::Tex0 other_width = tex0(0x700, gs::kPsmct32, 3, 3);
-
-    other_width.tbw = 2;
-    CHECK(textures.resolve(other_width, texa) == textures.placeholder());
-    CHECK(textures.resolve(tex0(0x700, gs::kPsmt8, 2, 2), texa) == textures.placeholder());
-    CHECK(textures.resolve(tex0(0x700, gs::kPsmct32, 1, 2), texa) == textures.placeholder());
-
-    // Kept while it is not drawn (a paused movie), unlike a converted upload.
-    for (std::uint32_t i = 0; i < TexturePool::kKeepFrames * 2; ++i) {
-        textures.end_frame();
-    }
-
-    CHECK(textures.resolve(tex0(0x700, gs::kPsmct32, 2, 2), texa) == first);
-
-    // Forgotten when the movie ends: the memory is the game's again.
-    textures.forget_picture(0x700);
-    CHECK(!textures.picture_at(0x700));
-    CHECK(textures.resolve(tex0(0x700, gs::kPsmct32, 2, 2), texa) == textures.placeholder());
-}
-
 // A level's textures (add) are freed with remove(): the pool outlives the level.
 void test_removed_textures() {
     TexturePool textures;
@@ -2127,12 +2026,11 @@ int main() {
     test_thin_glyph_marks();
     test_absurd_sizes();
     test_long_session();
-    test_inside_and_loaded();
+    test_inside_transfer();
     test_cached_uploads();
     test_empty_alpha_draw_modes();
     test_settled_empty_alpha_upload();
     test_particle_pass_cache();
-    test_pictures();
     test_removed_textures();
 
     return openrac::test::result();

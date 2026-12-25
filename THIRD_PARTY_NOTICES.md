@@ -48,7 +48,7 @@ Their licenses are carried in `port/build/release/licenses/zig`.
 
 ## Embree
 
-The offline probe baker (`openrac-enhanced-baker`: `port/enhanced/lighting/bake.cpp`,
+The offline probe baker (`openrac-enhanced-baker`: `port/polaris/enhanced/lighting/bake.cpp`,
 built with `OPENRAC_PROBE_BAKER`) uses [Embree](https://github.com/RenderKit/embree)
 4.4.1, Apache License 2.0, Copyright Intel Corporation. It is never linked into a
 game. `tools/build_port.py --probe-baker` downloads that release's source
@@ -120,11 +120,8 @@ and notes:
 - `port/assets/sound/`, `port/media/`, `port/audio/`: sound banks, VAG, PSS and
   ADPCM from `crates/rc-formats`; the MPEG-2 decoder from `crates/rc-video`;
   the voices, envelope and reverb from `crates/rc-game/src/audio`.
-- `port/renderer/world/`, `port/renderer/shaders/world/`: the world renderers
-  (terrain and tie drawing and their levels of detail, the GS blend and fog
-  state, the draw data the renderers take, the VU float arithmetic they
-  replay), converted to C++ from `crates/rc-engine` and `crates/rc-formats`;
-  the shaders converted to GLSL from `crates/rc-engine/assets/shaders`.
+- `port/polaris/features/world/`: the world's fog line and GS test values, converted to
+  C++ from `crates/rc-engine`.
 - `port/extract/`: `openrac-extractor`'s JSON-lines output, crash-safe writes,
   free-space check and decompile step, after `crates/rc-extract`.
 
@@ -197,9 +194,9 @@ each at a pinned version ([port/cmake/Dependencies.cmake](port/cmake/Dependencie
 | [Mozilla CA certificate store](https://curl.se/docs/caextract.html) | [2026-12-03 PEM](https://curl.se/ca/cacert-2026-12-03.pem) | [MPL-2.0](https://mozilla.org/MPL/2.0/) | bundled trust anchors for Mbed TLS |
 | [xxHash](https://github.com/Cyan4973/xxHash) | 0.8.2 | BSD-2-Clause | PCSX2 texture replacement keys |
 | [Dear ImGui](https://github.com/ocornut/imgui) | 1.91.9b | MIT | the games' debug overlay ([docs/port/DEBUGGING.md](docs/port/DEBUGGING.md)) |
-| [nanosvg](https://github.com/memononen/nanosvg) | commit 239e102 | zlib | the on-screen pad's action icons: reading and drawing them ([port/renderer/ui/touch_icons.h](port/renderer/ui/touch_icons.h)) |
-| [ThorVG](https://github.com/thorvg/thorvg) | 1.1.4 | MIT | texture packs' SVG pictures: reading and drawing them, with blur, text and embedded pictures ([port/renderer/textures/pack_pictures.h](port/renderer/textures/pack_pictures.h)) |
-| [Basis Universal](https://github.com/BinomialLLC/basis_universal) | 2.50 (commit 9bebe16) | Apache-2.0; its Zstandard decoder BSD-3-Clause | texture packs' KTX2 pictures: the transcoder and Zstandard decoder ([port/renderer/textures/pack_pictures.h](port/renderer/textures/pack_pictures.h)) |
+| [nanosvg](https://github.com/memononen/nanosvg) | commit 239e102 | zlib | the on-screen pad's action icons: reading and drawing them ([port/polaris/features/ui/touch_icons.h](port/polaris/features/ui/touch_icons.h)) |
+| [ThorVG](https://github.com/thorvg/thorvg) | 1.1.4 | MIT | texture packs' SVG pictures: reading and drawing them, with blur, text and embedded pictures ([port/polaris/assets/textures/pack_pictures.h](port/polaris/assets/textures/pack_pictures.h)) |
+| [Basis Universal](https://github.com/BinomialLLC/basis_universal) | 2.50 (commit 9bebe16) | Apache-2.0; its Zstandard decoder BSD-3-Clause | texture packs' KTX2 pictures: the transcoder and Zstandard decoder ([port/polaris/assets/textures/pack_pictures.h](port/polaris/assets/textures/pack_pictures.h)) |
 | [Luau](https://github.com/luau-lang/luau) | 0.741 (commit 2d88f9b) | MIT | script mods: its virtual machine and compiler ([docs/port/MODS.md](docs/port/MODS.md), section 11; [port/cmake/Luau.cmake](port/cmake/Luau.cmake)) |
 | [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) | vulkan-sdk-1.4.350.1 | Apache-2.0 or MIT | the Vulkan renderer |
 | [volk](https://github.com/zeux/volk) | vulkan-sdk-1.4.350.1 | MIT | the Vulkan renderer: the Vulkan loader, opened at run time |
@@ -207,7 +204,7 @@ each at a pinned version ([port/cmake/Dependencies.cmake](port/cmake/Dependencie
 | [glslang](https://github.com/KhronosGroup/glslang) | vulkan-sdk-1.4.350.1 | BSD-3-Clause and others (its LICENSE.txt) | the Vulkan renderer: compiling its shaders |
 | [SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools) | commit 2ec8457a (glslang's known_good.json) | Apache-2.0 | Vulkan shader performance optimization and validation |
 | [SPIRV-Headers](https://github.com/KhronosGroup/SPIRV-Headers) | commit 1a22b167 (glslang's known_good.json) | MIT and other licenses (its LICENSE) | SPIR-V grammar and headers for the optimizer |
-| [AMD FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/c6efa6bf7f2027b3ec94f28578bb5965eabb9e55) | 1.1.4, FSR 3.1.4 | MIT | enhanced Vulkan temporal upscaling; original GLSL, upscaler host code and Vulkan backend, prepared by `port/enhanced/fsr3/prepare_sdk.py` |
+| [AMD FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/c6efa6bf7f2027b3ec94f28578bb5965eabb9e55) | 1.1.4, FSR 3.1.4 | MIT | enhanced Vulkan temporal upscaling; original GLSL, upscaler host code and Vulkan backend, prepared by `port/polaris/enhanced/fsr3/prepare_sdk.py` |
 | [Arm Accuracy Super Resolution](https://github.com/arm/accuracy-super-resolution-generic-library/tree/0501f490bd9946a2e1806b5363d7ab8a9a6a5e0a) | 25.06 | MIT | enhanced Vulkan temporal upscaling on tile-based GPUs; its host code, Vulkan backend and prebuilt SPIR-V shaders, built by `port/cmake/ArmAsr.cmake` (off with `OPENRAC_ARM_ASR=OFF`) |
 | [MoltenVK](https://github.com/KhronosGroup/MoltenVK) | 1.4.2 (Homebrew's `molten-vk`, or the Vulkan SDK's) | Apache-2.0 | the Vulkan renderer on macOS: Vulkan on Metal. Not fetched: its library is taken from the build machine and carried in each game's application bundle (`Contents/Frameworks/libMoltenVK.dylib`, its license in `Contents/Resources/MoltenVK-LICENSE.txt`; [port/cmake/MacApp.cmake](port/cmake/MacApp.cmake)) |
 
@@ -299,11 +296,11 @@ link it. Tracy is licensed under the 3-clause BSD license, Copyright (c)
 2017-2026 Bartosz Taudul. Its [license](https://github.com/wolfpld/tracy/blob/30997d5ca6bb632cc10807a1da8a6d3de0aeeb3c/LICENSE)
 applies to the client and Vulkan profiling headers. Binary redistributions of
 profiling builds must include that license. OpenRAC's integration is in
-`port/common/profiler.*` and `port/renderer/vulkan/diagnostics/tracy.cpp`.
+`port/common/profiler.*` and `port/polaris/backends/vulkan/diagnostics/tracy.cpp`.
 
 ## SphynxMotionBlurToolkit jump-flood velocity dilation
 
-`port/enhanced/fsr3/shaders/blur_jump.frag` adapts the source-coordinate propagation,
+`port/polaris/enhanced/fsr3/shaders/blur_jump.frag` adapts the source-coordinate propagation,
 velocity-space fitness and depth selection from
 [jfp_simple.glsl](https://github.com/sphynx-owner/JFA_driven_motion_blur_demo/blob/d0c16fc1581eb757e993ff6eaf5877078c8d24cd/addons/SphynxMotionBlurToolkit/JumpFlood/ShaderFiles/jfp_simple.glsl),
 by sphynx-owner, pinned at `d0c16fc1581eb757e993ff6eaf5877078c8d24cd`.
@@ -347,11 +344,11 @@ layout follows the [CPython iOS documentation](https://docs.python.org/3.14/usin
 
 ## AgX colour conversion matrices
 
-`port/enhanced/renderer/shaders/agx.frag` adapts the AgX colour conversion matrices from
+`port/polaris/enhanced/renderer/shaders/agx.frag` adapts the AgX colour conversion matrices from
 [Google Filament's ToneMapper.cpp](https://github.com/google/filament/blob/be858f42ab95cf0ba6e224ac2dc3950bdb172080/filament/src/ToneMapper.cpp),
 pinned at `be858f42ab95cf0ba6e224ac2dc3950bdb172080`. Copyright (C) 2021 The Android Open Source
 Project, licensed under Apache-2.0. The shader retains that notice; distributions must include
-[`agx-LICENSE.txt`](port/enhanced/renderer/agx-LICENSE.txt).
+[`agx-LICENSE.txt`](port/polaris/enhanced/renderer/agx-LICENSE.txt).
 
 ## Probe texture codecs
 
@@ -362,8 +359,8 @@ Only their portable HDR codec sources are built. The ASTC border fitter uses the
 symbolic block interface; codec sources are fetched by `port/cmake/ProbeCompression.cmake`.
 Compressonator's checksum-verified source archive is extracted only for the BC6H kernel,
 seven supporting headers and its core licence; its Git history and other tools are omitted.
-See [Arm's license](port/enhanced/lighting/astc-LICENSE.txt) and
-[AMD's license](port/enhanced/lighting/compressonator-LICENSE.txt).
+See [Arm's license](port/polaris/enhanced/lighting/astc-LICENSE.txt) and
+[AMD's license](port/polaris/enhanced/lighting/compressonator-LICENSE.txt).
 
 The Compressonator build copy retains the high blue-Y endpoint bit when decoding BC6H mode 5.
 The upstream source and licence remain intact; a Vulkan comparison covers the corrected mode.

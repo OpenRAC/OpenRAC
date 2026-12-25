@@ -5,7 +5,7 @@
 // sdk/api/members.tsv puts in this area, and what only they use.
 
 #include "mod_api/internal.h"
-#include "renderer/ui/overlay_images.h"
+#include "polaris/features/ui/overlay_images.h"
 
 using namespace openrac;
 
@@ -164,7 +164,7 @@ int api_play_live_picture(openrac_mod* mod, int on) {
 }
 
 // openrac_api.overlay_image_create. Since 1.41.
-// Interface 1.41: a picture of the mod's for its overlay (renderer/ui/overlay_images.h).
+// Interface 1.41: a picture of the mod's for its overlay (polaris/features/ui/overlay_images.h).
 int api_overlay_image_create(openrac_mod* mod, const openrac_overlay_image* image) {
     // A struct through `flags`, pixels, a size in range and no flag but SMOOTH.
     if (mod == nullptr || image == nullptr

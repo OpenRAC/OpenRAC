@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// scene/prop_rig.h: a skinned prop's skeleton and animation, from a small glTF made here (two
+// polaris/features/scene/prop_rig.h: a skinned prop's skeleton and animation, from a small glTF made here (two
 // joints, the second turning a quarter about z in one second).
 
 #include <array>
@@ -13,8 +13,8 @@
 #include <vector>
 
 #include "check.h"
-#include "renderer/math.h"
-#include "scene/prop_rig.h"
+#include "polaris/core/math.h"
+#include "polaris/features/scene/prop_rig.h"
 
 namespace {
 

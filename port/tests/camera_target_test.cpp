@@ -11,7 +11,7 @@
 
 #include "game/common/profile.h"
 #include "game/rac1/game_state.h"
-#include "scene/level.h"
+#include "polaris/features/scene/level.h"
 #include "tests/check.h"
 
 namespace {

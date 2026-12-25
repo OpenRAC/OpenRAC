@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The shaders as OpenGL ES 3.2 reads them (renderer/gl/shader.h, es_source): the translation
-// itself, without a context, and then every program whose sources stand alone (the direct
-// renderer's, the effect renderer's, the viewer's mesh and sky) built on whatever context the test
-// gets: OpenGL 4.1, or ES 3.2 under OPENRAC_GL_API=es (renderer_shader_es). The world's programs
-// are built by world_gl_smoke. Then a multisampled frame resolved and read back, as the frontend
-// draws one (with GL_EXT_multisampled_render_to_texture on an ES driver that has it,
-// renderer/gl/framebuffer.h). Skipped (exit 77) where no context can be made. The expected texts
-// follow the translation's rules; the SPIR-V opcodes are the specification's.
+// Every program whose sources stand alone (the direct renderer's, the effect renderer's, the
+// viewer's mesh and sky) built on a real device. The world's programs are built by world_gl_smoke.
+// Then a multisampled frame resolved and read back, as the frontend draws one
+// (polaris/core/framebuffer.h). Skipped (exit 77) where no context can be made. The SPIR-V opcodes
+// are the specification's.
 
 #include <algorithm>
 #include <array>
@@ -23,84 +20,33 @@
 #include <vector>
 
 #include "check.h"
-#include "enhanced/viewer/probe_lighting.h"
-#include "gl_trace.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/gl/shader.h"
-#include "renderer/gl/shader_precision.h"
-#include "renderer/settings/render_opt.h"
-#include "renderer/world/gpu.h"
+#include "enhanced_viewer_shaders.h"
+#include "polaris/backends/vulkan/passes/native_compute.h"
+#include "polaris/backends/vulkan/pipelines/shader_backend.h"
+#include "polaris/backends/vulkan/pipelines/shader_compiler.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/settings/enhanced_rendering.h"
+#include "polaris/core/settings/render_opt.h"
+#include "polaris/core/shader.h"
+#include "polaris/core/shader_precision.h"
+#include "polaris/enhanced/viewer/probe_lighting.h"
+#include "polaris/features/scene/terrain_morph_shader.h"
+#include "polaris/features/world/gpu.h"
+#include "polaris/gpu/slots.h"
 #include "renderer_gl_context.h"
 #include "renderer_shaders.h"
-#include "scene/terrain_morph_shader.h"
 #include "scene_shaders.h"
+#include "tests/gl_calls/gl_calls.h"
 #include "tests/graph_fixture.h"
-#ifdef OPENRAC_VULKAN
-#include "enhanced_viewer_shaders.h"
-#include "renderer/vulkan/passes/native_compute.h"
-#include "renderer/vulkan/pipelines/shader_backend.h"
-#include "renderer/vulkan/pipelines/shader_compiler.h"
-#include "renderer/vulkan/vkgl.h"
-#endif
 
 namespace {
 
-const openrac::gl::GLubyte* OPENRAC_GLAPI trace_renderer_name(openrac::gl::GLenum) {
-    return reinterpret_cast<const openrac::gl::GLubyte*>("llvmpipe test renderer");
-}
-
-// The device-name query must not enter the hash compared to a saved reference.
-void test_trace_snapshot() {
-    auto previous = openrac::gl::glGetString;
-    openrac::gl::glGetString = trace_renderer_name;
-    {
-        const openrac::test::GlTrace trace;
-        const auto expected = trace.hash();
-        openrac::test::check_trace(trace, "trace snapshot", expected);
-        CHECK(trace.calls() == 1);
-    }
-    openrac::gl::glGetString = previous;
-}
-
-using openrac::renderer::es_source;
 using openrac::renderer::Shader;
 
 // Returns whether `text` holds `part`.
 bool contains(const std::string& text, const char* part) {
     return text.find(part) != std::string::npos;
-}
-
-// Checks that a GLSL 4.10 source becomes ES 3.2, with or without the noperspective and clip
-// distance extensions, and that other sources are left alone.
-void test_translation() {
-    const std::string source =
-        "#version 410 core\nnoperspective out vec4 v;\nvoid main() { gl_ClipDistance[0] = 1.0; }\n";
-
-    const std::string with = es_source(source, true, true);
-
-    CHECK(with.rfind("#version 320 es\n", 0) == 0);
-    CHECK(contains(with, "#extension GL_NV_shader_noperspective_interpolation : require"));
-    CHECK(contains(with, "#extension GL_EXT_clip_cull_distance : require"));
-    CHECK(contains(with, "precision highp float;"));
-    CHECK(contains(with, "precision highp usamplerBuffer;"));
-    CHECK(contains(with, "noperspective out vec4 v;"));
-    CHECK(contains(with, "gl_ClipDistance[0]"));
-    CHECK(!contains(with, "410"));
-
-    const std::string without = es_source(source, false, false);
-
-    CHECK(!contains(without, "#extension"));
-    CHECK(!contains(without, "noperspective"));
-    CHECK(contains(without, "out vec4 v;"));
-    CHECK(!contains(without, "gl_ClipDistance"));
-    CHECK(contains(without, "float openrac_clip_distance[8];"));
-    CHECK(contains(without, "openrac_clip_distance[0] = 1.0;"));
-
-    // A source that is not GLSL 4.10 is left alone.
-    const std::string other = "#version 300 es\nvoid main() {}\n";
-
-    CHECK(es_source(other, false, false) == other);
 }
 
 // Builds the program `name` from `vertex` and `fragment` and checks that it links.
@@ -137,11 +83,7 @@ void test_multisampled() {
         return;
     }
 
-    std::printf(
-        "multisampled frame: %d samples, %s\n",
-        frame.samples(),
-        frame.resolves_itself() ? "resolved by the GPU" : "resolved by a copy"
-    );
+    std::printf("multisampled frame: %d samples\n", frame.samples());
     glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
     glViewport(0, 0, 16, 8);
     glClearColor(1.0f, 0.0f, 0.0f, 1.0f);
@@ -158,7 +100,6 @@ void test_multisampled() {
     frame.release();
 }
 
-#ifdef OPENRAC_VULKAN
 // Exercises the actual shader's two-tier parent morph, including a fixed boundary vertex.
 void test_terrain_morph() {
     using namespace openrac;
@@ -187,11 +128,13 @@ void main() { colour = value; }
         error
     );
     CHECK(built);
+
     if (!built || !frame.create(8, 8, error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         CHECK(false);
         return;
     }
+
     const auto f = [](float v) {
         return std::bit_cast<std::uint32_t>(v);
     };
@@ -209,9 +152,11 @@ void main() { colour = value; }
     words[13] = f(.25f);
     words[15] = f(.5f);
     words[16] = f(.75f);
-    renderer::world::RecordBuffer buffer;
-    buffer.upload(words, renderer::world::RecordBuffer::Format::Rgba32ui, false);
+    renderer::gpu::TexelBuffer buffer;
+
+    renderer::world::upload_records(buffer, words, false);
     GLuint vao = 0;
+
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
     glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
@@ -219,7 +164,7 @@ void main() { colour = value; }
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
     shader.use();
-    buffer.bind(0);
+    renderer::gpu::use_texels(0, buffer.texture());
     glUniform1i(shader.uniform("terrain_morph_records"), 0);
     glUniform1i(shader.uniform("terrain_morph_first"), 0);
     glUniform1i(shader.uniform("terrain_morph_count"), 3);
@@ -229,6 +174,7 @@ void main() { colour = value; }
         test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         const auto pixels = frame.read_rgba();
         CHECK(!pixels.empty() && std::abs(float(pixels[0]) - expected * 255.f / 4.f) <= 1.f);
+
         if (expected == 0 && pixels.size() >= 4) {
             CHECK(std::abs(float(pixels[1]) - .25f * 255.f) <= 1.f);
             CHECK(std::abs(float(pixels[2]) - .5f * 255.f) <= 1.f);
@@ -248,8 +194,8 @@ void main() { colour = value; }
                                                   f(0),    f(10), f(0), f(0), f(-1), f(20),
                                                   f(0),    f(1),  f(0), 4096, f(0),  f(0),
                                                   f(-.5f), f(30), f(0), f(1), f(0),  4096};
-    buffer.upload(tie_words, renderer::world::RecordBuffer::Format::Rgba32ui, false);
-    buffer.bind(0);
+    renderer::world::upload_records(buffer, tie_words, false);
+    renderer::gpu::use_texels(0, buffer.texture());
     glUniform1i(shader.uniform("tie_morph_first"), 0);
     glUniform1i(shader.uniform("tie_morph_count"), 3);
     glUniform1f(shader.uniform("tie_morph_scale"), 1.f);
@@ -265,7 +211,6 @@ void main() { colour = value; }
     frame.release();
     shader.release();
 }
-#endif
 
 // Checks that the constant pass makes a listed uniform a constant and leaves the others alone.
 void test_shader_constants() {
@@ -276,7 +221,6 @@ void test_shader_constants() {
     CHECK(fixed == "#version 410 core\nconst int mode = -2;\nuniform int mode_extra;\n");
 }
 
-#ifdef OPENRAC_VULKAN
 // One program's stages, the controls fixed in its variant, and the definitions that select it.
 struct Specialisation {
     // The name printed.
@@ -326,15 +270,13 @@ std::string specialise(std::string source, const Specialisation& spec) {
 
 // Inspect generated bytecode, not just source text: fixed branches must disappear.
 void report(const Specialisation& spec) {
-    openrac::vkgl::CompiledProgram reference;
-    openrac::vkgl::CompiledProgram variant;
+    openrac::vk::CompiledProgram reference;
+    openrac::vk::CompiledProgram variant;
     std::string error;
 
+    CHECK(openrac::vk::compile_program(spec.vertex, spec.fragment, reference, error, spec.compute));
     CHECK(
-        openrac::vkgl::compile_program(spec.vertex, spec.fragment, reference, error, spec.compute)
-    );
-    CHECK(
-        openrac::vkgl::compile_program(
+        openrac::vk::compile_program(
             specialise(spec.vertex, spec),
             specialise(spec.fragment, spec),
             variant,
@@ -549,16 +491,18 @@ uniform vec3 receiver_position,receiver_normal;
 void main(){vec3 light;
 bool valid=sample_probe_sparse(receiver_position,receiver_normal,vec3(0,0,.02),light);
 sample_result[0]=vec4(light,valid?1.:0.);})";
-    openrac::vkgl::CompiledProgram prepared_probe;
+    openrac::vk::CompiledProgram prepared_probe;
     std::string probe_error;
+
     CHECK(
-        openrac::vkgl::compiler_detail::compile_compute_for_analysis(
+        openrac::vk::compiler_detail::compile_compute_for_analysis(
             openrac::renderer::shader_precision_source(probe_fixture, false),
             prepared_probe.compute,
             probe_error
         )
     );
     const auto prepared_calls = calls(prepared_probe.compute);
+
     CHECK(prepared_calls[0] == 0 && prepared_calls[1] == 1 && prepared_calls[2] == 1);
 
     // Print the compiler's text, so a failure shows why.
@@ -569,9 +513,9 @@ sample_result[0]=vec4(light,valid?1.:0.);})";
 
 // On Vulkan, FP16 arithmetic runs exactly when the device and the setting allow it.
 void test_fp16_capability() {
-    openrac::vkgl::NativeDevice device;
+    openrac::vk::NativeDevice device;
 
-    CHECK(openrac::vkgl::native_device(device));
+    CHECK(openrac::vk::native_device(device));
     VkPhysicalDeviceVulkan12Features features{};
     VkPhysicalDeviceFeatures2 available{};
 
@@ -589,7 +533,7 @@ void test_fp16_capability() {
             )
         )
     );
-    const auto before = openrac::vkgl::submission_counters().shader_fp16_ops;
+    const auto before = openrac::vk::submission_counters().shader_fp16_ops;
 
     build(
         "precision capability",
@@ -598,7 +542,7 @@ void test_fp16_capability() {
         "void main(){mp_vec3 c=mp_vec3(colour.rgb)*mp_float(.75);"
         "result=vec4(vec3(clamp(c,mp_vec3(0),mp_vec3(1))),colour.a);}"
     );
-    const auto after = openrac::vkgl::submission_counters().shader_fp16_ops;
+    const auto after = openrac::vk::submission_counters().shader_fp16_ops;
 
     CHECK(device.float16 ? after > before : after == before);
     std::printf(
@@ -607,7 +551,6 @@ void test_fp16_capability() {
         static_cast<unsigned long long>(after - before)
     );
 }
-#endif
 
 // Checks that the opaque shadow depth program builds without the texture, palette, skinning and
 // material uniforms.
@@ -654,11 +597,11 @@ void test_standalone_programs() {
     build("mesh", viewer_src::mesh_vert, mesh_fragment.c_str());
 
     // The shadow programs are only there where enhanced rendering can run.
-    if (openrac::gl::enhanced_rendering_available()) {
+    if (openrac::renderer::enhanced_rendering_available()) {
         test_shadow_solid();
     }
 
-    // The static layers' opaque pass (scene/level_renderer.cpp, m_solid).
+    // The static layers' opaque pass (polaris/features/scene/level_renderer.cpp, m_solid).
     std::string solid(mesh_fragment);
 
     solid.insert(solid.find('\n') + 1, "#define OPENRAC_SOLID 1\n");
@@ -671,28 +614,20 @@ void test_standalone_programs() {
 // Checks the constant pass and the bytecode of fixed programs, then builds every standalone program
 // on the test's context.
 int main() {
-    test_trace_snapshot();
-    test_translation();
     test_shader_constants();
-#ifdef OPENRAC_VULKAN
     test_specialised_bytecode();
     test_probe_call_placement();
-#endif
     openrac::test::GlContext context;
     std::string why;
 
     // Without a context nothing can be built, so the test is skipped unless it already failed.
     if (!context.open(why)) {
-        std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
+        std::printf("SKIP: no Vulkan device: %s\n", why.c_str());
         return openrac::test::failures() == 0 ? openrac::test::kSkip : openrac::test::result();
     }
-#ifdef OPENRAC_VULKAN
-    // On Vulkan, FP16 arithmetic runs exactly when the device and the setting allow it.
-    if (openrac::gl::is_vulkan()) {
-        test_fp16_capability();
-        test_terrain_morph();
-    }
-#endif
+
+    test_fp16_capability();
+    test_terrain_morph();
     test_standalone_programs();
     test_multisampled();
 

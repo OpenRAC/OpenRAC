@@ -90,7 +90,6 @@ static void run_callbacks(uint32_t list, gaddr count_at, gaddr functions, gaddr 
             put_attachment_marker(anchor);
         }
 
-        rac2_strips_forget();
         GFN(void (*)(int), GREF(gaddr, functions + (gaddr)index * 4u))((int)argument);
 
         /* Subsequent callbacks can emit unrelated world-space geometry. */

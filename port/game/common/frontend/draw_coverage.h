@@ -2,10 +2,9 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Developer tools: what the game asked to draw that the port leaves undrawn (OPENRAC_DRAW_COVERAGE,
-// a JSON file). The port runs the game's own code, so each tick's display list holds every VU1
-// program the game starts, and the particle pool every particle: a program start that no renderer
-// of the port reads (only the effect strips' are), or a particle particle_quads leaves out, is
-// something missing from the picture. Counted per level, by the program's signature (its
+// a JSON file). The port's own code stands for every routine of the game that draws, so a VU1 program
+// left in a tick's display list, or a particle particle_quads leaves out, is something missing from
+// the picture. Counted per level, by the program's signature (its
 // microcode, its entry and the layout of the data unpacked for it) and by particle type, with the
 // game memory the data came from, so a missing effect can be traced back to the code that sent it
 // (port/tools/regress coverage merges the files of a run).
@@ -37,16 +36,8 @@ void unpack(
     std::span<const std::uint8_t> data
 );
 
-// A VIF MSCAL, MSCALF or MSCNT (`command`; `entry` its immediate); `drawn` when a renderer of the
-// port reads what it draws. The GS registers are those the DIRECT data before it left.
-void start(
-    std::uint32_t command,
-    std::uint32_t entry,
-    bool drawn,
-    std::uint64_t alpha,
-    std::uint64_t test,
-    std::uint64_t tex0
-);
+// A VIF MSCAL, MSCALF or MSCNT (`command`; `entry` its immediate): a program started.
+void start(std::uint32_t command, std::uint32_t entry);
 
 // A particle of `type` that particle_quads draws (`reason` empty) or leaves out (lines,
 // untextured, beyond), updated by `update` (the function and its name).

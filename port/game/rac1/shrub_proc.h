@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <vector>
 
 #include "game/common/profile.h"
+#include "game/common/scenery_sway.h"
 #include "game/rac1/game_state.h"
 
 namespace openrac::game::rac1 {
@@ -30,35 +30,13 @@ std::vector<host::ShrubDraw> shrub_proc(
     std::span<const std::uint8_t> ram, const GameAddresses& a, std::uint32_t class_table
 );
 
-// The class pointer table TieProc walks in the program loaded: `level` 0..18, or the boot
-// program's for any other.
-std::uint32_t tie_class_table(bool ntsc, int level);
+// TieProc's class record and its instances' 0x1C0-byte blocks (0x236694).
+inline constexpr host::TieSwayLayout kTieSway{
+    .mode = 0x24, .count = 0x26, .records = 0x28, .block_pointers = true, .block_size = 0x1C0
+};
 
-// The frame counter TieProc's and ShrubProc's wind reads in the program loaded: `level` 0..18, or the boot
-// program's for any other.
-std::uint32_t sway_frame_counter(bool ntsc, int level);
-
-// ShrubProc's wind lean for the frame (assets/geometry/shrub.h wind_sway), one per shrub instance
-// in the game's order, (0, 0) for one that stands still now; empty when no class of the level
-// sways or the shrub globals or `class_table` are not usable. `frame_counter` as
-// sway_frame_counter() gives it.
-std::vector<std::array<float, 2>> shrub_sway(
-    std::span<const std::uint8_t> ram,
-    const GameAddresses& a,
-    std::uint32_t class_table,
-    std::uint32_t frame_counter
-);
-
-// TieProc's wind lean for the frame (the same shear as the shrubs', its phase from the tie's block
-// address), one per tie in the game's order, (0, 0) for one that stands still now; empty when no
-// class of the level sways or the tie globals or `class_table` are not usable. `frame_counter` as
-// sway_frame_counter() gives it; `level` as for tie_class_table().
-std::vector<std::array<float, 2>> tie_sway(
-    std::span<const std::uint8_t> ram,
-    const GameAddresses& a,
-    std::uint32_t class_table,
-    std::uint32_t frame_counter,
-    int level
-);
+// Where the program loaded keeps what the wind reads: `level` 0..18, or the boot program's for any
+// other; `a` is that program's addresses.
+host::SwayAddresses sway_addresses(bool ntsc, int level, const GameAddresses& a);
 
 }  // namespace openrac::game::rac1

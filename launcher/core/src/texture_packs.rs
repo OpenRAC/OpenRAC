@@ -10,7 +10,7 @@
 //! ```text
 //! <data>/texture_packs/<id>/            the player's pack, which the game reads (id: rac2-ntsc)
 //! <data home>/texture_dumps/<id>/       the textures the game saved while dumping, sorted into
-//!     Interface/  Shared/  Planets/<planet>/    (port/renderer/textures/texture_pack.cpp)
+//!     Interface/  Shared/  Planets/<planet>/    (port/polaris/assets/textures/texture_pack.cpp)
 //! <data home>/texture_dumps/<id>.dumping   there while "Save the game's textures" is on
 //! ```
 //!
@@ -46,7 +46,7 @@ const MAX_PICTURE: u64 = 128 * 1024 * 1024;
 const PNG_MAGIC: &[u8] = b"\x89PNG\r\n\x1a\n";
 /// The kinds of still picture a pack holds, by file extension.
 const STILL_KINDS: &[&str] = &["png", "ktx2", "svg"];
-/// The largest SVG (port/renderer/textures/pack_pictures.h, kMaxSvgBytes).
+/// The largest SVG (port/polaris/assets/textures/pack_pictures.h, kMaxSvgBytes).
 const MAX_SVG: usize = 16 * 1024 * 1024;
 /// A pack's fonts for SVG text: `fonts/<family>.ttf` or `.otf` (pack_pictures.h, add_svg_fonts).
 const FONTS: &str = "fonts";

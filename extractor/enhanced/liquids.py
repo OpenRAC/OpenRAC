@@ -12,7 +12,7 @@ c/7, right = corner 3 + (corner 2 - corner 3) x c/7. Read in level 14 (Aranos pr
 running game's memory: the corners and heights match the six surfaces it drew.
 
 Nothing is derived here but the layout; whether a surface emits light is the reviewed list in
-port/enhanced/lighting/profiles/rac2-ntsc/liquids.json, by the exported effect texture's SHA-256.
+port/polaris/enhanced/lighting/profiles/rac2-ntsc/liquids.json, by the exported effect texture's SHA-256.
 """
 
 import hashlib
@@ -150,7 +150,7 @@ def average_colour(pixels: bytes, palette: bytes, tint: float) -> list[float]:
 # The strip's first layer is effect texture 0x16, white, tinted by the pvar's first colour (bytes 0
 # to 3, 0x80 = 1.0) towards its last (the alpha byte 3's 0x80 bit picks the TEST: 0x5310B, as Going
 # Commando's Dobbo water, when it is set); so a surface looks the colour its pvar names, and that is
-# what the reviewed list (port/enhanced/lighting/profiles/rac3-pal/liquids.json) names it by: its
+# what the reviewed list (port/polaris/enhanced/lighting/profiles/rac3-pal/liquids.json) names it by: its
 # first colour word. Read in level 14 against a running game's memory: its pool's 23 points are path
 # 121 of the file, and the window draws it before the mobys as five strips of 23 vertices.
 RAC3_SURFACE_CLASS = 6576

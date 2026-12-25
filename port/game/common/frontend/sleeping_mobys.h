@@ -42,7 +42,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "scene/moby_pose.h"
+#include "polaris/features/scene/moby_pose.h"
 
 namespace openrac::frontend {
 

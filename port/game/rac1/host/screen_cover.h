@@ -51,17 +51,6 @@ int rac1_cover_fill_depth(
     unsigned writes
 );
 
-/* Emits opaque black letterbox bars for an already updated retail height in 0..24 game pixels.
- * Returns 0 for an invalid view/height; does not update the game's enable flag, height or clock. */
-int rac1_cover_letterbox(const rac1_cover_view* view, int height);
-
-/* The same bars at `depth` of a `depth_bits`-bit buffer, compared by `depth_test` and written with
- * every colour channel, as the retail bar's own packet draws them. Returns 1 when both were drawn,
- * 0 when the caller must keep its packet (invalid view or height, no window). */
-int rac1_cover_letterbox_depth(
-    const rac1_cover_view* view, int height, uint32_t depth, int depth_bits, int depth_test
-);
-
 /* Clears only depth of an explicitly owned whole target, leaving colour and alpha untouched.
  * Returns 1 for a full or empty clip; 0 for invalid views, partial clips or picture-only scope,
  * which the existing Clear API cannot represent. No retail clear site is implied by this helper. */

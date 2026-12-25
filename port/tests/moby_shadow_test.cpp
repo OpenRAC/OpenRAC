@@ -10,7 +10,7 @@
 #include <cstring>
 #include <vector>
 
-#include "scene/moby_shadow.h"
+#include "polaris/features/scene/moby_shadow.h"
 #include "tests/check.h"
 
 using namespace openrac;

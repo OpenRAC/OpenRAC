@@ -23,17 +23,17 @@
 #include "common/log.h"
 #include "common/slow_cpu.h"
 #include "debug/menu_ui.h"
-#include "enhanced/fsr3/fsr3.h"
 #include "frontend.h"
 #include "game/common/frontend/active_input.h"
 #include "mod_touch.h"
 #include "mods.h"
 #include "openrac/game_host.h"
 #include "options_menu.h"
-#include "renderer/gl/gl.h"
-#include "renderer/textures/pcsx2_pack.h"
-#include "renderer/textures/texture_pack.h"
-#include "renderer/ui/menu_icons.h"
+#include "polaris/assets/textures/pcsx2_pack.h"
+#include "polaris/assets/textures/texture_pack.h"
+#include "polaris/core/settings/enhanced_rendering.h"
+#include "polaris/enhanced/fsr3/fsr3.h"
+#include "polaris/features/ui/menu_icons.h"
 #include "settings.h"
 
 #pragma clang diagnostic error "-Wswitch"
@@ -81,8 +81,8 @@ void changed() {
 // Whether the enhanced graphics' own rows can be used now: built and started with Vulkan. Classic
 // needs nothing more; bounced light also needs the level's lighting (bounced_light_available).
 bool enhanced_ready() {
-    return kEnhancedBuilt && gl::enhanced_rendering_enabled() && gl::enhanced_rendering_available()
-           && enhanced_graphics_available();
+    return kEnhancedBuilt && renderer::enhanced_rendering_enabled()
+           && renderer::enhanced_rendering_available() && enhanced_graphics_available();
 }
 
 // Its rows past the main switch: with it on.
@@ -191,15 +191,9 @@ const char* enhanced_reason() {
     }
 
     // Switched off in the launcher's Mods page.
-    if (!gl::enhanced_rendering_enabled()) {
+    if (!renderer::enhanced_rendering_enabled()) {
         return "Off. Switch it on under Mods in the launcher: bounced light, modern shadows and "
                "ambient occlusion, from the game's next start.";
-    }
-
-    // Started with OpenGL, which has no enhanced renderer.
-    if (!gl::enhanced_rendering_available()) {
-        return "It needs the Vulkan renderer, and this run draws with OpenGL. Vulkan 1.3 could not "
-               "start on this device or driver.";
     }
 
     // The level's lighting has not been prepared by the launcher: Classic only.
@@ -293,12 +287,6 @@ std::optional<Item> frame_item(Id id, std::uint8_t /*where*/) {
 
     // One case an entry of this part; an entry with nothing of its own returns the default Item.
     switch (id) {
-        case Id::FrameCap:
-            it = row_choice(kFrameCap);
-            it.shown = set.frame_rate == settings::FrameRate::Capped;
-            it.can_lower = set.frame_cap > settings::kFrameCapMin;
-            it.can_raise = set.frame_cap < settings::kFrameCapMax;
-            return it;
         case Id::VSync:
             return row_choice(kVSync);
         case Id::FrameCounter:
@@ -361,7 +349,6 @@ std::optional<Item> hdr_item(Id id, std::uint8_t /*where*/) {
             it.on = set.responsive_controls;
             return it;
         case Id::GpuBreadcrumbs:
-            it.shown = gl::is_vulkan();
             it.on = set.gpu_breadcrumbs;
             return it;
         // An entry of another part.
@@ -529,7 +516,7 @@ std::optional<Item> enhanced_look_item(Id id, std::uint8_t /*where*/) {
             it.can_raise = set.temporal_sharpness < 0.975f;
             return it;
         case Id::MotionBlur:
-            // In the upscaler's module (enhanced/fsr3), even with upscaling off.
+            // In the upscaler's module (polaris/enhanced/fsr3), even with upscaling off.
             it.shown = enhanced_on() && enhanced::Fsr3::available();
             it.on = set.motion_blur;
             return it;
@@ -576,11 +563,11 @@ std::optional<Item> enhanced_pages_item(Id id, std::uint8_t /*where*/) {
 
             return it;
         case Id::EnhancedAdvanced:
-            it.shown = gl::enhanced_rendering_available();
+            it.shown = renderer::enhanced_rendering_available();
             it.on = s.enhanced_settings;
             return it;
         case Id::EnhancedMaterials:
-            it.shown = gl::enhanced_rendering_available();
+            it.shown = renderer::enhanced_rendering_available();
             it.on = s.material_settings;
             return it;
         // An entry of another part.
@@ -871,7 +858,6 @@ ItemPart item_part(Id id) {
         case Id::LiveMapBackdrop:
         case Id::FrameRate:
             return &screen_item;
-        case Id::FrameCap:
         case Id::VSync:
         case Id::FrameCounter:
         case Id::FrameCounterPlace:
@@ -1116,7 +1102,7 @@ std::optional<bool> screen_act(Id id, int by) {
     }
 }
 
-// Does what entry `id` of the frame cap, the counter and HDR does (act); nothing for an entry of
+// Does what entry `id` of VSync, the counter and HDR does (act); nothing for an entry of
 // another part.
 std::optional<bool> frame_act(Id id, int by) {
     using namespace options_menu;
@@ -1124,9 +1110,6 @@ std::optional<bool> frame_act(Id id, int by) {
 
     // One case an entry of this part: true when the menu closes for it.
     switch (id) {
-        case Id::FrameCap:
-            change_setting(kFrameCap, by);
-            return false;
         case Id::VSync:
             change_setting(kVSync, by);
             return false;
@@ -1611,7 +1594,6 @@ ActPart act_part(Id id) {
         case Id::LiveMapBackdrop:
         case Id::FrameRate:
             return &screen_act;
-        case Id::FrameCap:
         case Id::VSync:
         case Id::FrameCounter:
         case Id::FrameCounterPlace:

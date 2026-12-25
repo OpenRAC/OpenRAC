@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// HDR output's encode pass (renderer/vulkan/presentation/hdr_output.cpp, shaders/hdr_encode.comp)
+// HDR output's encode pass (polaris/backends/vulkan/presentation/hdr_output.cpp, shaders/hdr_encode.comp)
 // against its CPU arithmetic (common/hdr.h). A swapchain cannot be read back and the test machine
-// has no HDR screen, so vkgl::test_hdr_encode runs the pass on the default framebuffer into a
+// has no HDR screen, so vk::test_hdr_encode runs the pass on the default framebuffer into a
 // stand-in of the screen's image, HDR10 and scRGB, and the test compares every pixel, turned the
 // right way up, with hdr::encode of the bytes the window reads back.
 //
@@ -19,11 +19,11 @@
 #include <vector>
 
 #include "common/hdr.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/gl/shader.h"
-#include "renderer/vulkan/vkgl.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/shader.h"
 #include "tests/check.h"
+#include "tests/gl_calls/gl_calls.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 
@@ -200,17 +200,17 @@ void test_encode(
 ) {
     std::vector<std::uint8_t> screen;
 
-    CHECK(openrac::vkgl::test_hdr_encode(output, levels, g_width, g_height, screen, false, source));
+    CHECK(openrac::vk::test_hdr_encode(output, levels, g_width, g_height, screen, false, source));
     std::vector<std::uint8_t> staged;
 
-    CHECK(openrac::vkgl::test_hdr_encode(output, levels, g_width, g_height, staged, true, source));
+    CHECK(openrac::vk::test_hdr_encode(output, levels, g_width, g_height, staged, true, source));
     CHECK(screen == staged);
     // Through a half-float image and a blit (a screen format the pass cannot store): the same
     // picture, to one 10-bit step.
     std::vector<std::uint8_t> blitted;
 
     CHECK(
-        openrac::vkgl::test_hdr_encode(
+        openrac::vk::test_hdr_encode(
             output, levels, g_width, g_height, blitted, false, source, true
         )
     );
@@ -239,7 +239,7 @@ void test_scaled() {
     std::vector<std::uint8_t> screen;
     const hdr::Levels levels{203.0f, 1000.0f, {}};
 
-    CHECK(openrac::vkgl::test_hdr_encode(hdr::Output::Hdr10, levels, 96, 80, screen));
+    CHECK(openrac::vk::test_hdr_encode(hdr::Output::Hdr10, levels, 96, 80, screen));
 
     // The pixel read below would be out of range in a screen of the wrong size.
     if (screen.size() != std::size_t{96} * 80 * 4) {
@@ -341,7 +341,7 @@ void test_the_float_frame_clamps(
     openrac::renderer::FrameBuffer frame;
 
     CHECK(frame.create(4, 4, error, 1, false, true) && frame.float_colour());
-    openrac::vkgl::clamp_colour_writes(frame.id());
+    openrac::vk::clamp_colour_writes(frame.id());
     // A colour past both ends, written as it is: clamped.
     fill(frame, shader, {2.0f, 0.5f, -1.0f, 3.0f}, false);
     CHECK(near4(first_pixel(frame), {1.0f, 0.5f, 0.0f, 1.0f}));
@@ -391,7 +391,7 @@ void test_other_targets_take_what_they_are_given(
     CHECK(sdr_bytes.size() == 64 && sdr_bytes[0] == 255 && sdr_bytes[2] == 128);
 }
 
-// The HDR frame (vkgl.h, hdr_frame): in half floats with clamp_colour_writes, a draw's own colour
+// The HDR frame (vk.h, hdr_frame): in half floats with clamp_colour_writes, a draw's own colour
 // is clamped to 0..1 as an 8-bit frame clamps it, and only blending's sums go above 1. Without the
 // clamp a float target keeps what it is given; an 8-bit one stops at 1.
 void test_float_frame() {
@@ -530,8 +530,8 @@ int main() {
     openrac::test::GlContext context;
     std::string error;
 
-    // No Vulkan here (or it fell back to OpenGL): nothing of the backend to test.
-    if (!context.open(error, g_width, g_height) || !openrac::vkgl::active()) {
+    // No Vulkan here: nothing of the backend to test.
+    if (!context.open(error, g_width, g_height) || !openrac::vk::active()) {
         std::printf("SKIP: Vulkan unavailable: %s\n", error.c_str());
         return openrac::test::kSkip;
     }
@@ -560,8 +560,8 @@ int main() {
     test_float_frame();
     test_look();
     // Without an HDR request the screen is sent SDR, and a hidden window has no HDR to offer.
-    CHECK(openrac::vkgl::hdr_output() == hdr::Output::Sdr);
-    CHECK(openrac::vkgl::submission_counters().validation_errors == 0);
+    CHECK(openrac::vk::hdr_output() == hdr::Output::Sdr);
+    CHECK(openrac::vk::submission_counters().validation_errors == 0);
 
     return openrac::test::result();
 }

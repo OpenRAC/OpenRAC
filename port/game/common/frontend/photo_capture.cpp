@@ -10,9 +10,10 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <utility>
 
 #include "common/log.h"
-#include "renderer/frame/colour_transfer.h"
+#include "polaris/gpu/framebuffer.h"
 
 namespace openrac::frontend {
 namespace {
@@ -49,7 +50,9 @@ void capture_photo(const renderer::FrameBuffer& frame, const PhotoShot& shot) {
     renderer::ui::photo_look::apply_to(g_copy.id(), width, height, 0, 0, width, height, shot.look);
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * height * 4);  // RGBA
 
-    renderer::read_colour(g_copy.id(), width, height, pixels);
+    renderer::gpu::read(
+        g_copy.id(), {.width = width, .height = height}, std::as_writable_bytes(std::span(pixels))
+    );
     // The photo: its size from the frame's middle (never more than the frame), OpenGL's rows
     // turned top first.
     PhotoCapture capture;
@@ -62,7 +65,7 @@ void capture_photo(const renderer::FrameBuffer& frame, const PhotoShot& shot) {
 
     capture.rgba.resize(static_cast<std::size_t>(capture.width) * capture.height * 4);
 
-    // Each kept row, from the top: GL's row `height - 1 - y`.
+    // Each kept row, from the top: OpenGL's row `height - 1 - y`.
     for (int y = 0; y < capture.height; ++y) {
         const int from = height - 1 - (top + y);
 

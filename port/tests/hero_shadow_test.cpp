@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The hero's shadow (scene/hero_shadow.h): the blend between the grounded and the airborne
+// The hero's shadow (polaris/features/scene/hero_shadow.h): the blend between the grounded and the airborne
 // direction over time, when the hero counts as airborne, and, with a GL context (any argument),
 // what the shadow darkens on a synthetic plane. Expected values come from the test's own
 // arithmetic and from comparing frames drawn with and without the shadow.
@@ -9,13 +9,14 @@
 #include <cstring>
 #include <numbers>
 
-#include "enhanced/tests/gpu_probe_fixture.h"
-#include "enhanced/tests/probe_fixture.h"
-#include "enhanced/viewer/scene_lighting.h"
-#include "renderer/gl/gl.h"
-#include "scene/hero_shadow.h"
-#include "scene/level_renderer.h"
+#include "polaris/enhanced/tests/gpu_probe_fixture.h"
+#include "polaris/enhanced/tests/probe_fixture.h"
+#include "polaris/enhanced/viewer/scene_lighting.h"
+#include "polaris/features/scene/hero_shadow.h"
+#include "polaris/features/scene/layer_renderer.h"
+#include "polaris/features/scene/level_renderer.h"
 #include "tests/check.h"
+#include "tests/gl_calls/gl_calls.h"
 #include "tests/renderer_gl_context.h"
 
 using namespace openrac;
@@ -121,12 +122,15 @@ void test_airborne_and_projection() {
 
     const renderer::Vec3 planet{500, 200, 500};
     const auto side = scene::hero_shadow_projection({532, 200, 500}, {-1, 0, -1}, 1.f, planet);
+
     CHECK((side.direction == renderer::Vec3{-1, 0, 0}));
     CHECK((side.receiver_up == renderer::Vec3{1, 0, 0}));
     const auto radial = renderer::transform_point(side.matrix, {530, 200, 500});
+
     CHECK(std::abs(radial[0]) < 1e-5f && std::abs(radial[1]) < 1e-5f);
 
     const auto underside = scene::hero_shadow_projection({500, 200, 468}, {0, 0, -1}, .5f, planet);
+
     CHECK((underside.direction == renderer::Vec3{0, 0, 1}));
 
     const renderer::Vec3 ship{100, 200, 300};

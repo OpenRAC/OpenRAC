@@ -1,0 +1,31 @@
+# The render features of each game and how far the port draws them (README.md).
+# game	feature	source	status	where
+# source: data (the extractor counts it per level), proc (a game proc changes it each frame), gs (a GS rule).
+# status: drawn, partial (drawn, not as the PS2 does), missing, off (left out on purpose), unknown (not checked yet).
+rac1	shrub_billboard	data	drawn	polaris/features/scene/level_instances.cpp (ShrubProc's choices)
+rac1	moby_glow	data	drawn	polaris/shaders/viewer/mesh.frag glow pass
+rac1	moby_metal	data	partial	polaris/features/scene/chrome_geometry.cpp (sphere map approximation)
+rac1	tie_sway	proc	drawn	game/rac1/profile.cpp scenery_sway (TieProc)
+rac1	shrub_sway	proc	drawn	game/rac1/profile.cpp scenery_sway (ShrubProc)
+rac1	aa_blur	gs	off	game/rac1/host/screen_fade.c (no small AA buffer with a window)
+rac2	shrub_billboard	data	drawn	polaris/features/scene/level_instances.cpp
+rac2	moby_glow	data	drawn	polaris/shaders/viewer/mesh.frag glow pass (glow tail vertices)
+rac2	moby_metal	data	partial	polaris/features/scene/chrome_geometry.cpp (sphere map approximation)
+rac2	tie_multipass	data	drawn	extractor/ties.py second pass (multipass layer)
+rac2	tie_sway	proc	drawn	game/rac2/profile.cpp scenery_sway (TieProc)
+rac2	shrub_sway	proc	drawn	game/rac2/profile.cpp scenery_sway (ShrubProc)
+rac3	shrub_billboard	data	drawn	polaris/features/scene/level_instances.cpp
+rac3	moby_glow	data	drawn	polaris/shaders/viewer/mesh.frag glow pass
+rac3	moby_metal	data	partial	polaris/features/scene/chrome_geometry.cpp (sphere map approximation)
+rac3	tie_multipass	data	drawn	extractor/ties.py second pass (multipass layer)
+rac3	tie_sway	proc	drawn	game/rac3-pal/profile.cpp scenery_sway (TieProc)
+rac3	shrub_sway	proc	drawn	game/rac3-pal/profile.cpp scenery_sway (ShrubProc)
+all	tie_second_list_aref	gs	missing	polaris/features/world/gs_pass.h kTieSecondList (AREF 0x40, no user)
+all	alpha_0x44_above_one	gs	missing	needs the destination colour (plan record rule 3)
+all	disc_mips	gs	missing	the port makes its own mips (texture_pool.cpp); user decision D-1
+all	gs_2d_region_repeat	gs	missing	polaris/README.md, Placeholders and gaps
+all	gs_2d_csm2	gs	missing	polaris/README.md, Placeholders and gaps
+all	gs_2d_partial_fbmsk	gs	missing	polaris/README.md, Placeholders and gaps
+all	gs_2d_date	gs	missing	polaris/README.md, Placeholders and gaps
+all	gs_2d_dither	gs	missing	polaris/README.md, Placeholders and gaps
+all	gs_2d_aa1	gs	missing	polaris/README.md, Placeholders and gaps

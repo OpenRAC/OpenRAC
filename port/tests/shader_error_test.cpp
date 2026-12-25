@@ -11,12 +11,12 @@
 #include <string>
 #include <vector>
 
-#include "renderer/frame/colour_graph_backend.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/shader.h"
-#include "renderer/ui/backdrop_blur_sources.h"
-#include "renderer/vulkan/pipelines/error_shader.h"
-#include "renderer/vulkan/vkgl.h"
+#include "polaris/backends/vulkan/pipelines/error_shader.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/frame/colour_graph_backend.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/shader.h"
+#include "polaris/features/ui/backdrop_blur_sources.h"
 #include "renderer_shaders.h"
 #include "tests/check.h"
 #include "tests/graph_fixture.h"
@@ -52,10 +52,10 @@ void test_removed_fragment_resources(
     const renderer::FrameBuffer& target, const std::string& fragment
 ) {
     const std::string vertex = shader_sources::renderer_ui_backdrop_blur::kVertex;
-    vkgl::CompiledProgram fallback;
+    vk::CompiledProgram fallback;
 
-    CHECK(vkgl::load_error_shader(vertex, fallback));
-    CHECK(fallback.fallback == vkgl::GraphicsFallback::Vertex);
+    CHECK(vk::load_error_shader(vertex, fallback));
+    CHECK(fallback.fallback == vk::GraphicsFallback::Vertex);
     // This vertex declares no resources; the packaged blur fragment owns all of them.
     CHECK(fallback.default_binding == -1);
     CHECK(fallback.blocks.empty() && fallback.storage.empty());
@@ -143,22 +143,20 @@ void test_vertex_interface() {
     const std::string vertex = renderer::shaders::debug_lines_vert;
     const std::string fragment = renderer::shaders::debug_lines_frag;
 
-    vkgl::CompiledProgram original;
-    vkgl::CompiledProgram fallback;
+    vk::CompiledProgram original;
+    vk::CompiledProgram fallback;
 
     CHECK(
-        vkgl::decode_program(
-            vkgl::builtin_shader_package().find(
-                vkgl::shader_key("program", {vertex, fragment, {}})
-            ),
+        vk::decode_program(
+            vk::builtin_shader_package().find(vk::shader_key("program", {vertex, fragment, {}})),
             original
         )
     );
-    CHECK(vkgl::load_error_shader(vertex, fallback));
-    CHECK(fallback.fallback == vkgl::GraphicsFallback::Vertex);
+    CHECK(vk::load_error_shader(vertex, fallback));
+    CHECK(fallback.fallback == vk::GraphicsFallback::Vertex);
     CHECK(fallback.vertex == original.vertex);
     fallback.fragment = original.fragment;
-    CHECK(vkgl::encode_program(fallback) == vkgl::encode_program(original));
+    CHECK(vk::encode_program(fallback) == vk::encode_program(original));
 }
 
 // Renders the checkerboard only inside the translated triangle, using its real camera uniform.
@@ -223,7 +221,7 @@ void test_restored_mask(const renderer::FrameBuffer& target) {
 
 // Exercises both substitutions, removed fragment reads and a real depth-only graph declaration.
 void test_fallback_rendering(renderer::Shader& fullscreen, const std::string& unknown) {
-    CHECK(vkgl::error_shader_available());
+    CHECK(vk::error_shader_available());
     test_vertex_interface();
     std::string error;
     renderer::FrameBuffer target;
@@ -256,17 +254,17 @@ int run_tests(int argc) {
     std::string error;
 
     // Without a Vulkan context there is nothing to render; ctest counts the run as skipped.
-    if (!context.open(error) || !gl::is_vulkan()) {
+    if (!context.open(error)) {
         std::printf("SKIP: Vulkan context unavailable: %s\n", error.c_str());
         return test::kSkip;
     }
 
-    const auto before = vkgl::submission_counters();
+    const auto before = vk::submission_counters();
     // Deliberately invalid sources must reach substitution without invoking a compiler.
     const std::string unknown = "#version 410 core\nmissing_shader_for_error_test";
 
-    CHECK(vkgl::check_stage(true, unknown, error) == (argc == 1));
-    CHECK(vkgl::check_stage(false, unknown, error) == (argc == 1));
+    CHECK(vk::check_stage(true, unknown, error) == (argc == 1));
+    CHECK(vk::check_stage(false, unknown, error) == (argc == 1));
     renderer::Shader fullscreen;
     const bool linked = fullscreen.build("missing graphics", unknown, unknown, error);
 
@@ -274,7 +272,7 @@ int run_tests(int argc) {
     if (argc > 1) {
         CHECK(!linked);
         CHECK(error.find("missing packaged Vulkan shader") != std::string::npos);
-        CHECK(vkgl::submission_counters().shader_compiles == before.shader_compiles);
+        CHECK(vk::submission_counters().shader_compiles == before.shader_compiles);
         return test::result();
     }
 
@@ -287,9 +285,9 @@ int run_tests(int argc) {
     }
 
     test_fallback_rendering(fullscreen, unknown);
-    CHECK(vkgl::submission_counters().shader_compiles == before.shader_compiles);
-    CHECK(vkgl::submission_counters().shader_package_misses > before.shader_package_misses);
-    CHECK(vkgl::submission_counters().validation_errors == before.validation_errors);
+    CHECK(vk::submission_counters().shader_compiles == before.shader_compiles);
+    CHECK(vk::submission_counters().shader_package_misses > before.shader_package_misses);
+    CHECK(vk::submission_counters().validation_errors == before.validation_errors);
 
     return test::result();
 }

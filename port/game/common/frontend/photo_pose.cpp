@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "openrac/memory.h"
-#include "scene/moby_pose.h"
+#include "polaris/features/scene/moby_pose.h"
 
 namespace openrac::frontend {
 namespace {
@@ -85,7 +85,7 @@ std::optional<std::size_t> hero_of(const Kept& kept) {
 // The hero's class's sequence `sequence`: its address and its frame count.
 std::optional<std::pair<std::uint32_t, int>> sequence_of(std::uint32_t hero, int sequence) {
     const auto bytes = ram();
-    // The class is at moby +0x24 (seen in game code: MobyAnimEval, scene/moby_pose.h); its sequence
+    // The class is at moby +0x24 (seen in game code: MobyAnimEval, polaris/features/scene/moby_pose.h); its sequence
     // count is the byte at +0x0C, its sequence table at +0x48 (assumed).
     const std::uint32_t cls = read<std::uint32_t>(bytes, hero + 0x24) & kAddress;
 

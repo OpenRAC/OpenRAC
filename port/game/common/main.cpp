@@ -75,8 +75,6 @@
 #ifdef OPENRAC_VOICE
 #include "debug/voice.h"
 #endif
-#include "enhanced/renderer/fur.h"
-#include "enhanced/viewer/probe_lighting.h"
 #include "frontend.h"
 #include "frontend/mod_media.h"
 #include "game/common/profile.h"
@@ -87,11 +85,13 @@
 #include "platform/launcher_session.h"
 #include "platform/pump.h"
 #include "platform/window.h"
-#include "renderer/gl/gl.h"
-#include "renderer/textures/pack_pictures.h"
-#include "renderer/textures/pcsx2_pack.h"
-#include "renderer/textures/texture_pack.h"
-#include "scene/moby_pose.h"
+#include "polaris/assets/textures/pack_pictures.h"
+#include "polaris/assets/textures/pcsx2_pack.h"
+#include "polaris/assets/textures/texture_pack.h"
+#include "polaris/core/settings/enhanced_rendering.h"
+#include "polaris/enhanced/renderer/fur.h"
+#include "polaris/enhanced/viewer/probe_lighting.h"
+#include "polaris/features/scene/moby_pose.h"
 #include "settings.h"
 #endif
 #if defined(OPENRAC_IOS)
@@ -109,7 +109,7 @@
 #include <stb_image_write.h>
 
 namespace {
-// A texture pack's PNGs (renderer/textures/texture_pack.h), read and written with stb.
+// A texture pack's PNGs (polaris/assets/textures/texture_pack.h), read and written with stb.
 template <bool GsAlpha>
 std::optional<openrac::renderer::Rgba8Image> texture_pack_load(const std::filesystem::path& file) {
     int w = 0;
@@ -174,7 +174,7 @@ bool texture_pack_save(
            != 0;
 }
 
-// A level's planet name for the dump's folders (renderer/textures/texture_pack.h): the game's own
+// A level's planet name for the dump's folders (polaris/assets/textures/texture_pack.h): the game's own
 // table, and the port's own worlds (frontend/world.cpp): the title screen's (99) and the flights
 // between planets (98, Going Commando's 95 to 97 and Up Your Arsenal's 92 to 97).
 std::string texture_pack_level_name(int level) {
@@ -196,7 +196,7 @@ std::string texture_pack_level_name(int level) {
     return name != nullptr ? name : "";
 }
 
-// A texture pack's animated GIF (renderer/textures/texture_pack.h): its frames and their delays,
+// A texture pack's animated GIF (polaris/assets/textures/texture_pack.h): its frames and their delays,
 // looped.
 std::optional<openrac::renderer::texture_pack::Animation> texture_pack_load_gif(
     const std::filesystem::path& file
@@ -574,11 +574,14 @@ void load_mods() {
         // Online play shows this name in the notice that asks the player to turn it off.
         const bool edited = std::filesystem::exists(g_options.mods / "packed.json");
         const std::string folder = edited ? "Edited levels" : g_options.mods.filename().string();
+
         host.overrides.emplace_back("game-data", folder.empty() ? "Game data overrides" : folder);
     }
+
     for (const auto& map : g_options.destinations) {
         host.overrides.emplace_back(map.id, map.name);
     }
+
     host.loaded_level = openrac_game_loaded_overlay;
     host.pad_hook = &openrac_game_pad_report_hook;
     host.scripts = openrac_game_script_binding();  // generated (sdk/tools/gen_binding.py), or none
@@ -1008,6 +1011,7 @@ void check_disc_files(const fs::path& iso, const fs::path& exe) {
     const std::string version = text.substr(start, text.find('"', start) - start);
     const std::string_view id = openrac_game.id;
     const std::size_t game_length = std::strlen(openrac_game.game);
+
     // "rac2-ntsc" is the extractor's "rac2/ntsc".
     const std::string wanted =
         std::format("{}/{}", openrac_game.game, id.substr(std::min(id.size(), game_length + 1)));
@@ -1170,11 +1174,11 @@ void load_settings() {
 void choose_enhanced_rendering() {
     // Purist mode disables game modifications. The renderer and texture packs stay independent.
     if (settings::get().enhanced_rendering) {
-        gl::set_enhanced_rendering(true);
+        renderer::set_enhanced_rendering(true);
     }
 
     // The fur view and the light probes exist only with enhanced rendering.
-    if (gl::enhanced_rendering_enabled()) {
+    if (renderer::enhanced_rendering_enabled()) {
         // A fur diagnostic from the start, for hidden runs (the drawer's Diagnostics
         // otherwise).
         enhanced::set_fur_debug_view(

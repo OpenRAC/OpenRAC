@@ -14,13 +14,10 @@
  * In a picture wider than 4:3 (the player's Picture setting) the window's sides are filled as Going
  * Commando's are behind its title (rac2/host/picture.c): the picture shrunk, blurred and darkened
  * (the backdrop, openrac_frame_picture_set), over the whole window under the picture.
- *
- * A movie's frame (rac3_picture_record, from movie.c) still goes as the older record of a picture
- * the window holds, until the movies move to the recorder (P2). */
+ */
 #include <stdint.h>
 #include <string.h>
 
-#include "../../common/lib/ui_quad.h"
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -35,32 +32,12 @@ long long func_003A9830__frontbin__game(int pixels, int frame, int width, int he
 /* The display list's cursor the boot program's routine writes its transfers at (a level's copy
  * writes the level's: ui2d.h). */
 #define LIST_CURSOR RAC3_ADDR(0x001DA050u)
-/* The front end's register packet (A+D): XYOFFSET_1 at +0x50, the offset the menu's 2D is drawn
- * with (0x7000, 0x7200 in 12.4). */
-#define FRONT_END_REGS RAC3_ADDR(0x00142120u)
-
-/* The block the window keeps the picture at: one no game texture can start at in that shape (a
- * 512-wide picture from 0x3F00 would run past the GS's 4 MB), so it is never an upload of the
- * game's; the frame's own block (0x1E00) is where the game draws the frame. */
-#define PICTURE_BLOCK 0x3F00
-
 /* The backdrop: the picture an eighth the size each way, blurred and darkened (BACKDROP_LIGHT of
- * 256), kept at a block of its own past the picture's, which no game texture can start at either
- * (64 x 64 texels from 0x3FE0 would run past the GS's 4 MB). */
-#define BACKDROP_BLOCK 0x3FE0
+ * 256). */
 #define BACKDROP_SHRINK 8
 #define BACKDROP_WIDTH (512 / BACKDROP_SHRINK)
 #define BACKDROP_HEIGHT (448 / BACKDROP_SHRINK)
 #define BACKDROP_LIGHT 224
-
-/* Markers in the display list (renderer::GifInterpreter::kWholeMarker): between `| 1` and `| 0`
- * the draws span the whole window instead of keeping their shape in its middle. */
-#define WHOLE_MARKER (0x5754ull << 48)
-
-/* The picture the window holds: its block, a hash of its pixels, and whether a frame used it. */
-static int s_block = -1;
-static uint32_t s_hash;
-static int s_used;
 
 /* The backdrop the window holds, made from the picture whose hash it was (s_backdrop_hash), and its
  * rows. */
@@ -182,60 +159,6 @@ static int make_backdrop(const uint8_t* from, int lines) {
     return rows;
 }
 
-/* A marker at the list's cursor: an A+D write of `value` to the NOP register, as openrac_ui_send
- * writes a record's. */
-static void put_marker(gaddr cursor, uint64_t value) {
-    const gaddr at = GREF(gaddr, cursor);
-
-    GREF(uint32_t, at + 0) = 0x10000002u;
-    GREF(uint32_t, at + 4) = 0;
-    GREF(uint32_t, at + 8) = 0;
-    GREF(uint32_t, at + 12) = 0x50000002u;
-    GREF(uint64_t, at + 16) = 1ull | (1ull << 15) | (1ull << 60);
-    GREF(uint64_t, at + 24) = 0xEull;
-    GREF(uint64_t, at + 32) = value;
-    GREF(uint64_t, at + 40) = 0x7Full;
-    GREF(gaddr, cursor) = at + 48;
-}
-
-/* One side of the backdrop, a band of the whole window from `outer` to `seam` (16ths of the chip's
- * pixels): the backdrop's texels from `far` (at the window's side, dim) to `edge` (at the
- * picture's side, lit), 16ths of a texel, shaded between them. */
-static void draw_side(gaddr cursor, int outer, int seam, int far, int edge, int top, int bottom) {
-    openrac_game_ui_rect q;
-
-    memset(&q, 0, sizeof q);
-    openrac_ui_rect(&q, outer, top, seam, bottom, far, 8, edge, (s_backdrop_rows << 4) - 8);
-    q.tex0 = (uint64_t)BACKDROP_BLOCK | ((uint64_t)(BACKDROP_WIDTH / 64) << 14) | (6ull << 26)
-             | (6ull << 30) | (1ull << 34);
-    q.flags = 4u | 16u | 32u; /* a colour a corner, clamped, shaded */
-    q.clamp = 1u | (1u << 2);
-    q.corners[0] = q.corners[2] = 0x80383838u; /* the window's side */
-    q.corners[1] = q.corners[3] = 0x80808080u; /* the picture's */
-    openrac_ui_send(&q, cursor);
-}
-
-/* The window's sides past the picture (x0 to x1, y0 to y1), the window `wider` times the
- * picture's width: on each side the backdrop's outer texels drawn out to the window's side, as the
- * whole window's. In whole-window coordinates the picture's own 512 pixels span the window, so each
- * side is (1 - 1 / wider) / 2 of them. */
-static void draw_sides(gaddr cursor, float wider, int x0, int x1, int y0, int y1) {
-    const int band = (int)((float)((x1 - x0) / 2) * (1.0f - 1.0f / wider));
-    const int texels = BACKDROP_WIDTH << 4;
-
-    put_marker(cursor, WHOLE_MARKER | 1u);
-    draw_side(cursor, x0, x0 + band, 8 + 2 * 16, 8, y0, y1);
-    draw_side(cursor, x1, x1 - band, texels - 8 - 2 * 16, texels - 8, y0, y1);
-    put_marker(cursor, WHOLE_MARKER);
-}
-
-/* The picture as a record in the list whose cursor is at `cursor` (and, in a wider picture, its
- * backdrop's sides), its TEX0 in *tex0_out. False when it is not one the port draws, or the 2D layer
- * is replayed: the caller runs the game's routine. */
-static int draw_picture_rgba(
-    gaddr cursor, const uint8_t* rgba, int frame, int width, int height, uint64_t* tex0_out
-);
-
 /* A picture's backdrop for a window wider than the picture: the port's picture id it is kept at. */
 #define BACKDROP_PICTURE 0x52330002u
 
@@ -283,90 +206,6 @@ static int draw_picture(
     return 1;
 }
 
-/* The picture from `rgba` (the port's memory or game memory) as the frame's record. */
-static int draw_picture_rgba(
-    gaddr cursor, const uint8_t* rgba, int frame, int width, int height, uint64_t* tex0_out
-) {
-    /* A picture larger than the GS's 1024 x 1024 texture limit is left to the game's routine. */
-    if (width <= 0 || height <= 0 || width > 1024 || height > 1024) {
-        return 0;
-    }
-
-    const uint64_t tex0 = picture_tex0((uint32_t)frame, width, height);
-    const uint32_t ofx = GREF(uint32_t, FRONT_END_REGS + 0x50u) & 0xFFFFu;
-    const uint32_t ofy = GREF(uint32_t, FRONT_END_REGS + 0x54u) & 0xFFFFu;
-    /* A full-width picture fills the frame's lines: the frame is centred on 2048, so it is twice
-     * (2048 - the offset) lines tall. The main menu's background is 416 lines, the NTSC frame's;
-     * PAL's frame is 448, and the picture drawn at its own size left a 32-line black band at the
-     * bottom (as the PAL disc itself does). Stretched over the frame it has the NTSC disc's shape
-     * on both. */
-    const int lines = (int)((0x8000u - ofy) >> 3);
-    const int shown = width == 512 && height < lines && lines <= 512 ? lines : height;
-    openrac_game_ui_rect q;
-
-    memset(&q, 0, sizeof q);
-    openrac_ui_rect(
-        &q,
-        (int)ofx,
-        (int)ofy,
-        (int)ofx + (width << 4),
-        (int)ofy + (shown << 4),
-        0,
-        0,
-        width << 4,
-        height << 4
-    );
-    q.rgba = 0x80808080u;
-    q.tex0 = (tex0 & ~0x3FFFull) | PICTURE_BLOCK;
-    q.flags = 2u | 16u;       /* a sprite, clamped */
-    q.clamp = 1u | (1u << 2); /* CLAMP_1: clamp both ways */
-
-    /* With no room in the list, the game's routine draws the picture. */
-    if (!openrac_ui_send(&q, cursor)) {
-        return 0;
-    }
-
-    const uint32_t bytes = (uint32_t)width * (uint32_t)height * 4u;
-    const uint32_t hash = picture_hash(rgba, bytes);
-    const int block = PICTURE_BLOCK;
-
-    /* The window's copy of the picture is loaded again only when its pixels or its block change. */
-    if (block != s_block || hash != s_hash) {
-        const openrac_game_image image = {block, width >> 6, 0, 0, 0, width, height, 0};
-
-        /* A picture at another block is dropped from the window before the new one loads. */
-        if (s_block >= 0 && s_block != block) {
-            openrac_game_forget_picture(s_block);
-        }
-
-        openrac_game_load_picture(&image, rgba);
-        s_block = block;
-        s_hash = hash;
-    }
-
-    s_used = 1;
-
-    const float wider = openrac_game_picture_wider();
-
-    /* Only a full-width picture in a window wider than 4:3 has sides for a backdrop. */
-    if (wider > 1.001f && width == 512 && height <= BACKDROP_HEIGHT * BACKDROP_SHRINK) {
-        /* The backdrop is made and loaded again only when the picture's pixels change. */
-        if (s_backdrop_rows == 0 || s_backdrop_hash != hash) {
-            s_backdrop_rows = make_backdrop(rgba, height);
-            s_backdrop_hash = hash;
-            const openrac_game_image under =
-                {BACKDROP_BLOCK, 1, 0, 0, 0, BACKDROP_WIDTH, s_backdrop_rows, 0};
-            openrac_game_load_picture(&under, s_backdrop);
-        }
-
-        draw_sides(cursor, wider, (int)q.x[0], (int)q.x[3], (int)q.y[0], (int)q.y[3]);
-    }
-
-    *tex0_out = tex0;
-
-    return 1;
-}
-
 /* The boot program's picture routine (described in the file comment): the port draws it, or the
  * game's routine runs. Returns its TEX0. */
 uint64_t func_003A9BE8(int pixels, int frame, int width, int height) {
@@ -405,33 +244,6 @@ long long func_003A9830__frontbin(int pixels, int frame, int width, int height) 
     }
 
     return (long long)tex0;
-}
-
-/* A movie's frame (movie.c): the native player's picture (RGBA rows) as the frame's record in the
- * list at `cursor`, as the main menu's background is. */
-int rac3_picture_record(gaddr cursor, const uint8_t* rgba, int width, int height) {
-    uint64_t tex0;
-
-    return draw_picture_rgba(cursor, rgba, 0, width, height, &tex0);
-}
-
-/* Each frame's display list as it is sent (host/dma.c): a picture no draw of this frame asked for
- * is forgotten, so that the GS memory at its block is what the game puts there again. */
-void rac3_picture_frame_sent(void) {
-    /* A picture no draw used this frame frees its GS block, so the game's own data shows there
-     * again. */
-    if (s_block >= 0 && !s_used) {
-        openrac_game_forget_picture(s_block);
-        s_block = -1;
-
-        /* The backdrop goes with its picture. */
-        if (s_backdrop_rows != 0) {
-            openrac_game_forget_picture(BACKDROP_BLOCK);
-            s_backdrop_rows = 0;
-        }
-    }
-
-    s_used = 0;
 }
 
 /* The frame under a level's pause menu, as Going Commando's (rac2/host/picture.c, func_002FC8D0 and

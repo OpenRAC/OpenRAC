@@ -9,12 +9,12 @@
 #include <vector>
 
 #include "common/stats.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/gl/shader.h"
-#include "renderer/settings/render_opt.h"
-#include "renderer/vulkan/vkgl.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/settings/render_opt.h"
+#include "polaris/core/shader.h"
 #include "tests/check.h"
+#include "tests/gl_calls/gl_calls.h"
 #include "tests/graph_fixture.h"
 #include "tests/render_frame_batch.h"
 #include "tests/renderer_gl_context.h"
@@ -22,9 +22,9 @@
 namespace {
 
 namespace gl = openrac::gl;
-namespace vk = openrac::vkgl;
 namespace test = openrac::test;
 namespace renderer = openrac::renderer;
+namespace vk = openrac::vk;
 
 // Full-frame geometry avoids texture or scene dependencies in the lifetime regression.
 constexpr auto kVertex = R"(#version 410 core

@@ -10,14 +10,14 @@
 #include <stdexcept>
 #include <string>
 
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/gl/shader.h"
-#include "renderer/settings/render_opt.h"
-#include "renderer/vulkan/diagnostics/frame_capture.h"
-#include "renderer/vulkan/graph/temporal_graph.h"
-#include "renderer/vulkan/vkgl.h"
+#include "polaris/backends/vulkan/diagnostics/frame_capture.h"
+#include "polaris/backends/vulkan/graph/temporal_graph.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/settings/render_opt.h"
+#include "polaris/core/shader.h"
 #include "tests/check.h"
+#include "tests/gl_calls/gl_calls.h"
 #include "tests/renderer_gl_context.h"
 
 namespace {
@@ -26,8 +26,8 @@ using namespace gl;
 
 // Owns independent single-sample input/output images for a synthetic native dispatch.
 struct Fixture {
-    renderer::FrameBuffer input, output;         // Only output is storage-capable.
-    std::array<vkgl::NativeImageUse, 2> uses{};  // Stable names, not retained native handles.
+    renderer::FrameBuffer input, output;       // Only output is storage-capable.
+    std::array<vk::NativeImageUse, 2> uses{};  // Stable names, not retained native handles.
     // Allocates the small image pair and initializes only the read-only source.
     Fixture();
     // Retires storage after the last synchronous callback.
@@ -43,7 +43,11 @@ Fixture::Fixture() {
 
     CHECK(input.create(2, 2, error));
     CHECK(output.create(2, 2, error));
-    CHECK(vkgl::allocate_storage_texture(output.colour_texture(), GL_RGBA8, 2, 2));
+    CHECK(
+        vk::allocate_storage_texture(
+            output.colour_texture(), openrac::renderer::gpu::Format::Rgba8, 2, 2
+        )
+    );
     glBindFramebuffer(GL_FRAMEBUFFER, input.id());
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDisable(GL_SCISSOR_TEST);
@@ -55,10 +59,10 @@ Fixture::Fixture() {
 // Returns the callback's borrowed identity and checks dimensions and untouched source colour
 // outside callback nesting.
 VkImage read_native_image(Fixture& fixture) {
-    vkgl::NativeImage result{};
+    vk::NativeImage result{};
 
     // The provider borrows its image views only through this synchronous render-thread callback.
-    const auto record = [&](auto, std::span<const vkgl::NativeImage> images) {
+    const auto record = [&](auto, std::span<const vk::NativeImage> images) {
         // The test interface supplies exactly one read-only image.
         if (images.size() != 1) {
             return false;
@@ -68,7 +72,7 @@ VkImage read_native_image(Fixture& fixture) {
         return true;
     };
     CHECK(
-        vkgl::temporal_compute("synthetic temporal reads", std::span(fixture.uses).first(1), record)
+        vk::temporal_compute("synthetic temporal reads", std::span(fixture.uses).first(1), record)
     );
     CHECK(result.image != VK_NULL_HANDLE && result.width == 2 && result.height == 2);
     const auto pixels = fixture.input.read_rgba();
@@ -93,7 +97,7 @@ void test_transactional_imports(Fixture& fixture) {
     auto invalid = fixture.uses;
 
     invalid.back().texture = 0;
-    const auto before = vkgl::submission_counters();
+    const auto before = vk::submission_counters();
     bool called = false;
 
     // An incomplete provider list is rejected before an earlier valid image can change layout.
@@ -101,15 +105,15 @@ void test_transactional_imports(Fixture& fixture) {
         called = true;
         return true;
     };
-    CHECK(!vkgl::temporal_compute("invalid last input", invalid, record));
+    CHECK(!vk::temporal_compute("invalid last input", invalid, record));
     CHECK(!called);
-    CHECK(vkgl::submission_counters().barriers == before.barriers);
-    const std::array<vkgl::NativeImageUse, 2> alias{
+    CHECK(vk::submission_counters().barriers == before.barriers);
+    const std::array<vk::NativeImageUse, 2> alias{
         {{fixture.output.colour_texture()}, {fixture.output.colour_texture(), true}}
     };
-    CHECK(!vkgl::temporal_compute("aliased output", alias, record));
+    CHECK(!vk::temporal_compute("aliased output", alias, record));
     CHECK(!called);
-    CHECK(vkgl::submission_counters().barriers == before.barriers);
+    CHECK(vk::submission_counters().barriers == before.barriers);
 }
 
 // Undefined history cannot be sampled only because its texture name is valid, proving graph
@@ -118,11 +122,11 @@ void test_unwritten_input() {
     unsigned texture = 0;
 
     glGenTextures(1, &texture);
-    CHECK(vkgl::allocate_storage_texture(texture, GL_RGBA8, 2, 2));
-    const std::array<vkgl::NativeImageUse, 1> uses{{{texture}}};
+    CHECK(vk::allocate_storage_texture(texture, openrac::renderer::gpu::Format::Rgba8, 2, 2));
+    const std::array<vk::NativeImageUse, 1> uses{{{texture}}};
     bool called = false;
 
-    CHECK(!vkgl::temporal_compute("unwritten history", uses, [&](auto, auto) {
+    CHECK(!vk::temporal_compute("unwritten history", uses, [&](auto, auto) {
         called = true;
         return true;
     }));
@@ -134,30 +138,30 @@ void test_unwritten_input() {
 void test_provider_failure(Fixture& fixture) {
     bool called = false;
 
-    CHECK(!vkgl::temporal_compute("provider rejected", fixture.uses, [&](auto, auto) {
+    CHECK(!vk::temporal_compute("provider rejected", fixture.uses, [&](auto, auto) {
         called = true;
         return false;
     }));
     CHECK(called);
     called = false;
-    CHECK(!vkgl::temporal_compute("provider threw", fixture.uses, [&](auto, auto) -> bool {
+    CHECK(!vk::temporal_compute("provider threw", fixture.uses, [&](auto, auto) -> bool {
         called = true;
         throw 0;
     }));
     CHECK(called);
-    const std::array<vkgl::NativeImageUse, 1> output{{{fixture.output.colour_texture()}}};
+    const std::array<vk::NativeImageUse, 1> output{{{fixture.output.colour_texture()}}};
 
     called = false;
     // Failed writes invalidate the whole output, preventing later phases from sampling partial
     // results.
-    CHECK(!vkgl::temporal_compute("rejected partial output", output, [&](auto, auto) {
+    CHECK(!vk::temporal_compute("rejected partial output", output, [&](auto, auto) {
         called = true;
         return true;
     }));
     CHECK(!called);
     // A subsequent valid read-only provider can still use the current recording.
     CHECK(
-        vkgl::temporal_compute(
+        vk::temporal_compute(
             "provider recovered", std::span(fixture.uses).first(1), [](auto, auto) { return true; }
         )
     );
@@ -185,13 +189,13 @@ void record_uniform_writes(Fixture& fixture, renderer::Shader& shader, unsigned 
 
         glBindFramebuffer(GL_FRAMEBUFFER, target);
         glUniform1f(shader.uniform("value"), n == 0 ? .25f : .75f);
-        CHECK(vkgl::temporal_raster("uniform snapshot", {target}, {}, draw_triangle));
+        CHECK(vk::temporal_raster("uniform snapshot", {target}, {}, draw_triangle));
     }
 
-    const std::array<vkgl::NativeImageUse, 2> reads{
+    const std::array<vk::NativeImageUse, 2> reads{
         {{fixture.input.colour_texture()}, {fixture.output.colour_texture()}}
     };
-    CHECK(vkgl::temporal_compute("synchronous temporal decision", reads, [&](auto, auto) {
+    CHECK(vk::temporal_compute("synchronous temporal decision", reads, [&](auto, auto) {
         called = true;
         return true;
     }));
@@ -217,7 +221,7 @@ uniform float value;out vec4 colour;void main(){colour=vec4(value,0,0,1);})",
     bool called = false;
 
     const auto result =
-        vkgl::temporal_chain([&] { record_uniform_writes(fixture, shader, vao, called); });
+        vk::temporal_chain([&] { record_uniform_writes(fixture, shader, vao, called); });
     CHECK(result && called);
     CHECK(fixture.input.read_rgba()[0] == 64);
     CHECK(fixture.output.read_rgba()[0] == 191);
@@ -242,7 +246,7 @@ void blit_whole() {
 // Records a rejected (or, when `throwing`, failed) dispatch, then the complete fallback copy;
 // runs inside the caller's temporal chain.
 void record_fallback(Fixture& fixture, bool throwing) {
-    CHECK(!vkgl::temporal_compute(
+    CHECK(!vk::temporal_compute(
         "reject temporal dispatch", fixture.uses, [throwing](auto, auto) -> bool {
             return reject_dispatch(throwing);
         }
@@ -250,11 +254,11 @@ void record_fallback(Fixture& fixture, bool throwing) {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, fixture.input.id());
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fixture.output.id());
     CHECK(
-        vkgl::temporal_blit(
+        vk::temporal_blit(
             "complete temporal fallback",
             fixture.input.id(),
             fixture.output.id(),
-            vkgl::TemporalConsumer::Attachment,
+            vk::TemporalConsumer::Attachment,
             blit_whole
         )
     );
@@ -266,7 +270,7 @@ void test_temporal_chain_fallback(Fixture& fixture) {
 
     // Both rejection and an SDK exception retain the same complete-world fallback.
     for (const bool throwing : {false, true}) {
-        const auto result = vkgl::temporal_chain([&] { record_fallback(fixture, throwing); });
+        const auto result = vk::temporal_chain([&] { record_fallback(fixture, throwing); });
 
         CHECK(result);
         CHECK(fixture.output.read_rgba() == source);
@@ -277,7 +281,7 @@ void test_temporal_chain_fallback(Fixture& fixture) {
 
 // Records nested raster/copy declarations while preserving the original complete-image commands.
 void capture_scene(renderer::FrameBuffer& source, renderer::FrameBuffer& output) {
-    const auto produce = vkgl::temporal_raster("capture producer", {source.id()}, {}, [&] {
+    const auto produce = vk::temporal_raster("capture producer", {source.id()}, {}, [&] {
         glBindFramebuffer(GL_FRAMEBUFFER, source.id());
         glDisable(GL_SCISSOR_TEST);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -287,13 +291,11 @@ void capture_scene(renderer::FrameBuffer& source, renderer::FrameBuffer& output)
     CHECK(produce);
     const std::array inputs{source.colour_texture()};
 
-    const auto parent = vkgl::temporal_raster("capture parent", {output.id()}, inputs, [&] {
-        const auto nested = vkgl::temporal_blit(
-            "capture nested copy",
-            source.id(),
-            output.id(),
-            vkgl::TemporalConsumer::Attachment,
-            [&] { source.blit_to(output.id(), 2, 2); }
+    const auto parent = vk::temporal_raster("capture parent", {output.id()}, inputs, [&] {
+        const auto nested = vk::temporal_blit(
+            "capture nested copy", source.id(), output.id(), vk::TemporalConsumer::Attachment, [&] {
+                source.blit_to(output.id(), 2, 2);
+            }
         );
         CHECK(nested);
     });
@@ -306,19 +308,19 @@ void test_failed_capture(test::GlContext& context) {
     std::string error;
 
     CHECK(output.create(2, 2, error));
-    CHECK(vkgl::capture_frame_graph());
-    const auto result =
-        vkgl::temporal_raster("aborted capture", {output.id()}, {}, [] { throw 0; });
+    CHECK(vk::capture_frame_graph());
+    const auto result = vk::temporal_raster("aborted capture", {output.id()}, {}, [] { throw 0; });
+
     CHECK(!result);
     context.window().swap();
-    CHECK(!vkgl::frame_graph_description());
+    CHECK(!vk::frame_graph_description());
 }
 
 // Arms one capture and checks that a second request and an early description are refused.
 void arm_capture() {
-    CHECK(vkgl::capture_frame_graph());
-    CHECK(!vkgl::capture_frame_graph());
-    CHECK(!vkgl::frame_graph_description());
+    CHECK(vk::capture_frame_graph());
+    CHECK(!vk::capture_frame_graph());
+    CHECK(!vk::frame_graph_description());
 }
 
 // Checks the captured frame's `pixels` and `barriers` against the warmed `reference` and
@@ -331,7 +333,7 @@ void check_captured_frame(
 ) {
     CHECK(reference == pixels);
     CHECK(reference_barriers == barriers);
-    const auto description = vkgl::frame_graph_description();
+    const auto description = vk::frame_graph_description();
 
     // Surface collection failures directly rather than hiding them behind image equality.
     if (!description) {
@@ -370,11 +372,11 @@ void test_frame_capture(test::GlContext& context) {
             arm_capture();
         }
 
-        const auto before = vkgl::submission_counters();
+        const auto before = vk::submission_counters();
 
         capture_scene(source, output);
         context.window().swap();
-        const auto barriers = vkgl::submission_counters().barriers - before.barriers;
+        const auto barriers = vk::submission_counters().barriers - before.barriers;
         const auto pixels = output.read_rgba();
 
         // Keep exact reference bytes and barrier counts from the warmed recording.
@@ -390,10 +392,10 @@ void test_frame_capture(test::GlContext& context) {
 // The environment request survives empty presentations, completes one renderer frame, then stays
 // dormant.
 void test_environment_capture(test::GlContext& context) {
-    CHECK(!vkgl::capture_frame_graph());
+    CHECK(!vk::capture_frame_graph());
     context.window().swap();
-    CHECK(!vkgl::frame_graph_description());
-    CHECK(!vkgl::capture_frame_graph());
+    CHECK(!vk::frame_graph_description());
+    CHECK(!vk::capture_frame_graph());
     renderer::FrameBuffer source;
     renderer::FrameBuffer output;
     std::string error;
@@ -402,7 +404,7 @@ void test_environment_capture(test::GlContext& context) {
     CHECK(output.create(2, 2, error));
     capture_scene(source, output);
     context.window().swap();
-    const auto description = vkgl::frame_graph_description();
+    const auto description = vk::frame_graph_description();
 
     // The environment option must arm a real capture rather than merely emit a placeholder.
     if (!description) {
@@ -415,15 +417,15 @@ void test_environment_capture(test::GlContext& context) {
     if (description) {
         CHECK(description->find("capture nested copy") != std::string::npos);
         context.window().swap();
-        CHECK(vkgl::frame_graph_description());
-        CHECK(*description == *vkgl::frame_graph_description());
+        CHECK(vk::frame_graph_description());
+        CHECK(*description == *vk::frame_graph_description());
     }
 }
 
 // Runs the companion invocation's environment capture check; returns the run's result.
 int run_environment_capture(test::GlContext& context) {
     test_environment_capture(context);
-    CHECK(vkgl::submission_counters().validation_errors == 0);
+    CHECK(vk::submission_counters().validation_errors == 0);
     return test::result();
 }
 }  // namespace
@@ -437,7 +439,7 @@ int main(int argc, char**) {
         std::string error;
 
         // Only an unavailable Vulkan context may skip this native regression.
-        if (!context.open(error) || !vkgl::active()) {
+        if (!context.open(error) || !vk::active()) {
             return test::kSkip;
         }
 
@@ -456,7 +458,7 @@ int main(int argc, char**) {
         test_temporal_chain_fallback(fixture);
         test_failed_capture(context);
         test_frame_capture(context);
-        CHECK(vkgl::submission_counters().validation_errors == 0);
+        CHECK(vk::submission_counters().validation_errors == 0);
         renderer::render_opt::reset();
         return test::result();
     } catch (const std::exception& failure) {

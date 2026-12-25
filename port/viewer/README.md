@@ -30,7 +30,7 @@ window (SDL's offscreen driver when there is no display) and writes the last.
 
 ## How it draws
 
-The scene module draws the level ([scene/README.md](../scene/README.md)). Each layer is a
+The scene module draws the level ([polaris/features/scene/README.md](../polaris/features/scene/README.md)). Each layer is a
 `BucketRenderer` of the port's `Renderer`, in the game's
 order: the sky's shells around the camera (rotation only, blended in order
 over the level's background colour, no depth), then terrain, ties, shrubs
@@ -38,7 +38,7 @@ and mobys, instanced per class, with reversed depth (cleared to 0, GEQUAL)
 and in the game's axes (Z up). Textures go through the renderer's texture
 pool. A moby is its class mesh in the bind pose, scaled by the class scale
 times its placement; a class without a mesh is a box coloured by class. In
-the native port the live mobys are posed: each frame [`moby_pose.h`](../scene/moby_pose.h) evaluates
+the native port the live mobys are posed: each frame [`moby_pose.h`](../polaris/features/scene/moby_pose.h) evaluates
 a moby's joint palette from its animation fields in game memory (the two keys
 it points at, the blend between them, its class's skeleton), as the game's
 VU0 evaluator did, and the vertex shader skins the class mesh with it (the
@@ -64,12 +64,12 @@ subject to the existing frustum/distance tests.
 
 A program, not a library: nothing outside it includes its files except `camera.h`, whose names
 `viewer_test` uses. The program and what only it and the game programs use; the level and its drawing are the scene
-module's ([scene/README.md](../scene/README.md)), which the game programs draw with too.
+module's ([polaris/features/scene/README.md](../polaris/features/scene/README.md)), which the game programs draw with too.
 
 | File | |
 |---|---|
 | `main.cpp` | the program: options, the window, the free camera's controls, the frame loop |
-| `camera.h` | compatibility names for the shared `scene/fly_camera.h` |
+| `camera.h` | compatibility names for the shared `polaris/features/scene/fly_camera.h` |
 | `third_party.c` | cgltf and stb, compiled once as C (`openrac_viewer_third_party`), for the scene |
 | `shaders/` | the level renderer's shaders, embedded into `openrac_scene_renderer` |
 
@@ -100,16 +100,15 @@ the frame buffer or the screenshot fails; 0 otherwise.
 
 ## Configuration
 
-Its options above. It reads no `OPENRAC_*` variable itself; the window and renderer read theirs,
-such as `OPENRAC_GL_API` ([DEBUGGING.md](../../docs/port/DEBUGGING.md)).
+Its options above. It reads no `OPENRAC_*` variable itself; the window and renderer read theirs
+([DEBUGGING.md](../../docs/port/DEBUGGING.md)).
 
 ## Tests
 
-- `viewer`, `viewer_es`, `viewer_vulkan`: `tests/viewer_test.cpp` writes a small level, loads it
-  and draws it on OpenGL, OpenGL ES and Vulkan.
+- `viewer`: `tests/viewer_test.cpp` writes a small level, loads it and draws it.
 - `viewer_cli` (`tests/test_viewer_cli.py`): the program itself, on that level: the command lines
   it accepts and refuses, its exit statuses, and a headless screenshot.
 
 ## Further reading
 
-[scene/README.md](../scene/README.md).
+[polaris/features/scene/README.md](../polaris/features/scene/README.md).

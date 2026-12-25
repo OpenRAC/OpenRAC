@@ -1366,10 +1366,6 @@
       "is": "001E0180",
       "why": "the same instruction of the same code: func_L01_00325F60 (NTSC-U func_L01_00325A60) +0x23C, 21 of 21 places agree"
     },
-    "L01:001DFD0C": {
-      "is": "001DFD8C",
-      "why": "the same instruction of the same code: func_L01_004208E0 (NTSC-U func_L01_0041E1B0) +0x160, 6 of 6 places agree"
-    },
     "L01:001DFD20": {
       "is": "001DFDA0",
       "why": "the same instruction of the same code: func_L01_004208E0 (NTSC-U func_L01_0041E1B0) +0x8, 1 of 1 places agree"
@@ -1534,10 +1530,6 @@
       "is": "0024BAFC",
       "why": "the same instruction of the same code: func_L39_00589538 (NTSC-U func_L39_005883C8) +0x40, 6 of 6 places agree"
     },
-    "L39:0024BCEC": {
-      "is": "0024BDEC",
-      "why": "between the same code's 0x0024BCE4 and 0x0024BCF8, both moved by +0x100 (NTSC-U 0x0024BDE4, 0x0024BDF8)"
-    },
     "L39:0024C188": {
       "is": "0024C288",
       "why": "the same instruction of the same code: func_L01_004C97C8 (NTSC-U func_L01_004C5C08) +0x28, 4 of 4 places agree"
@@ -1549,6 +1541,14 @@
     "L39:0024C940": {
       "is": "0024CA40",
       "why": "between the same code's 0x0024C910 and 0x0024C9A0, both moved by +0x100 (NTSC-U 0x0024CA10, 0x0024CAA0)"
+    },
+    "L39:0024BA00": {
+      "is": "0024BB00",
+      "why": "level 39's effect texture count D_L39_0024BA00 (config/us/levels/names.tsv)"
+    },
+    "L39:0025DDC0": {
+      "is": "0025DEC0",
+      "why": "level 39's effect texture table D_L39_0025DDC0 (config/us/levels/names.tsv)"
     },
     "L39:0025D9C0": {
       "is": "0025DAC0",

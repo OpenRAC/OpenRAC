@@ -13,8 +13,7 @@
 
 /* A program's copy of the 2D layer: the word holding its display list's cursor, the words holding
  * its HUD texture tables (by a texture's number a 4-byte entry, whose halfword at +2 indexes the
- * 8-byte image entries, +6 and +7 the log2 sizes), and the word holding the depth its HUD sprites
- * are drawn at (0: none). */
+ * 8-byte image entries, +6 and +7 the log2 sizes). */
 typedef struct Rac3Ui2d {
     /* The word holding the display list's cursor. */
     gaddr cursor;
@@ -22,10 +21,10 @@ typedef struct Rac3Ui2d {
     gaddr hud_entries;
     /* The word holding the HUD image entries' table, 8 bytes an image. */
     gaddr hud_images;
-    /* The word holding the HUD sprites' depth, 0 for none. */
-    gaddr hud_depth;
 } Rac3Ui2d;
 
+/* The boot program's copy, which frontbin's globals are too. */
+Rac3Ui2d rac3_ui2d_boot(void);
 /* The loaded level's copy (Veldin's addresses, relocated to the level's). */
 Rac3Ui2d rac3_ui2d_level(void);
 /* Level 39's copy in the multiplayer executable, relocated to the map loaded (or level 39's own). */
@@ -45,8 +44,6 @@ void rac3_ui2d_slide(float left, float width);
  * sides of a wider picture (rac3_ui2d_split_panels). Every quad of rac3's 2D host code goes through
  * here. Returns what openrac_ui_draw_quad does. */
 int rac3_ui2d_draw_quad(openrac_ui_quad* quad);
-/* The same for a record of the older kind (openrac_ui_record), which `cursor` places. */
-int rac3_ui2d_record(const openrac_game_ui_rect* q, gaddr cursor);
 /* Whether what follows is the split screen's own frame, drawn over both views once the whole screen
  * is laid out again: the panel beside each view and the line between the views. In a picture wider
  * than the game's, the upper player's panel then goes to the picture's right edge, the lower one's
@@ -58,9 +55,6 @@ void rac3_ui2d_split_panels(int on);
 void rac3_ui2d_split_screens(void);
 /* A HUD texture's size in texels. */
 void rac3_ui2d_hud_size(const Rac3Ui2d* u, int tex, int* tw, int* th);
-/* A marker (an A+D write of `value` to the NOP register) at the list's cursor, the word at
- * `cursor`. */
-void rac3_ui2d_marker(gaddr cursor, uint64_t value);
-/* The pause menu's map, which its page has just written into the level's list as a sprite of its
- * own, drawn through the 2D layer instead; nothing when the list does not end with it. */
-void rac3_ui2d_map_packet(void);
+/* The game sets `reg` of its graphics chip to `value` on the level's list: a page that draws with
+ * packets of its own (the pause menu's map) is drawn as it does. */
+void rac3_ui2d_setting(int reg, uint64_t value);

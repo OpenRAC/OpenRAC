@@ -12,19 +12,22 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "game/common/lib/ui_state.h"
 #include "openrac/frame.h"
 #include "openrac/guest.h"
 
 /* Runs the game's void list initialization or buffer swap exactly once, then announces the list
- * root it selected. `cursor` is the readable game word the operation updates (the list's cursor,
- * boot's 0x001DA050), not its old value. The retail operations do not yield or record commands
- * between selecting a buffer and returning. */
-static inline void rac3_frame_list_rebuilt(void (*rebuild)(void), gaddr cursor) {
+ * root it selected, to the recorder and to the settings its draws follow (ui_state.h). `cursor` is
+ * the readable game word the operation updates (the list's cursor, boot's 0x001DA050), not its old
+ * value. `swapped`: it is the swap, not the initialization. The retail operations do not yield or
+ * record commands between selecting a buffer and returning. */
+static inline void rac3_frame_list_rebuilt(void (*rebuild)(void), gaddr cursor, int swapped) {
     rebuild();
     gaddr root;
 
     memcpy(&root, G(cursor), sizeof(root));
     openrac_frame_list_begin(root);
+    openrac_ui_state_list(root, swapped);
 }
 
 /* ---- The maps' split screen ---- */
@@ -42,9 +45,9 @@ typedef struct rac3_map_lists {
 } rac3_map_lists;
 
 /* Runs a map's swap or initialization once, and announces its root unless the picture's views are
- * being built: their recording goes on. */
+ * being built: their recording goes on. `cursor` and `swapped` as rac3_frame_list_rebuilt's. */
 static inline void rac3_map_list_rebuilt(
-    rac3_map_lists* lists, void (*rebuild)(void), gaddr cursor
+    rac3_map_lists* lists, void (*rebuild)(void), gaddr cursor, int swapped
 ) {
     gaddr root;
 
@@ -56,6 +59,8 @@ static inline void rac3_map_list_rebuilt(
     if (!lists->in_views) {
         openrac_frame_list_begin(root);
     }
+
+    openrac_ui_state_list(root, swapped);
 }
 
 /* Starts the recording of a picture of `views` views, at its first view and before that view's

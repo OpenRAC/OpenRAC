@@ -8,12 +8,12 @@
 // it redirects to the package's library (with hook libraries from the app's native library
 // folder). It needs Qualcomm's kernel driver (/dev/kgsl-3d0): on Mali the system's driver stays.
 //
-// Nothing draws with Vulkan yet (the renderer is OpenGL ES there; docs/port/ANDROID.md): the
-// driver is loaded, a Vulkan instance made on it to name its device, and its loader kept for the
-// renderer that will. A package that does not load is logged and the system's driver used.
+// The driver is loaded, a Vulkan instance made on it to name its device, and its loader kept for
+// the renderer. A package that does not load is logged and the system's driver used.
 
 #include "platform/gpu_driver.h"
 
+#include <android/api-level.h>
 #include <dlfcn.h>
 #include <filesystem>
 #include <format>
@@ -24,7 +24,6 @@
 #include "common/env.h"
 #include "common/log.h"
 
-#include <android/api-level.h>
 #include <vulkan/vulkan.h>
 
 #if OPENRAC_ADRENOTOOLS
@@ -69,14 +68,16 @@ std::string describe(PFN_vkGetInstanceProcAddr get) {
         return std::format("vkCreateInstance failed ({})", static_cast<int>(result));
     }
     auto destroy = reinterpret_cast<PFN_vkDestroyInstance>(get(instance, "vkDestroyInstance"));
-    auto enumerate =
-        reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(get(instance, "vkEnumeratePhysicalDevices"));
+    auto enumerate = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(
+        get(instance, "vkEnumeratePhysicalDevices")
+    );
     auto properties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(
-        get(instance, "vkGetPhysicalDeviceProperties"));
+        get(instance, "vkGetPhysicalDeviceProperties")
+    );
     std::string out = "no Vulkan device";
     std::uint32_t count = 0;
-    if (enumerate != nullptr && properties != nullptr && enumerate(instance, &count, nullptr) == VK_SUCCESS
-        && count > 0) {
+    if (enumerate != nullptr && properties != nullptr
+        && enumerate(instance, &count, nullptr) == VK_SUCCESS && count > 0) {
         std::vector<VkPhysicalDevice> devices(count);
         enumerate(instance, &count, devices.data());
         VkPhysicalDeviceProperties p{};
@@ -107,9 +108,11 @@ GpuDriver load() {
     std::error_code ec;
     if (!fs::exists("/dev/kgsl-3d0", ec)) {
         driver.detail = std::format(
-            "the system's driver: {} is a driver package for Adreno GPUs (Qualcomm's kernel driver, "
+            "the system's driver: {} is a driver package for Adreno GPUs (Qualcomm's kernel "
+            "driver, "
             "/dev/kgsl-3d0), which this device does not have",
-            library);
+            library
+        );
         return driver;
     }
     if (!fs::exists(fs::path(dir) / library, ec)) {
@@ -140,13 +143,17 @@ GpuDriver load() {
         nullptr
     );
     if (vulkan == nullptr) {
-        driver.detail = std::format("the system's driver: libadrenotools could not load {} ({})", library,
-                                    dlerror() != nullptr ? "see the log above" : "no reason given");
+        driver.detail = std::format(
+            "the system's driver: libadrenotools could not load {} ({})",
+            library,
+            dlerror() != nullptr ? "see the log above" : "no reason given"
+        );
         return driver;
     }
     auto get = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(vulkan, "vkGetInstanceProcAddr"));
     if (get == nullptr) {
-        driver.detail = std::format("the system's driver: {} has no vkGetInstanceProcAddr", library);
+        driver.detail =
+            std::format("the system's driver: {} has no vkGetInstanceProcAddr", library);
         return driver;
     }
     driver.custom = true;
@@ -154,7 +161,8 @@ GpuDriver load() {
     driver.detail = std::format("{} from {}", library, dir);
     g_get_instance_proc_addr = get;
 #else
-    driver.detail = "the system's driver: this build has no libadrenotools (OPENRAC_ANDROID_ADRENOTOOLS=OFF)";
+    driver.detail =
+        "the system's driver: this build has no libadrenotools (OPENRAC_ANDROID_ADRENOTOOLS=OFF)";
 #endif
     return driver;
 }

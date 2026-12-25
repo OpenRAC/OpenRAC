@@ -18,7 +18,7 @@
 #include "game/common/key_prompts.h"
 #include "game/rac3/keyboard_mouse/key_icons.hpp"
 #include "openrac/mod.hpp"
-#include "renderer/textures/sharp_cells.h"
+#include "polaris/assets/textures/sharp_cells.h"
 
 namespace {
 

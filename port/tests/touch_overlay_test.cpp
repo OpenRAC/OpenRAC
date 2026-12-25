@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The on-screen pad drawn (renderer/ui/touch_overlay.h) on a real context, desktop GL or ES
-// (touch_overlay_es): its shader builds, nothing is drawn before the screen is touched, and a held
-// button is drawn brighter than one let go. Skipped (exit 77) where no context can be made.
+// The on-screen pad drawn (polaris/features/ui/touch_overlay.h) on a real context: its shader builds,
+// nothing is drawn before the screen is touched, and a held button is drawn brighter than one let
+// go. Skipped (exit 77) where no context can be made.
 
 #include <algorithm>
 #include <cstdint>
@@ -12,12 +12,12 @@
 #include <vector>
 
 #include "check.h"
-#include "renderer/frame/surface_chain.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/ui/touch_icons.h"
-#include "renderer/ui/touch_overlay.h"
+#include "polaris/core/frame/surface_chain.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/features/ui/touch_icons.h"
+#include "polaris/features/ui/touch_overlay.h"
 #include "renderer_gl_context.h"
+#include "tests/gl_calls/gl_calls.h"
 
 namespace {
 
@@ -279,7 +279,7 @@ int main() {
 
     // Without a context the drawing cannot be checked, so the test is skipped.
     if (!context.open(why, kWidth, kHeight)) {
-        std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
+        std::printf("SKIP: no Vulkan device: %s\n", why.c_str());
         return test::kSkip;
     }
 

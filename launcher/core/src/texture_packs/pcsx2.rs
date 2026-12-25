@@ -21,7 +21,7 @@ pub const ENV: &str = "OPENRAC_PCSX2_TEXTURE_PACK";
 const MAX_BYTES: u64 = 32 * 1024 * 1024 * 1024;
 const MAX_PICTURE: u64 = 256 * 1024 * 1024;
 
-/// The game's log lines about the pack (port/renderer/textures/pcsx2_pack.cpp).
+/// The game's log lines about the pack (port/polaris/assets/textures/pcsx2_pack.cpp).
 const LOG_LOADED: &str = "indexed replacements";
 const LOG_USED: &str = "PCSX2 texture pack: first texture replaced";
 const LOG_NOTHING: &str = "no pictures it can use";

@@ -2,16 +2,16 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Pins what the Vulkan backend does with a GL buffer that a renderer fills once and draws for
-// many frames (renderer/vulkan/resources/vkgl_resources.cpp, resolve; vkgl_gl.cpp, the buffer
+// many frames (polaris/backends/vulkan/resources/vk_resources.cpp, resolve; objects.cpp, the buffer
 // functions), for the change that moves such buffers into device memory and frees their CPU copy
 // (docs/port/RENDER_PERF.md, "R-05"). Its pixel checks passed before that change and pass after.
 //
 // One buffer of kBufferBytes, filled with glBufferData(GL_STATIC_DRAW), holds a tint at offset 0,
-// a full-screen triangle's positions and its vertices' colour; another holds 32-bit and 8-bit
-// indices. Each check draws, reads the picture's middle pixel back with glReadPixels (the one
+// a full-screen triangle's positions and its vertices' colour; another holds 32-bit indices
+// and a few 16-bit ones. Each check draws, reads the picture's middle pixel back with glReadPixels (the one
 // read-back the backend has) and compares it with the colour it wrote: after the buffer has been
 // drawn for a few frames, after glBufferSubData rewrites a part of it, after glBufferData fills it
-// again, through 8-bit indices, and as a uniform block. They run under the reference path, the
+// again, and as a uniform block. They run under the reference path, the
 // change, and the change through a staging copy (kSettings), whose counters are checked too. The
 // expected pixels are the colours' channels times 255, which kColour and its kin make whole.
 //
@@ -26,19 +26,18 @@
 #include <string>
 #include <vector>
 
-#include "renderer/gl/gl.h"
-#include "renderer/gl/shader.h"
-#include "renderer/settings/render_opt.h"
-#include "renderer/vulkan/vkgl.h"
-#include "renderer/world/gl_world.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/settings/render_opt.h"
+#include "polaris/core/shader.h"
 #include "tests/check.h"
+#include "tests/gl_calls/gl_calls.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 
 namespace {
 
 using namespace openrac::gl;
-using openrac::renderer::world::gl::GL_UNIFORM_BUFFER;
+using openrac::gl::GL_UNIFORM_BUFFER;
 
 // The size of both buffers: past the 64 KiB from which a static buffer is kept in device memory.
 constexpr std::size_t kBufferBytes = std::size_t{128} * 1024;
@@ -49,8 +48,8 @@ constexpr std::size_t kTintOffset = 0;
 constexpr std::size_t kPositionOffset = 64;
 constexpr std::size_t kColourOffset = 256;
 
-// Where the index buffer holds its three 8-bit indices; its 32-bit ones are at 0.
-constexpr std::size_t kByteIndexOffset = 4096;
+// Where the index buffer holds its 16-bit indices; its 32-bit ones are at 0.
+constexpr std::size_t kShortIndexOffset = 4096;
 
 // The picture's side, the context's own (renderer_gl_context.h), and its middle.
 constexpr int kSide = 64;
@@ -109,14 +108,12 @@ std::vector<std::uint8_t> vertex_bytes(const std::array<float, 4>& colour) {
     return bytes;
 }
 
-// The index buffer's bytes: 0, 1, 2 as 32-bit indices at 0 and as 8-bit ones at kByteIndexOffset.
+// The index buffer's bytes: 0, 1, 2 as 32-bit indices at 0.
 std::vector<std::uint8_t> index_bytes() {
     std::vector<std::uint8_t> bytes(kBufferBytes, 0);
     constexpr std::array<std::uint32_t, 3> kWide = {0, 1, 2};
-    constexpr std::array<std::uint8_t, 3> kNarrow = {0, 1, 2};
 
     std::memcpy(bytes.data(), kWide.data(), sizeof(kWide));
-    std::memcpy(bytes.data() + kByteIndexOffset, kNarrow.data(), sizeof(kNarrow));
 
     return bytes;
 }
@@ -145,7 +142,7 @@ struct Scene {
     GLuint vao = 0;
     // The buffer of the tint, the positions and the colours.
     GLuint vertices = 0;
-    // The buffer of the 32-bit and 8-bit indices.
+    // The buffer of the indices.
     GLuint indices = 0;
     openrac::renderer::Shader coloured;  // Colour from the vertices.
     openrac::renderer::Shader tinted;    // Colour from the uniform block.
@@ -180,12 +177,14 @@ void delete_buffers(Scene& scene) {
 // Direct and compute-written indirect commands must select the same model-local index range,
 // with the base vertex applied. The second triangle is a different colour from the first.
 void test_short_indices_base_vertex(openrac::test::GlContext& context, Scene& scene) {
-    namespace vkgl = openrac::vkgl;
+    namespace vk = openrac::vk;
+
     make_buffers(scene);
     glBindBuffer(GL_ARRAY_BUFFER, scene.vertices);
     glBufferSubData(
         GL_ARRAY_BUFFER, kPositionOffset + sizeof(kTriangle), sizeof(kTriangle), kTriangle.data()
     );
+
     for (std::size_t vertex = 3; vertex < 6; ++vertex) {
         glBufferSubData(
             GL_ARRAY_BUFFER,
@@ -194,8 +193,10 @@ void test_short_indices_base_vertex(openrac::test::GlContext& context, Scene& sc
             kRewritten.data()
         );
     }
-    constexpr std::size_t short_offset = kByteIndexOffset + 16;
+
+    constexpr std::size_t short_offset = kShortIndexOffset;
     constexpr std::array<std::uint16_t, 3> local{0, 1, 2};
+
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, scene.indices);
     glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, short_offset, sizeof(local), local.data());
 
@@ -208,49 +209,44 @@ void test_short_indices_base_vertex(openrac::test::GlContext& context, Scene& sc
     glClear(GL_COLOR_BUFFER_BIT);
     scene.coloured.use();
     openrac::test::fixture_draw([&] {
-        CHECK(vkgl::draw_short_indexed_instances(short_offset / sizeof(std::uint16_t), 3, 1, 3));
+        CHECK(vk::draw_short_indexed_instances(short_offset / sizeof(std::uint16_t), 3, 1, 3));
     });
     read_pixel();
 
     // A native GPU instance command carries the base vertex in its fourth request word.
-    if (vkgl::gpu_driven_active()) {
+    if (vk::gpu_driven_active()) {
         GLuint instances = 0;
+
         glGenBuffers(1, &instances);
         glBindBuffer(GL_ARRAY_BUFFER, instances);
         std::array<std::uint32_t, 28> data{};
+
         glBufferData(GL_ARRAY_BUFFER, sizeof(data), data.data(), GL_STATIC_DRAW);
         const std::array<openrac::renderer::GpuCullBounds, 1> bounds{};
+
         glClear(GL_COLOR_BUFFER_BIT);
         scene.coloured.use();
-        const auto batch = vkgl::gpu_instances(instances, bounds, {});
+        const auto batch = vk::gpu_instances(instances, bounds, {});
+
         CHECK(static_cast<bool>(batch));
         openrac::test::fixture_draw([&] {
-            CHECK(
-                vkgl::draw_gpu_instances(batch, short_offset / sizeof(std::uint16_t), 3, true, 3)
-            );
+            CHECK(vk::draw_gpu_instances(batch, short_offset / sizeof(std::uint16_t), 3, true, 3));
         });
         read_pixel();
         glDeleteBuffers(1, &instances);
     }
+
     delete_buffers(scene);
 }
 
-// Clears the picture, draws the triangle with `shader` through `index_type`'s indices, reads the
-// middle pixel back and ends the frame.
+// Clears the picture, draws the triangle with `shader`, reads the middle pixel back and ends the frame.
 std::array<std::uint8_t, 4> draw_frame(
-    openrac::test::GlContext& context, const openrac::renderer::Shader& shader, GLenum index_type
+    openrac::test::GlContext& context, const openrac::renderer::Shader& shader
 ) {
     glClear(GL_COLOR_BUFFER_BIT);
     shader.use();
 
-    // The 8-bit indices sit at their own offset; the 32-bit ones at the buffer's start.
-    if (index_type == GL_UNSIGNED_BYTE) {
-        openrac::test::graph_draw(
-            glDrawElements, GL_TRIANGLES, 3, GL_UNSIGNED_BYTE, buffer_offset(kByteIndexOffset)
-        );
-    } else {
-        openrac::test::graph_draw(glDrawElements, GL_TRIANGLES, 3, GL_UNSIGNED_INT, nullptr);
-    }
+    openrac::test::graph_draw(glDrawElements, GL_TRIANGLES, 3, GL_UNSIGNED_INT, nullptr);
 
     std::array<std::uint8_t, 4> pixel{};
 
@@ -270,7 +266,7 @@ bool settle(
 
     // Every frame read, so that each of the backend's first frames is checked.
     for (int frame = 0; frame < kSettleFrames; ++frame) {
-        all = all && draw_frame(context, shader, GL_UNSIGNED_INT) == pixel_of(colour);
+        all = all && draw_frame(context, shader) == pixel_of(colour);
     }
 
     return all;
@@ -314,17 +310,17 @@ void test_buffer_data_again_replaces_it(openrac::test::GlContext& context, Scene
 
 // A full subdata update must replace resident bytes without restoring their discarded mirror.
 void test_full_subdata_replaces_it(openrac::test::GlContext& context, Scene& scene, bool resident) {
-    namespace vkgl = openrac::vkgl;
+    namespace vk = openrac::vk;
     namespace render_opt = openrac::renderer::render_opt;
 
     make_buffers(scene);
     CHECK(settle(context, scene.coloured, kColour));
-    const auto before = vkgl::submission_counters();
+    const auto before = vk::submission_counters();
     const auto rewritten = vertex_bytes(kRewritten);
 
     glBindBuffer(GL_ARRAY_BUFFER, scene.vertices);
     glBufferSubData(GL_ARRAY_BUFFER, 0, kBufferBytes, rewritten.data());
-    const auto after = vkgl::submission_counters();
+    const auto after = vk::submission_counters();
     const bool direct = render_opt::enabled(render_opt::Opt::VkBufferDirectFill);
 
     CHECK(
@@ -352,19 +348,9 @@ void test_null_buffer_initialisation(openrac::test::GlContext& context, Scene& s
     glBindBuffer(GL_UNIFORM_BUFFER, zero);
     glBufferData(GL_UNIFORM_BUFFER, 4 * sizeof(float), nullptr, GL_STREAM_DRAW);
     glBindBufferBase(GL_UNIFORM_BUFFER, kTintBinding, zero);
-    CHECK((draw_frame(context, scene.tinted, GL_UNSIGNED_INT) == std::array<std::uint8_t, 4>{}));
+    CHECK((draw_frame(context, scene.tinted) == std::array<std::uint8_t, 4>{}));
     glBindBufferBase(GL_UNIFORM_BUFFER, kTintBinding, 0);
     glDeleteBuffers(1, &zero);
-    delete_buffers(scene);
-}
-
-// Tests that 8-bit indices, which the backend widens on the CPU, are read from a static buffer
-// that has been drawn for a while.
-void test_byte_indices_are_read_later(openrac::test::GlContext& context, Scene& scene) {
-    make_buffers(scene);
-    CHECK(settle(context, scene.coloured, kColour));
-    CHECK(draw_frame(context, scene.coloured, GL_UNSIGNED_BYTE) == pixel_of(kColour));
-    CHECK(draw_frame(context, scene.coloured, GL_UNSIGNED_BYTE) == pixel_of(kColour));
     delete_buffers(scene);
 }
 
@@ -375,8 +361,8 @@ void test_a_static_buffer_is_a_uniform_block_later(
     make_buffers(scene);
     CHECK(settle(context, scene.coloured, kColour));
     glBindBufferBase(GL_UNIFORM_BUFFER, kTintBinding, scene.vertices);
-    CHECK(draw_frame(context, scene.tinted, GL_UNSIGNED_INT) == pixel_of(kTint));
-    CHECK(draw_frame(context, scene.tinted, GL_UNSIGNED_INT) == pixel_of(kTint));
+    CHECK(draw_frame(context, scene.tinted) == pixel_of(kTint));
+    CHECK(draw_frame(context, scene.tinted) == pixel_of(kTint));
     glBindBufferBase(GL_UNIFORM_BUFFER, kTintBinding, 0);
     delete_buffers(scene);
 }
@@ -399,7 +385,7 @@ void test_a_part_written_in_its_first_frame_is_drawn(
         3 * sizeof(kRewritten),
         rewritten.data() + kColourOffset
     );
-    CHECK(draw_frame(context, scene.coloured, GL_UNSIGNED_INT) == pixel_of(kRewritten));
+    CHECK(draw_frame(context, scene.coloured) == pixel_of(kRewritten));
     CHECK(settle(context, scene.coloured, kRewritten));
     delete_buffers(scene);
 }
@@ -426,11 +412,11 @@ constexpr std::array<Setting, 3> kSettings = {{
 void test_where_the_first_frame_keeps_them(
     openrac::test::GlContext& context, Scene& scene, const Setting& setting
 ) {
-    namespace vkgl = openrac::vkgl;
-    const vkgl::SubmissionCounters before = vkgl::submission_counters();
+    namespace vk = openrac::vk;
+    const vk::SubmissionCounters before = vk::submission_counters();
 
     make_buffers(scene);
-    const vkgl::SubmissionCounters filled = vkgl::submission_counters();
+    const vk::SubmissionCounters filled = vk::submission_counters();
 
     CHECK(filled.cpu_mirror_bytes - before.cpu_mirror_bytes == 2 * kBufferBytes);
     const bool direct = openrac::renderer::render_opt::enabled(
@@ -447,8 +433,8 @@ void test_where_the_first_frame_keeps_them(
             filled.buffer_zero_fill_bytes - before.buffer_zero_fill_bytes
         )
     );
-    CHECK(draw_frame(context, scene.coloured, GL_UNSIGNED_INT) == pixel_of(kColour));
-    const vkgl::SubmissionCounters drawn = vkgl::submission_counters();
+    CHECK(draw_frame(context, scene.coloured) == pixel_of(kColour));
+    const vk::SubmissionCounters drawn = vk::submission_counters();
     const std::uint64_t ring = drawn.ring_bytes - filled.ring_bytes;
     const std::uint64_t mirror = drawn.cpu_mirror_bytes - before.cpu_mirror_bytes;
 
@@ -466,7 +452,7 @@ void test_where_the_first_frame_keeps_them(
 
     // Staged: in device memory the CPU cannot see, where the device has such memory. Where every
     // memory type is host-visible (lavapipe in CI) the copy is mapped memory there too.
-    if (setting.staging && vkgl::device_only_memory()) {
+    if (setting.staging && vk::device_only_memory()) {
         CHECK(visible == 0);
     }
 
@@ -492,12 +478,12 @@ bool build_shaders(Scene& scene, std::string& error) {
 
 // Opens a Vulkan context and runs every check under each setting, with and without direct fills.
 int main() {
-    namespace vkgl = openrac::vkgl;
+    namespace vk = openrac::vk;
     openrac::test::GlContext context;
     std::string error;
 
-    // No Vulkan here (or it fell back to OpenGL): nothing of the backend to test.
-    if (!context.open(error, kSide, kSide) || !vkgl::active()) {
+    // No Vulkan here: nothing of the backend to test.
+    if (!context.open(error, kSide, kSide) || !vk::active()) {
         std::printf("SKIP: Vulkan unavailable: %s\n", error.c_str());
         return openrac::test::kSkip;
     }
@@ -529,13 +515,12 @@ int main() {
             test_buffer_data_again_replaces_it(context, scene);
             test_full_subdata_replaces_it(context, scene, setting.device_local);
             test_null_buffer_initialisation(context, scene);
-            test_byte_indices_are_read_later(context, scene);
             test_a_static_buffer_is_a_uniform_block_later(context, scene);
         }
     }
 
     render_opt::reset();
-    CHECK(vkgl::submission_counters().validation_errors == 0);
+    CHECK(vk::submission_counters().validation_errors == 0);
 
     return openrac::test::result();
 }

@@ -21,7 +21,7 @@
 #include "debug/menu_ui.h"
 #include "debug/tab_strip.h"
 #include "platform/touch_pad.h"
-#include "renderer/gl/gl.h"
+#include "polaris/gpu/device.h"
 #include "settings.h"
 
 namespace openrac::frontend::debug_overlay {
@@ -40,31 +40,13 @@ ImVec2 stripes_end(ImVec2 top, float width, float header) {
     return ImVec2(top.x + std::min(width - 1.0f, dp(300.0f)), top.y + header);
 }
 
-// Returns the name of the graphics API the picture is drawn with.
-const char* api_name() {
-    // Vulkan first; the GL renderer runs on OpenGL ES or on OpenGL.
-    if (gl::is_vulkan()) {
-        return "Vulkan";
-    }
-
-    return gl::is_es() ? "OpenGL ES" : "OpenGL";
-}
-
 // What the picture is drawn with: the launcher's renderer choice takes effect only when the game
 // starts, and here the player sees which one this run has.
 const std::string& graphics_line() {
     static const std::string graphics = [] {
-        const auto* name =
-            reinterpret_cast<const char*>(openrac::gl::glGetString(openrac::gl::GL_RENDERER));
-        const char* api = api_name();
-        std::string gpu = name != nullptr ? name : "unknown GPU";
+        const renderer::gpu::DeviceInfo device = renderer::gpu::device_info();
 
-        // On Vulkan the renderer's GL names the GPU "<name> (Vulkan)": the API is said already.
-        if (constexpr std::string_view kVulkan = " (Vulkan)"; gpu.ends_with(kVulkan)) {
-            gpu.resize(gpu.size() - kVulkan.size());
-        }
-
-        return std::format("{} · {}", api, gpu);
+        return std::format("{} · {}", device.api, device.name);
     }();
 
     return graphics;
@@ -443,9 +425,11 @@ float wanted_drawer_width() {
 // Fills the sections' row: the main sections, then `developer_sections`.
 void collect_jumps(const std::vector<std::string_view>& developer_sections) {
     g_jumps.assign(std::begin(kMainJumpLabels), std::end(kMainJumpLabels));
+
     if (tab_shown(menu::Tab::Multiplayer, menu::kTouch)) {
         g_jumps.emplace_back("Multiplayer");
     }
+
     g_jumps.insert(g_jumps.end(), developer_sections.begin(), developer_sections.end());
     const int jump_count = static_cast<int>(g_jumps.size());
 
@@ -1035,6 +1019,7 @@ void draw_rows(const DrawerFrame& frame, const std::vector<std::string_view>& de
     mark_section(4);
     draw_tab(Tab::Files, menu::kTouch);
     const bool multiplayer = tab_shown(Tab::Multiplayer, menu::kTouch);
+
     if (multiplayer) {
         mark_section(kMainJumps);
         draw_tab(Tab::Multiplayer, menu::kTouch);

@@ -278,9 +278,8 @@ export const KEYBOARD_MOUSE = {
 /** The built-in Enhanced graphics entry (core/src/enhanced.rs; its page is ModPage.svelte's). */
 export const ENHANCED = {
   id: "enhanced-graphics",
-  vulkan: "Plays with the Vulkan renderer while on.",
   about:
-    "Sharp sun shadows and Ratchet's own, soft shade in corners and, with the lighting prepared, light that bounces off the world, drawn by the game's Vulkan renderer. Classic keeps the game's own light and is ready at once. Balanced and Cinematic add the bounced light, prepared on this computer from your own levels: once, and again after they are read from your disc again.",
+    "Sharp sun shadows and Ratchet's own, soft shade in corners and, with the lighting prepared, light that bounces off the world, drawn by the game itself. Classic keeps the game's own light and is ready at once. Balanced and Cinematic add the bounced light, prepared on this computer from your own levels: once, and again after they are read from your disc again.",
   chooseAsk:
     "Classic: the game's own light with modern shadows. Ready now, and the fastest.\n\nBetter lighting: light that bounces off the world. First the lighting is prepared from your levels, which takes a while; until then, and if it fails, the game plays in Classic.",
   chooseBetter: "Better lighting",

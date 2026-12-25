@@ -45,7 +45,7 @@
 #include "debug_overlay.h"
 #include "frontend.h"
 #include "platform/performance_hint.h"
-#include "scene/moby_pose.h"
+#include "polaris/features/scene/moby_pose.h"
 #endif
 
 namespace openrac::program {

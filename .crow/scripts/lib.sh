@@ -289,7 +289,7 @@ virtual_screen() {
     echo "virtual screen: DISPLAY=$DISPLAY"
 }
 
-# pixi's Mesa has no OpenGL ES; Ubuntu's has (the *_es tests). Its EGL comes from
+# pixi's Mesa has no OpenGL ES; Ubuntu's has (opengl_backend_es). Its EGL comes from
 # snapshot.ubuntu.com at a fixed date, in the job's throwaway container, and only EGL uses it:
 # GLX and Vulkan stay pixi's.
 # Not older than the ubuntu images the workflows pin: apt cannot install beside newer packages than

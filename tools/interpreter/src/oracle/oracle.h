@@ -166,7 +166,7 @@ public:
     /**
      * Whether whole-frame untextured fills that replace the frame (the game's clear) are left
      * undrawn, as the port's renderer clears the frame itself and leaves them out
-     * (port/renderer/direct/direct.cpp). On by default.
+     * (port/polaris/features/direct/direct.cpp). On by default.
      */
     void set_fills_as_clear(bool on) { fills_as_clear_ = on; }
 

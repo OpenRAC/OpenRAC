@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The sun's shadow (scene/sun_shadow.h, renderer/effects/shadows.h): the cascades and caster hulls
+// The sun's shadow (polaris/features/scene/sun_shadow.h, polaris/features/effects/shadows.h): the cascades and caster hulls
 // on the CPU, the shadow filters on the GPU, and a block over a plane drawn through the renderer,
 // whose shadow, culling, batching and static cache are checked against their reference paths. The
 // expected values come from the fixture's geometry and lights: full occlusion, the cascade ends and the light levels of the fixture's probes.
@@ -12,19 +12,18 @@
 #include <string_view>
 
 #include "common/stats.h"
-#include "enhanced/tests/gpu_probe_fixture.h"
-#include "enhanced/tests/probe_fixture.h"
-#include "enhanced/viewer/scene_lighting.h"
 #include "enhanced_viewer_shaders.h"
-#include "renderer/effects/shadows.h"
-#include "renderer/gl/gl.h"
-#include "renderer/settings/render_opt.h"
-#if defined(OPENRAC_VULKAN)
-#include "renderer/vulkan/vkgl.h"
-#endif
-#include "scene/level_renderer.h"
-#include "scene/sun_shadow.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/settings/render_opt.h"
+#include "polaris/enhanced/tests/gpu_probe_fixture.h"
+#include "polaris/enhanced/tests/probe_fixture.h"
+#include "polaris/enhanced/viewer/scene_lighting.h"
+#include "polaris/features/effects/shadows.h"
+#include "polaris/features/scene/layer_renderer.h"
+#include "polaris/features/scene/level_renderer.h"
+#include "polaris/features/scene/sun_shadow.h"
 #include "tests/check.h"
+#include "tests/gl_calls/gl_calls.h"
 #include "tests/gpu_draw_reference.h"
 #include "tests/graph_fixture.h"
 #include "tests/render_test_timing.h"
@@ -529,10 +528,7 @@ void main() {
 }
 )";
 
-    // Vulkan's shadow filter reads with gather, so the shader has to take that path.
-    if (gl::is_vulkan()) {
-        fragment.insert(fragment.find('\n') + 1, "#define OPENRAC_SHADOW_GATHER 1\n");
-    }
+    fragment.insert(fragment.find('\n') + 1, "#define OPENRAC_SHADOW_GATHER 1\n");
 
     return fragment;
 }
@@ -1512,14 +1508,11 @@ void check_alpha_mode(ShadowScene& s, unsigned mode) {
 
     check_alpha_draws(s, mode);
 
-    // On Vulkan, the GPU-driven draws have to match the CPU reference too.
-    if (gl::is_vulkan()) {
-        test::gpu_draw_reference(false);
-        CHECK(test::gpu_draw_active());
-        renderer.render(input, rt);
-        CHECK(target.read_rgba() == alpha_reference);
-        test::gpu_draw_reference(true);
-    }
+    test::gpu_draw_reference(false);
+    CHECK(test::gpu_draw_active());
+    renderer.render(input, rt);
+    CHECK(target.read_rgba() == alpha_reference);
+    test::gpu_draw_reference(true);
 }
 
 // Checks that vertex and instance alpha holes keep the reference shader's coverage.
@@ -1532,7 +1525,6 @@ void test_alpha_holes(ShadowScene& s) {
     }
 }
 
-#if defined(OPENRAC_VULKAN)
 // Turns the shadow model-order reference on when `off`.
 void set_batch_reference(bool off) {
     stats::probe("OPENRAC_SHADOW_BATCH_OFF", "Shadow model-order reference");
@@ -1621,34 +1613,34 @@ void test_shadow_batching(ShadowScene& s) {
     set_batch_reference(true);
     set_named_probe("OPENRAC_SHADOW_ATLAS_OFF", true);
     set_named_probe("OPENRAC_SHADOW_LAYER_REFERENCE", true);
-    const auto before_reference = vkgl::gpu_material_counters().native_draws;
+    const auto before_reference = vk::gpu_material_counters().native_draws;
 
     renderer.render(input, rt);
     const auto pixels = target.read_rgba();
-    const auto reference_calls = vkgl::gpu_material_counters().native_draws - before_reference;
+    const auto reference_calls = vk::gpu_material_counters().native_draws - before_reference;
     const auto triangles = renderer.last_stats().triangles;
 
     set_batch_reference(false);
     set_named_probe("OPENRAC_SHADOW_LAYER_REFERENCE", false);
-    const auto before_batched = vkgl::gpu_material_counters().native_draws;
+    const auto before_batched = vk::gpu_material_counters().native_draws;
 
     renderer.render(input, rt);
     CHECK(target.read_rgba() == pixels);
-    const auto batched_calls = vkgl::gpu_material_counters().native_draws - before_batched;
+    const auto batched_calls = vk::gpu_material_counters().native_draws - before_batched;
 
     CHECK(renderer.last_stats().triangles == triangles);
     CHECK(batched_calls < reference_calls / 2);
     set_named_probe("OPENRAC_SHADOW_ATLAS_OFF", false);
-    const auto before_atlas = vkgl::gpu_material_counters().native_draws;
+    const auto before_atlas = vk::gpu_material_counters().native_draws;
 
     renderer.render(input, rt);
     CHECK(target.read_rgba() == pixels);
-    const auto atlas_calls = vkgl::gpu_material_counters().native_draws - before_atlas;
+    const auto atlas_calls = vk::gpu_material_counters().native_draws - before_atlas;
 
     CHECK(renderer.last_stats().triangles == triangles);
 
     // The atlas draws all cascades at once only where the device has layered viewports.
-    if (vkgl::indexed_viewports_supported(5)) {
+    if (vk::indexed_viewports_supported(5)) {
         CHECK(scene.shadow_atlas_active());
         CHECK(atlas_calls < batched_calls);
     }
@@ -1701,7 +1693,7 @@ void test_opaque_colour_batching(ShadowScene& s) {
     renderer::FrameInput& input = s.input;
     const renderer::RenderTarget& rt = s.rt;
 
-    input.after_world_depth = [](renderer::WorldDepth world_depth) {
+    input.passes.light_selection.run = [](renderer::WorldDepth world_depth) {
         const auto depth = world_depth.texture;
         CHECK(depth != 0);
     };
@@ -1709,40 +1701,40 @@ void test_opaque_colour_batching(ShadowScene& s) {
     stats::set_enabled(stats::Client::Overlay, true);
     stats::begin_frame(stats::FrameKind::Tick, 0);
     set_named_probe("OPENRAC_OPAQUE_COLOUR_BATCH_OFF", true);
-    const auto colour_reference_before = vkgl::gpu_material_counters().native_draws;
+    const auto colour_reference_before = vk::gpu_material_counters().native_draws;
 
     renderer.render(input, rt);
     const auto colour_pixels = target.read_rgba();
 
     const auto colour_reference_calls =
-        vkgl::gpu_material_counters().native_draws - colour_reference_before;
+        vk::gpu_material_counters().native_draws - colour_reference_before;
     const auto colour_triangles = renderer.last_stats().triangles;
 
-    vkgl::present();
+    vk::present();
     stats::begin_frame(stats::FrameKind::Tick, 1);
     set_named_probe("OPENRAC_OPAQUE_COLOUR_BATCH_OFF", false);
-    const auto colour_batch_before = vkgl::gpu_material_counters().native_draws;
+    const auto colour_batch_before = vk::gpu_material_counters().native_draws;
 
     renderer.render(input, rt);
     CHECK(target.read_rgba() == colour_pixels);
     CHECK(renderer.last_stats().triangles == colour_triangles);
-    const auto colour_batch_calls =
-        vkgl::gpu_material_counters().native_draws - colour_batch_before;
-    vkgl::present();
+    const auto colour_batch_calls = vk::gpu_material_counters().native_draws - colour_batch_before;
+
+    vk::present();
     stats::begin_frame(stats::FrameKind::Tick, 2);
     stats::set_enabled(stats::Client::Overlay, false);
     CHECK(colour_batch_calls <= colour_reference_calls);
     // Specialisation may add program boundaries; compare against the
     // combined shader independently of the per-layer reference above.
     set_named_probe("OPENRAC_OPAQUE_SPECIALISE_OFF", true);
-    const auto combined_before = vkgl::gpu_material_counters().native_draws;
+    const auto combined_before = vk::gpu_material_counters().native_draws;
 
     renderer.render(input, rt);
     CHECK(target.read_rgba() == colour_pixels);
     CHECK(renderer.last_stats().triangles == colour_triangles);
-    const auto combined_calls = vkgl::gpu_material_counters().native_draws - combined_before;
+    const auto combined_calls = vk::gpu_material_counters().native_draws - combined_before;
 
-    vkgl::present();
+    vk::present();
     set_named_probe("OPENRAC_OPAQUE_SPECIALISE_OFF", false);
     std::printf(
         "opaque shaders: %llu combined, %llu specialised native calls; identical pixels\n",
@@ -1767,7 +1759,7 @@ std::vector<std::uint8_t> cached_frame(ShadowScene& s, std::uint64_t frame) {
     renderer.render(input, rt);
     const auto pixels = target.read_rgba();
 
-    vkgl::present();
+    vk::present();
     stats::begin_frame(stats::FrameKind::Tick, frame + 1);
 
     return pixels;
@@ -1822,7 +1814,6 @@ void test_static_cache(ShadowScene& s) {
     stats::set_enabled(stats::Client::Overlay, false);
     test::gpu_draw_reference(true);
 }
-#endif
 
 // Checks the sun shadow on the GPU: a block above a lit plane, drawn through the real renderer.
 void test_gpu() {
@@ -1842,25 +1833,21 @@ void test_gpu() {
     test_split_blends(s);
     test_probe_views_and_offscreen(s);
 
-    // Only Vulkan culls casters by the receivers' footprints.
-    if (gl::is_vulkan()) {
-        test_receiver_culling(s);
-    }
+    test_receiver_culling(s);
 
     test_instance_culling(s);
     test_posed_casters(s);
     test_alpha_tested_depth(s);
     test_alpha_holes(s);
 
-    // The batching, atlas and static cache checks below need the Vulkan backend.
-    if (gl::is_vulkan()) {
-#if defined(OPENRAC_VULKAN)
-        build_batching_level(s);
-        test_shadow_batching(s);
-        move_casters_to_shrubs(s);
-        test_opaque_colour_batching(s);
+    build_batching_level(s);
+    test_shadow_batching(s);
+    move_casters_to_shrubs(s);
+    test_opaque_colour_batching(s);
+
+    // The static cache lives in the atlas, which needs indexed viewports (not on tier T1).
+    if (vk::indexed_viewports_supported(5)) {
         test_static_cache(s);
-#endif
     }
 
     CHECK(glGetError() == GL_NO_ERROR);
@@ -1947,22 +1934,29 @@ void test_static_shadow_keys_follow_the_camera() {
 void test_near_cascade_fit() {
     const auto original = camera(12);
     auto moved = original;
+
     moved.position[0] += 1e-4f;
     moved.view = renderer::look_along(moved.position, {0, 0, -1}, {0, 1, 0});
     const auto drawn =
         scene::sun_cascades(original, {1, 0, -1}, {-100, -100, -10}, {100, 100, 200});
     const auto next = scene::sun_cascades(moved, {1, 0, -1}, {-100, -100, -10}, {100, 100, 200});
     auto padded = drawn.casters[0];
+
     CHECK(padded.plane_count > 0);
+
     for (unsigned i = 0; i < padded.plane_count; ++i) {
         padded.planes[i][3] += padded.margin * .5f;
     }
+
     const auto matrix = drawn.matrices[0];
+
     CHECK(scene::near_receivers_inside(next.corners[0], padded, matrix, matrix));
     auto shifted = matrix;
+
     shifted[12] += .01f;
     CHECK(!scene::near_receivers_inside(next.corners[0], padded, matrix, shifted));
     auto outside = next.corners[0];
+
     outside[0][0] += 1000.f;
     CHECK(!scene::near_receivers_inside(outside, padded, matrix, matrix));
     CHECK(!scene::near_receivers_inside(next.corners[0], {}, matrix, matrix));
@@ -1971,25 +1965,33 @@ void test_near_cascade_fit() {
 // The temporal shadow view is invariant across jitter phases and includes the actual receivers.
 void test_temporal_shadow_fit() {
     const auto base = camera(12);
+
     const auto fit = [](const renderer::Camera& c) {
         return scene::sun_cascades(c, {1, 0, -1}, {-100, -100, -10}, {100, 100, 200});
     };
+
     for (const auto size : {std::array{1080, 810}, std::array{320, 180}}) {
         auto temporal = base;
+
         temporal.unjittered_projection = base.projection;
         temporal.temporal_jitter_margin = {1.f / float(size[0]), 1.f / float(size[1])};
         const auto stable = fit(temporal);
+
         for (const float x : {-1.f, 1.f}) {
             for (const float y : {-1.f, 1.f}) {
                 auto phase = renderer::identity();
+
                 phase[12] = x * temporal.temporal_jitter_margin[0];
                 phase[13] = y * temporal.temporal_jitter_margin[1];
                 temporal.projection = renderer::multiply(phase, base.projection);
                 const auto next = fit(temporal);
                 auto raster = temporal;
+
                 raster.unjittered_projection.reset();
                 const auto jittered = fit(raster);
+
                 CHECK(next.matrices == stable.matrices);
+
                 for (unsigned cascade = 0; cascade < scene::kSunCascades; ++cascade) {
                     CHECK(
                         scene::same_static_key(
@@ -1997,12 +1999,15 @@ void test_temporal_shadow_fit() {
                         )
                     );
                     const auto& volume = stable.casters[cascade];
+
                     for (const auto& corner : jittered.corners[cascade]) {
                         const auto ndc =
                             renderer::transform_point(stable.matrices[cascade], corner);
                         CHECK(std::abs(ndc[0]) <= 1.f && std::abs(ndc[1]) <= 1.f);
+
                         for (unsigned i = 0; i < volume.plane_count; ++i) {
                             const auto& plane = volume.planes[i];
+
                             const float distance = plane[0] * corner[0] + plane[1] * corner[1]
                                                    + plane[2] * corner[2] + plane[3];
                             CHECK(distance >= volume.margin - .001f);
@@ -2056,13 +2061,7 @@ int run_gpu_tests(bool fresh_programs, bool reference_only) {
         return test::kSkip;
     }
 
-    // Identical immutable objects may survive fresh scene links; uniforms still start empty.
-#if defined(OPENRAC_VULKAN)
-    // Only Vulkan keeps native programs to reuse.
-    if (gl::is_vulkan()) {
-        vkgl::test_reuse_programs(!fresh_programs);
-    }
-#endif
+    vk::test_reuse_programs(!fresh_programs);
     // Raw kernels compare both filters directly and do not read the production override.
     test::RenderTestTiming timing("sun shadows");
 
@@ -2076,18 +2075,12 @@ int run_gpu_tests(bool fresh_programs, bool reference_only) {
     timing.lap("filter comparisons");
     test_gpu();
     timing.lap("scene comparisons");
-#if defined(OPENRAC_VULKAN)
-    // OpenGL has no native Vulkan object pool to validate.
-    if (!gl::is_vulkan()) {
-        return test::result();
-    }
 
-    const auto reused = vkgl::submission_counters().test_program_reuses;
+    const auto reused = vk::submission_counters().test_program_reuses;
 
     CHECK(fresh_programs ? reused == 0 : reused > 0);
-    CHECK(vkgl::submission_counters().validation_errors == 0);
-    vkgl::test_reuse_programs(false);
-#endif
+    CHECK(vk::submission_counters().validation_errors == 0);
+    vk::test_reuse_programs(false);
 
     return test::result();
 }

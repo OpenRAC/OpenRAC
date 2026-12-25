@@ -6,7 +6,7 @@
 #include <cmath>
 
 #include "debug/overlay.h"
-#include "renderer/gl/gl.h"
+#include "polaris/gpu/target.h"
 
 namespace openrac::frontend::debug_overlay {
 namespace {
@@ -155,8 +155,7 @@ void object_viewer_picture(const Shown& shown) {
 #endif
     draw->PopClipRect();
     // The private draw left its own target bound; the game's framebuffer and viewport come back.
-    gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, 0);
-    gl::glViewport(0, 0, shown.window_width, shown.window_height);
+    renderer::gpu::set_target(0, {.width = shown.window_width, .height = shown.window_height});
     ImGui::TextWrapped(
         "Alt+LMB orbit | MMB pan | RMB look + WASD/QE fly | Shift faster | Wheel zoom | F frame"
     );

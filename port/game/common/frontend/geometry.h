@@ -10,7 +10,7 @@
 
 #include <array>
 
-#include "renderer/math.h"
+#include "polaris/core/math.h"
 
 namespace openrac::frontend {
 

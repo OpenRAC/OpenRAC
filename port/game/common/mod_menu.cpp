@@ -22,8 +22,8 @@
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/openrac_mod.h"
-#include "renderer/ui/canvas.h"
-#include "renderer/ui/picture_blit.h"
+#include "polaris/features/ui/canvas.h"
+#include "polaris/features/ui/picture_blit.h"
 
 namespace openrac::frontend::mod_menu {
 
@@ -85,7 +85,7 @@ struct State {
     // The last page drawn, for the window's draw (which may run on another thread).
     std::mutex shown_lock;
     std::vector<std::uint8_t> shown;
-    // Draws `shown` over the frame; a GL object of the window's context.
+    // Draws `shown` over the frame; a GPU object of the window's context.
     renderer::ui::PictureBlit blit;
 };
 

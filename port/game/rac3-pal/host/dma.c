@@ -14,7 +14,6 @@
 
 void rac3_chain_census(gaddr channel, gaddr tag); /* chain_census.c */
 void rac3_program_probe(void);                    /* program.c */
-void rac3_picture_frame_sent(void);               /* picture.c */
 void rac3_view_frame_sent(void);                  /* view.c */
 
 /* Reads the DMA register at `at`. */
@@ -58,7 +57,6 @@ void func_0012D938(gaddr channel, gaddr tag) {
      * probes. */
     if (channel == 0x10009000u && rac3_exec_program() == RAC3_EXEC_BOOT) {
         rac3_program_probe();
-        rac3_picture_frame_sent();
         rac3_view_frame_sent();
     }
 

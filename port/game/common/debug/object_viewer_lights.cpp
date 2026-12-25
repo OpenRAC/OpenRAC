@@ -6,7 +6,7 @@
 #include <cstdio>
 
 #include "debug/overlay.h"
-#include "renderer/gl/gl.h"
+#include "polaris/core/settings/enhanced_rendering.h"
 
 #ifdef OPENRAC_LIGHT_AUTHORING
 namespace openrac::frontend::debug_overlay {
@@ -402,7 +402,7 @@ void object_light_controls(const Shown& shown) {
     auto& p = s.object_viewer;
 
     // Light authoring needs the enhanced renderer.
-    if (!gl::enhanced_rendering_available()) {
+    if (!renderer::enhanced_rendering_available()) {
         return;
     }
 

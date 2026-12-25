@@ -31,5 +31,19 @@ int main() {
     // Unknown values fall back to 1.
     CHECK(ui_scale(0.0f, 0.0f, 0, true) == 1.0f);
 
+    using openrac::frontend::debug_overlay::full_screen_scale;
+    // A screen that fills its window grows with it.
+    CHECK(full_screen_scale(1920.0f, 1080.0f, 1.0f) == 1.8f);
+    CHECK(full_screen_scale(3840.0f, 2160.0f, 1.0f) == 3.6f);
+    CHECK(full_screen_scale(2560.0f, 1440.0f, 1.0f) == 2.4f);
+    CHECK(full_screen_scale(1280.0f, 720.0f, 1.0f) == 1.2f);
+    CHECK(full_screen_scale(3440.0f, 1080.0f, 1.0f) == 1.8f);
+    // A phone keeps its own scale on its side, and what its width holds upright.
+    CHECK(full_screen_scale(2400.0f, 1080.0f, 3.0f) == 3.0f);
+    CHECK(full_screen_scale(920.0f, 2400.0f, 3.0f) == 2.0f);
+    // A small window: the least scale while the texts fit, then less.
+    CHECK(full_screen_scale(640.0f, 480.0f, 1.0f) == 1.0f);
+    CHECK(full_screen_scale(960.0f, 240.0f, 1.0f) == 0.8f);
+
     return openrac::test::result();
 }

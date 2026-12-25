@@ -8,9 +8,9 @@
 
 #include "common/profiler.h"
 #include "common/stats.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/shader.h"
-#include "renderer/vulkan/vkgl.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/shader.h"
 #include "tests/check.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
@@ -100,7 +100,7 @@ int main(int argc, char**) {
     std::string error;
 
     // The test needs a Vulkan context; without one it is skipped, not failed.
-    if (!context.open(error) || !gl::is_vulkan()) {
+    if (!context.open(error)) {
         return test::kSkip;
     }
 
@@ -135,7 +135,7 @@ int main(int argc, char**) {
     run_frames(target, context);
     gl::glFinish();
     CHECK(!stats::enabled());
-    CHECK(vkgl::submission_counters().validation_errors == 0);
+    CHECK(vk::submission_counters().validation_errors == 0);
     CHECK(gl::glGetError() == gl::GL_NO_ERROR);
     gl::glDeleteVertexArrays(1, &vao);
     target.release();

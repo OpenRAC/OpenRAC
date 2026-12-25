@@ -10,7 +10,7 @@
 #include <span>
 #include <unordered_set>
 
-#include "renderer/math.h"
+#include "polaris/core/math.h"
 
 namespace openrac::host {
 struct LiveMoby;

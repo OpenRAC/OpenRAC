@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The frontend's pacing arithmetic for the frames drawn between ticks: the refresh a frame reaches,
+// The frontend's pacing arithmetic for the frames drawn between ticks: when a frame is shown,
 // how far from one tick to the next the scene drawn for that refresh is, and whether the frame cap
 // lets a frame start. Arithmetic on what it is given only: frontend.cpp passes in its pacing state
 // and the cap it works out from the settings (frame_cap), so that tests/frontend_pacing_test.cpp
@@ -17,15 +17,10 @@ namespace openrac::frontend {
 // the refresh that needs it.
 constexpr double kLagTicks = 0.5;
 
-// The refresh a frame started at `now` is shown at: the first after the frame is drawn. `cost`:
-// what drawing a frame takes, in seconds. `interval`: the display's refresh interval in seconds, 0
-// when the display does not say. `last_swap`: the last swap that waited for a refresh, the clock's
-// epoch when none did. Without an interval or such a swap, the time the frame is drawn by.
+// When a frame started at `now` is shown: once it is drawn, `cost` seconds later. A present does
+// not say which refresh showed the frame, so there is no refresh to count from.
 std::chrono::steady_clock::time_point shown_at(
-    std::chrono::steady_clock::time_point now,
-    double cost,
-    double interval,
-    std::chrono::steady_clock::time_point last_swap
+    std::chrono::steady_clock::time_point now, double cost
 );
 
 // The player's low-latency frames do not hold the scene back: between() then stops at the next
@@ -35,20 +30,17 @@ std::chrono::steady_clock::time_point shown_at(
 constexpr double kLowLatencyLagTicks = 0.0;
 
 // The time from which between() draws no more frames for the kept tick. `next_tick`: when the next
-// tick is due; `lag`: how many ticks of `period` the scene runs behind; `cost`, `interval` and
-// `last_swap` as for shown_at. With a lag: the next tick plus the lag. Without one (low-latency
-// frames, the render thread): the refresh the next tick's own frame is shown at, so the refresh
-// before it still gets a frame (else a 120 Hz display showed one frame a tick). When the swaps do
-// not tell the refreshes (Vulkan), that frame is taken to come `first_shown` seconds after its
-// tick, as the last tick's own frame did, less half a refresh so the two keep apart; 0: the next
-// tick itself.
+// tick is due; `lag`: how many ticks of `period` the scene runs behind; `interval`: the
+// display's refresh interval in seconds, 0 when the display does not say. With a lag: the next tick
+// plus the lag. Without one (low-latency frames, the render thread): the next tick's own frame is
+// taken to come `first_shown` seconds after its tick, as the last tick's own frame did, less half a
+// refresh so the two keep apart (so the refresh before it still gets a frame, else a 120 Hz display
+// showed one frame a tick); 0: the next tick itself.
 std::chrono::steady_clock::time_point between_limit(
     std::chrono::steady_clock::time_point next_tick,
     std::chrono::duration<double> period,
     double lag,
-    double cost,
     double interval,
-    std::chrono::steady_clock::time_point last_swap,
     double first_shown = 0.0
 );
 

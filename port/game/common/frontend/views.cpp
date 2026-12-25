@@ -19,8 +19,7 @@
 #include "game/common/frontend/scene_frame_internal.h"
 #include "mods.h"
 #include "platform/window.h"
-#include "renderer/gl/gl.h"
-#include "renderer/math.h"
+#include "polaris/core/math.h"
 
 namespace openrac::frontend {
 namespace {
@@ -45,11 +44,6 @@ bool g_pending = false;  // begin was called and end not yet
 bool g_warned = false;   // a view refused once, said once
 
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
-
-// The GL proc for openrac_graphics.gl_proc, in its C shape.
-void* gl_proc(const char* name) {
-    return reinterpret_cast<void*>(platform::Window::gl_loader()(name));
-}
 
 // The world position of the eye of a view matrix (a rotation and a translation, column-major).
 renderer::Vec3 eye_position(const renderer::Mat4& m) {
@@ -108,13 +102,9 @@ void render_view(SceneFrame& frame, const openrac_view& v, renderer::FrameBuffer
     SceneRenderState& owner = frame.owner;
     renderer::FrameInput input = frame.input;
 
-    // The window's own hand-offs (its read-back copy, the temporal history, the probes' choice by
+    // The window's own passes (its read-back copy, the temporal history, the probes' choice by
     // its depth) are the window's picture's, not a view's.
-    input.before_hud = {};
-    input.on_before_particles = {};
-    input.pre_particle_colour_texture = 0;
-    input.world_resolve = {};
-    input.after_world_depth = {};
+    input.passes = {};
     input.keep_colour = false;
     input.over_last_picture = false;
     // Ambient occlusion keeps targets of the window's size: a view of another would make them anew.
@@ -122,7 +112,6 @@ void render_view(SceneFrame& frame, const openrac_view& v, renderer::FrameBuffer
 
     // A 2D panel draws only the 2D that follows the world, on a clear see-through background.
     if (v.kind == OPENRAC_VIEW_2D) {
-        input.direct_before_world = {};
         input.splices = input.splices.subspan(input.splices_before_world);
         input.splices_before_world = 0;
         input.clear_colour = {0.0f, 0.0f, 0.0f, 0.0f};
@@ -163,77 +152,24 @@ void render_view(SceneFrame& frame, const openrac_view& v, renderer::FrameBuffer
     }
 }
 
-// The framebuffer around the mod's GL texture `texture`, made the first time.
-unsigned target_of(SceneRenderState& owner, unsigned texture) {
-    // A texture already given a framebuffer reuses it.
-    for (const auto& [name, framebuffer] : owner.view_targets) {
-        // The texture is known: its framebuffer, or 0 when it could not be made.
-        if (name == texture) {
-            return framebuffer;
-        }
-    }
-
-    unsigned framebuffer = 0;
-
-    gl::glGenFramebuffers(1, &framebuffer);
-    gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, framebuffer);
-    gl::glFramebufferTexture2D(
-        gl::GL_FRAMEBUFFER, gl::GL_COLOR_ATTACHMENT0, gl::GL_TEXTURE_2D, texture, 0
-    );
-    const bool complete =
-        gl::glCheckFramebufferStatus(gl::GL_FRAMEBUFFER) == gl::GL_FRAMEBUFFER_COMPLETE;
-    gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, 0);
-
-    // A texture that cannot be drawn into is not one: nothing is copied there.
-    if (!complete) {
-        gl::glDeleteFramebuffers(1, &framebuffer);
-        framebuffer = 0;
-    }
-
-    owner.view_targets.emplace_back(texture, framebuffer);
-
-    return framebuffer;
-}
-
 // Copies the view's picture where the mod said. False when it could not be.
-bool copy_out(
-    SceneRenderState& owner, const openrac_view& v, const renderer::FrameBuffer& picture
-) {
-    // Vulkan copies into the mod's VkImage; GL blits into the mod's texture.
-    if (gl::is_vulkan()) {
-        // A VkImage needs the mod to have asked for the queue, or it cannot be used safely.
-        if (v.image != nullptr && !mods::view_source_can_use_vulkan()) {
-            // Warned once a run.
-            if (!g_warned) {
-                log::warn("mod views: a native Vulkan image requires \"vulkan_queue\": true");
-                g_warned = true;
-            }
-
-            return false;
+bool copy_out(const openrac_view& v, const renderer::FrameBuffer& picture) {
+    // A VkImage needs the mod to have asked for the queue, or it cannot be used safely.
+    if (v.image != nullptr && !mods::view_source_can_use_vulkan()) {
+        // Warned once a run.
+        if (!g_warned) {
+            log::warn("mod views: a native Vulkan image requires \"vulkan_queue\": true");
+            g_warned = true;
         }
 
-        // A view with no image is left for the mod to read as `picture`.
-        return v.image == nullptr
-               || platform::copy_to_vulkan_image(
-                   picture.colour_texture(), v.image, v.image_layout, v.width, v.height
-               );
-    }
-
-    // No texture named: the mod reads `picture` itself.
-    if (v.texture == 0) {
-        return true;
-    }
-
-    const unsigned framebuffer = target_of(owner, v.texture);
-
-    // The texture could not be drawn into.
-    if (framebuffer == 0) {
         return false;
     }
 
-    picture.blit_to(framebuffer, v.width, v.height);
-
-    return true;
+    // A view with no image is left for the mod to read as `picture`.
+    return v.image == nullptr
+           || platform::copy_to_vulkan_image(
+               picture.colour_texture(), v.image, v.image_layout, v.width, v.height
+           );
 }
 
 // Makes `picture` again for view `index` (`v`) when its size or format is not the view's, with a
@@ -306,7 +242,7 @@ void draw_view(SceneFrame& frame, int index, bool world) {
     v.picture = picture.colour_texture();
 
     // A failed copy is warned of once a run.
-    if (!copy_out(owner, v, picture) && !g_warned) {
+    if (!copy_out(v, picture) && !g_warned) {
         log::warn(
             "mod views: view {} cannot be copied where the mod said (openrac_view's texture or "
             "image)",
@@ -330,23 +266,21 @@ const openrac_graphics* mod_graphics() {
         return &graphics;
     }
 
-    // Vulkan hands the mod its handles; GL its loader.
-    if (gl::is_vulkan()) {
-        const platform::VulkanNative native = platform::vulkan_native();
+    const platform::VulkanNative native = platform::vulkan_native();
 
-        graphics.backend = OPENRAC_GRAPHICS_VULKAN;
-        graphics.vk_instance = native.instance;
-        graphics.vk_physical_device = native.physical_device;
-        graphics.vk_device = native.device;
-        graphics.vk_queue = native.queue;
-        graphics.vk_queue_family = native.queue_family;
-        graphics.vk_queue_index = native.queue_index;
-        graphics.vk_get_instance_proc_addr = native.get_instance_proc_addr;
-    } else {
-        // OpenGL or OpenGL ES: the mod loads GL's functions through gl_proc.
-        graphics.backend = gl::is_es() ? OPENRAC_GRAPHICS_OPENGL_ES : OPENRAC_GRAPHICS_OPENGL;
-        graphics.gl_proc = gl_proc;
+    // OpenGL hands nothing out: mods draw their own only with Vulkan.
+    if (native.device == nullptr) {
+        return &graphics;
     }
+
+    graphics.backend = OPENRAC_GRAPHICS_VULKAN;
+    graphics.vk_instance = native.instance;
+    graphics.vk_physical_device = native.physical_device;
+    graphics.vk_device = native.device;
+    graphics.vk_queue = native.queue;
+    graphics.vk_queue_family = native.queue_family;
+    graphics.vk_queue_index = native.queue_index;
+    graphics.vk_get_instance_proc_addr = native.get_instance_proc_addr;
 
     return &graphics;
 }
@@ -405,16 +339,6 @@ void release_views(SceneRenderState& owner) {
     }
 
     g_source.reset();
-
-    // The framebuffers made around the mods' textures go with the context.
-    for (const auto& [texture, framebuffer] : owner.view_targets) {
-        // A texture that could not be drawn into had none made.
-        if (framebuffer != 0) {
-            gl::glDeleteFramebuffers(1, &framebuffer);
-        }
-    }
-
-    owner.view_targets.clear();
 
     // The views' pictures are freed.
     for (renderer::FrameBuffer& picture : owner.views) {

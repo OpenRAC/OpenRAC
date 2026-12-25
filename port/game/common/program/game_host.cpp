@@ -18,7 +18,7 @@
 //
 // Each entry point runs its body through the C-boundary wrapper (common/c_boundary.h, conventions
 // section 13.4): an exception stops there, is written to the log under the entry point's name, and
-// the game gets the value game_host.h gives for no window (0, -1 for openrac_game_ui_quad, 1 for
+// the game gets the value game_host.h gives for no window (0, 1 for
 // openrac_game_picture_wider), 0 from the pad (none connected), and 0 from openrac_game_vsync,
 // for which game_host.h says none. The game's C goes on as it would without the window's answer.
 // openrac_game_crash ends the program even then.
@@ -51,10 +51,10 @@
 #include "game/common/frontend/game_image_sources.h"
 #include "game/common/frontend/list_stream.h"
 #include "options_menu.h"
-#include "renderer/direct/direct.h"
-#include "renderer/textures/masked_pictures.h"
-#include "renderer/textures/texture.h"
-#include "scene/moby_pose.h"
+#include "polaris/assets/textures/masked_pictures.h"
+#include "polaris/assets/textures/texture.h"
+#include "polaris/features/direct/frame_snapshot.h"
+#include "polaris/features/scene/moby_pose.h"
 #include "settings.h"
 #endif
 
@@ -582,41 +582,6 @@ void openrac_game_load_image(const openrac_game_image* image) {
     });
 }
 
-void openrac_game_load_picture(const openrac_game_image* image, const uint8_t* pixels) {
-    c_boundary::call("openrac_game_load_picture", [&] {
-#ifdef OPENRAC_FRONTEND
-        // An empty picture, or no window, has nothing to upload; the pixels are RGBA, 4 bytes each.
-        if (g_window && image->width > 0 && image->height > 0) {
-            frontend::upload_picture(
-                static_cast<std::uint32_t>(image->base),
-                static_cast<std::uint32_t>(image->width_units),
-                static_cast<std::uint32_t>(image->width),
-                static_cast<std::uint32_t>(image->height),
-                std::span<const std::uint8_t>(
-                    pixels, static_cast<std::size_t>(image->width) * image->height * 4
-                )
-            );
-        }
-#else
-        (void)image;
-        (void)pixels;
-#endif
-    });
-}
-
-void openrac_game_forget_picture(int base) {
-    c_boundary::call("openrac_game_forget_picture", [&] {
-#ifdef OPENRAC_FRONTEND
-        // Only the window keeps pictures to forget.
-        if (g_window) {
-            frontend::forget_picture(static_cast<std::uint32_t>(base));
-        }
-#else
-        (void)base;
-#endif
-    });
-}
-
 void openrac_game_store_image(const openrac_game_image* image) {
     c_boundary::call("openrac_game_store_image", [&] {
         // An empty image has nothing to read back.
@@ -707,21 +672,6 @@ void openrac_game_effect_quad(const openrac_game_quad* quad) {
     });
 }
 
-int openrac_game_material_effect_quad(const openrac_game_material_quad* quad) {
-    return c_boundary::call("openrac_game_material_effect_quad", 0, [&]() -> int {
-#ifdef OPENRAC_FRONTEND
-        // Only a window draws it; without one the caller keeps its older way.
-        if (g_window && quad != nullptr) {
-            const auto* ram = runtime::Memory::get().base();
-            const std::span<const std::uint8_t> memory(ram, runtime::Memory::get().ram_size());
-            return frontend::material_quad(memory, *quad) ? 1 : 0;
-        }
-#endif
-        (void)quad;
-        return 0;
-    });
-}
-
 void openrac_game_water_explosion(const float position[3], float radius, float strength) {
     c_boundary::call("openrac_game_water_explosion", [&] {
 #ifdef OPENRAC_FRONTEND
@@ -806,18 +756,6 @@ int openrac_game_hud_side(void) {
     });
 }
 
-uint32_t openrac_game_effect_quad_marker(void) {
-    return c_boundary::call("openrac_game_effect_quad_marker", 0u, [&]() -> std::uint32_t {
-#ifdef OPENRAC_FRONTEND
-        // Only the window marks effect quads; 0 is no marker.
-        if (g_window) {
-            return frontend::effect_quad_marker();
-        }
-#endif
-        return 0u;
-    });
-}
-
 float openrac_game_view_opened(void) {
     return c_boundary::call("openrac_game_view_opened", 1.0f, [&]() -> float {
 #ifdef OPENRAC_FRONTEND
@@ -865,20 +803,6 @@ int openrac_game_cutscenes_framed(void) {
         }
 #endif
         return 0;
-    });
-}
-
-int openrac_game_ui_quad(const openrac_game_ui_rect* quad) {
-    return c_boundary::call("openrac_game_ui_quad", -1, [&]() -> int {
-#ifdef OPENRAC_FRONTEND
-        // Only the window draws the quad; -1 tells the game it was not drawn.
-        if (g_window) {
-            return frontend::ui_quad(*quad);
-        }
-#else
-        (void)quad;
-#endif
-        return -1;
     });
 }
 
@@ -1117,10 +1041,12 @@ void openrac_game_pad_after_mods(int port, uint8_t* report, int size) {
             // What the skip pressed is pressed hard, as the pad library gives a pressed button;
             // what a menu took is let go.
             press_after_mods(report, size, before, skipped, buttons);
+
             // A keyboard mod can have changed the report since the frontend read the pad.
             if (frontend::debug_overlay::chat_captures(port)) {
                 report[0] = report[1] = 0xFF;
                 std::fill(report + 2, report + std::min(size, 6), 128);
+
                 if (size > 6) {
                     std::fill(report + 6, report + size, 0);
                 }
@@ -1319,6 +1245,19 @@ int openrac_frame_ui_quad(const struct openrac_game_ui_rect* quad) {
     });
 }
 
+int openrac_frame_texture(const openrac_frame_texture_desc* texture) {
+    return c_boundary::call("openrac_frame_texture", 0, [&]() -> int {
+#ifdef OPENRAC_FRONTEND
+        // Only the window records the texture; 0 says nothing draws from it.
+        if (g_window && texture != nullptr) {
+            return frontend::recorder::texture(game_ram(), *texture) ? 1 : 0;
+        }
+#endif
+        (void)texture;
+        return 0;
+    });
+}
+
 int openrac_frame_strip(const openrac_frame_strip_desc* strip) {
     return c_boundary::call("openrac_frame_strip", 0, [&]() -> int {
 #ifdef OPENRAC_FRONTEND
@@ -1330,11 +1269,6 @@ int openrac_frame_strip(const openrac_frame_strip_desc* strip) {
         (void)strip;
         return 0;
     });
-}
-
-void openrac_frame_effect_quad(uint32_t marker) {
-    OPENRAC_RECORD("openrac_frame_effect_quad", effect_quad(marker));
-    (void)marker;
 }
 
 int openrac_frame_native(void) {
@@ -1399,6 +1333,12 @@ void openrac_frame_picture(uint32_t id, const float* rect, uint32_t rgba, int bl
     (void)rect;
     (void)rgba;
     (void)blend;
+}
+
+void openrac_frame_zoom(const float part[4], uint32_t rgba) {
+    OPENRAC_RECORD("openrac_frame_zoom", zoom(part, rgba));
+    (void)part;
+    (void)rgba;
 }
 
 void openrac_frame_picture_image(
@@ -1485,11 +1425,12 @@ void openrac_frame_snapshot(uint32_t id) {
     (void)id;
 }
 
-void openrac_frame_target_begin(uint32_t id, int width, int height) {
-    OPENRAC_RECORD("openrac_frame_target_begin", target_begin(id, width, height));
+void openrac_frame_target_begin(uint32_t id, int width, int height, uint32_t block) {
+    OPENRAC_RECORD("openrac_frame_target_begin", target_begin(id, width, height, block));
     (void)id;
     (void)width;
     (void)height;
+    (void)block;
 }
 
 void openrac_frame_target_end(void) {
@@ -1537,6 +1478,20 @@ void openrac_frame_effect_parent_position(uint32_t attachment) {
     (void)attachment;
 }
 
+void openrac_frame_water_surface(uint32_t surface) {
+    OPENRAC_RECORD(
+        "openrac_frame_water_surface", placement(renderer::FrameOp::WaterSurface, surface, 0)
+    );
+    (void)surface;
+}
+
+void openrac_frame_water_motion(const openrac_frame_water_motion_desc* motion) {
+    // Nothing given, nothing moves.
+    if (motion != nullptr) {
+        OPENRAC_RECORD("openrac_frame_water_motion", water_motion(*motion));
+    }
+}
+
 void openrac_frame_hud_side(int side, unsigned how) {
     OPENRAC_RECORD(
         "openrac_frame_hud_side",
@@ -1548,6 +1503,13 @@ void openrac_frame_hud_side(int side, unsigned how) {
 
 void openrac_frame_wide(int on) {
     OPENRAC_RECORD("openrac_frame_wide", placement(renderer::FrameOp::Wide, on != 0 ? 1u : 0u, 0));
+    (void)on;
+}
+
+void openrac_frame_unclipped(int on) {
+    OPENRAC_RECORD(
+        "openrac_frame_unclipped", placement(renderer::FrameOp::Unclipped, on != 0 ? 1u : 0u, 0)
+    );
     (void)on;
 }
 

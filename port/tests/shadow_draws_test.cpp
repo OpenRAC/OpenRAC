@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The shadow casters' draw lists (scene/shadow_draws.h): which primitives join one depth range,
+// The shadow casters' draw lists (polaris/features/scene/shadow_draws.h): which primitives join one depth range,
 // which keep their material for alpha testing, and how solid ranges are cut into bounded chunks of
 // at most 128 triangles. The meshes are made up; the expected ranges follow from the header's
 // rules.
@@ -9,7 +9,7 @@
 #include <limits>
 #include <vector>
 
-#include "scene/shadow_draws.h"
+#include "polaris/features/scene/shadow_draws.h"
 #include "tests/check.h"
 
 namespace {

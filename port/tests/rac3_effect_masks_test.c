@@ -4,9 +4,7 @@
  * Up Your Arsenal's alpha-fail masks through the levels' own host C (port/game/rac3-pal/host:
  * render.c, textures.c, effect_state.c) on a synthetic level in test memory: DrawFrame's wrap
  * opens the capture, EffectTex0's wrap keeps the image of the mask's texture, VU1_addGSregister's
- * wrap appends the caller's TEST_1 0x31001 and DrawWorldQuad draws the record. Without the switch
- * the quad goes to openrac_game_material_effect_quad; with OPENRAC_UI_SKIP naming
- * rac3_effect_masks, through openrac_game_effect_quad and its marker, while the capture runs on.
+ * wrap appends the caller's TEST_1 0x31001 and DrawWorldQuad draws the record, with that test.
  * The game's own routines (the __game bodies) are the test's: VU1_addGSregister's appends its
  * 48-byte packet, EffectTex0's hands out a handle. The levels' MobyProc runs on a short moby list
  * too: the world's pass reports the mobys their mode hides. Every multiplayer map's own copies of
@@ -17,7 +15,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../game/common/lib/ui_state.h"
 #include "effect_state.h"
+#include "exec.h"
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -67,12 +67,10 @@
 /* The test's guest memory, 4 MiB. */
 uint8_t* openrac_guest_base;
 
-/* What reached the window: native materials, older quads, their markers and anchors. */
-static int s_materials, s_quads, s_marked;
-static openrac_game_material_quad s_material;
+/* What reached the window: the quads, the last one, and the anchor. */
+static int s_quads;
 static openrac_game_quad s_quad;
 static gaddr s_anchor;
-static const char* s_skip;
 /* The strips the window took, the game's own routine's runs, whether the window refuses. */
 static int s_strips, s_game_strips, s_strip_refused, s_strip_scene;
 static openrac_frame_strip_desc s_strip;
@@ -80,7 +78,6 @@ static openrac_frame_strip_desc s_strip;
 /* The level's draw callbacks: what DrawFrame's body (the test's) runs, and the TEST each sets. */
 static uint64_t s_test;
 static int s_quads_per_frame;
-static const char* s_skip_after_first;
 
 /* The draw callback running now, as render.c notes it. */
 gaddr rac3_draw_owner;
@@ -98,37 +95,21 @@ gaddr openrac_relocate_level_data(int from, gaddr address) {
     return address;
 }
 
-/* Gives OPENRAC_UI_SKIP the value the test set, and no other variable. */
+/* No variable is set. */
 const char* openrac_env_string(const char* name) {
-    return strcmp(name, "OPENRAC_UI_SKIP") == 0 ? s_skip : NULL;
+    (void)name;
+    return NULL;
 }
 
-/* Keeps the native material quad and counts it. */
-int openrac_game_material_effect_quad(const openrac_game_material_quad* quad) {
-    s_material = *quad;
-    ++s_materials;
-    return 1;
-}
-
-/* Keeps the older quad and counts it. */
+/* Keeps the quad and counts it. */
 void openrac_game_effect_quad(const openrac_game_quad* quad) {
     s_quad = *quad;
     ++s_quads;
 }
 
-/* Returns the older quad's marker, 5. */
-uint32_t openrac_game_effect_quad_marker(void) {
-    return 0x5u;
-}
-
-/* Keeps the list place a marker is anchored at. */
+/* Keeps the list place what is drawn next is anchored at. */
 void openrac_frame_anchor(gaddr list_cursor) {
     s_anchor = list_cursor;
-}
-
-/* Counts the markers of the older quads. */
-void openrac_frame_effect_quad(uint32_t marker) {
-    s_marked += marker == 0x5u;
 }
 
 /* The wrapped host C's entries the test calls (render.c, textures.c). */
@@ -144,6 +125,10 @@ void func_L01_004C5B90__game(int reg, unsigned long long value) {
     const gaddr at = GREF(gaddr, LIST_POINTER);
 
     memset(G(at), 0, 48);
+    GREF(uint32_t, at) = 0x10000002u;
+    GREF(uint32_t, at + 12) = 0x50000002u;
+    GREF(uint64_t, at + 16) = 1ull << 60 | 1u;
+    GREF(uint64_t, at + 24) = 0xEu;
     memcpy(G(at + 32), &value, 8);
     GREF(uint32_t, at + 40) = (uint32_t)reg;
     GREF(gaddr, LIST_POINTER) = at + 48;
@@ -343,10 +328,14 @@ static void map_strips(void) {
     }
 }
 
-/* Each map's SendImage body, from the same generated header. */
-#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image, ...)                                     \
+/* Each map's SendImage and PictureTex0 bodies, from the same generated header. */
+#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image, picture, ...)                            \
     int mp_func_L##m##_##send_image##__game(int a0, int a1, int a2, int a3, int a4, int a5) {      \
         (void)a0, (void)a1, (void)a2, (void)a3, (void)a4, (void)a5;                                \
+        return 0;                                                                                  \
+    }                                                                                              \
+    unsigned long long mp_func_L##m##_##picture##__game(int header) {                              \
+        (void)header;                                                                              \
         return 0;                                                                                  \
     }
 #include "../game/rac3-pal/host/mp_maps.h"
@@ -354,6 +343,17 @@ static void map_strips(void) {
 /* Map 39's SendImage body, which the generated header leaves out: nothing here. */
 int mp_func_L39_0059D6B0__game(int a0, int a1, int a2, int a3, int a4, int a5) {
     (void)a0, (void)a1, (void)a2, (void)a3, (void)a4, (void)a5;
+    return 0;
+}
+
+/* The core's and map 39's PictureTex0 bodies: no picture here. */
+long long mp_func_00287A18__game(gaddr header) {
+    (void)header;
+    return 0;
+}
+
+unsigned long long mp_func_L39_005A4ED8__game(int header) {
+    (void)header;
     return 0;
 }
 
@@ -452,6 +452,7 @@ static void draw_flash(void) {
 /* The game's DrawFrame (the test's): the frame's first packet, then the scene the test set. */
 void func_L01_00403440__game(int view) {
     (void)view;
+    GREF(uint32_t, GREF(gaddr, LIST_POINTER)) = 0x10000012u;
     GREF(gaddr, LIST_POINTER) += 0x130;
 
     /* A flash scene. */
@@ -469,11 +470,6 @@ void func_L01_00403440__game(int view) {
     /* Otherwise the masks, the first with its own TEST_1. */
     for (int i = 0; i < s_quads_per_frame; ++i) {
         draw_mask(i == 0);
-
-        /* From the second quad on, the switch as the test says. */
-        if (s_skip_after_first != NULL) {
-            s_skip = s_skip_after_first;
-        }
     }
 }
 
@@ -645,23 +641,28 @@ void func_L01_0041C170__game(int kind, gaddr to, gaddr work) {
     (void)kind, (void)to, (void)work;
 }
 
-/* The 2D layer's map quad (ui2d.c): no map is drawn here. */
-void rac3_ui2d_map_packet(void) {}
+/* The 2D layer's word of a setting (ui2d.c): no 2D is drawn here. */
+void rac3_ui2d_setting(int reg, uint64_t value) {
+    (void)reg, (void)value;
+}
 
-/* One DrawFrame drawing `quads` quads under `test`, OPENRAC_UI_SKIP `skip` (from the second quad
- * on `later`, when given). */
-static void frame(uint64_t test, int quads, const char* skip, const char* later) {
-    s_materials = s_quads = s_marked = 0;
+/* The executable running (exec.c): the single-player one. */
+int rac3_exec_program(void) {
+    return RAC3_EXEC_BOOT;
+}
+
+/* One DrawFrame drawing `quads` quads under `test`. */
+static void frame(uint64_t test, int quads) {
+    s_quads = 0;
     s_anchor = 0;
     s_test = test;
     s_quads_per_frame = quads;
-    s_skip = skip;
-    s_skip_after_first = later;
     GREF(gaddr, LIST_POINTER) = LIST;
+    openrac_ui_state_list(LIST, 0);
     func_L01_00403440(0);
 }
 
-/* Builds Veldin's effect table and runs DrawFrame with each switch, strip and flash. */
+/* Builds Veldin's effect table and runs DrawFrame with each quad, strip and flash. */
 int main(void) {
     openrac_guest_base = calloc(1, 0x00400000u);
     CHECK(openrac_guest_base != NULL);
@@ -678,10 +679,10 @@ int main(void) {
     GREF(uint8_t, entry + 0xDu) = 6;
     GREF(int16_t, entry + 0xEu) = 0x13;
 
-    /* Without the switch: the native material, no older quad, no marker. */
-    frame(MASK_TEST, 1, NULL, NULL);
-    CHECK(s_materials == 1 && s_quads == 0 && s_marked == 0);
-    const openrac_material* m = &s_material.material;
+    /* A mask: every pixel fails, keeps the picture's colour and writes its alpha. */
+    frame(MASK_TEST, 1);
+    CHECK(s_quads == 1 && s_quad.flags == OPENRAC_QUAD_IMAGE);
+    const openrac_material* m = &s_quad.material;
 
     CHECK(
         m->alpha_test == OPENRAC_MATERIAL_TEST_NEVER
@@ -693,51 +694,29 @@ int main(void) {
     );
     CHECK(m->source_k == 0 && m->source_m == 0 && m->dest_k == 0 && m->dest_m == 1);
     CHECK(
-        s_material.image.pixels == TEXELS + 64u * 0x10
-        && s_material.image.palette == TEXELS + 64u * 0x50
+        s_quad.image.pixels == TEXELS + 64u * 0x10 && s_quad.image.palette == TEXELS + 64u * 0x50
     );
+    CHECK(s_quad.image.width == 64 && s_quad.image.height == 64 && s_quad.image.bits == 8);
+    CHECK(s_quad.rgba[0] == 0x80808080u && s_quad.corner[3][1] == 1.0f);
+
+    /* A quad under the draw callbacks' own test takes that one. */
+    frame(FRAME_TEST, 1);
+    CHECK(s_quads == 1 && s_quad.texture == MASK_HANDLE);
     CHECK(
-        s_material.image.width == 64 && s_material.image.height == 64 && s_material.image.bits == 8
+        m->alpha_test == OPENRAC_MATERIAL_TEST_GREATER_EQUAL && m->alpha_reference == 0x60
+        && m->alpha_fail == OPENRAC_MATERIAL_FAIL_RGB
+        && m->depth_test == OPENRAC_MATERIAL_DEPTH_NEARER_OR_EQUAL
     );
-    CHECK(s_material.rgba[0] == 0x80808080u && s_material.corner[3][1] == 1.0f);
-
-    /* With the switch: the older call with the record's words, and its marker anchored where the
-     * mask's TEST packet ends. */
-    frame(MASK_TEST, 1, "rac3_effect_masks", NULL);
-    CHECK(s_materials == 0 && s_quads == 1 && s_marked == 1);
-    CHECK(s_anchor == LIST + 0x130u + 48u);
-    CHECK(s_quad.tex0 == MASK_HANDLE && s_quad.alpha == MASK_ALPHA && s_quad.tex1 == LINEAR);
-
-    /* Among other names, as the 2D routines' are listed; another name alone leaves the masks. */
-    frame(MASK_TEST, 1, "func_001F5800,rac3_effect_masks", NULL);
-    CHECK(s_materials == 0 && s_quads == 1 && s_marked == 1);
-    frame(MASK_TEST, 1, "func_001F5800", NULL);
-    CHECK(s_materials == 1 && s_quads == 0 && s_marked == 0);
-
-    /* The capture runs on under the switch: the first quad the older way, the switch then off,
-     * and the next quad under the same TEST is native. */
-    frame(MASK_TEST, 2, "rac3_effect_masks", "");
-    CHECK(s_quads == 1 && s_marked == 1 && s_materials == 1);
-
-    /* A quad that is not a mask (the draw callbacks' TEST) keeps its older way without the switch,
-     * and so does a mask drawn outside DrawFrame. */
-    frame(FRAME_TEST, 1, NULL, NULL);
-    CHECK(s_materials == 0 && s_quads == 1 && s_marked == 1);
-    s_materials = s_quads = s_marked = 0;
-    s_skip = NULL;
-    s_test = MASK_TEST;
-    draw_mask(1);
-    CHECK(s_materials == 0 && s_quads == 1 && s_marked == 1);
 
     /* A hand-built strip whose registers the capture saw: recorded natively from the routine's own
-     * arrays, nothing for the game's routine, the view context's (zero here) fog. */
+     * arrays, nothing for the game's routine. Without fog: the strip program was sent no view. */
     s_strip_scene = 1;
     s_strips = s_game_strips = 0;
-    frame(MASK_TEST, 1, NULL, NULL);
+    frame(MASK_TEST, 1);
     CHECK(s_strips == 1 && s_game_strips == 0);
     CHECK(s_strip.count == 4 && s_strip.rgba[3] == 0x80402010u && s_strip.st[2] == 0.25f);
     CHECK(
-        (s_strip.flags & OPENRAC_STRIP_CHAIN_DEPTH) != 0 && (s_strip.flags & OPENRAC_STRIP_FOG) != 0
+        (s_strip.flags & OPENRAC_STRIP_CHAIN_DEPTH) != 0 && (s_strip.flags & OPENRAC_STRIP_FOG) == 0
     );
     CHECK(s_strip.image.width == 64 && (s_strip.material.flags & OPENRAC_MATERIAL_BLEND) != 0);
     CHECK(
@@ -747,7 +726,7 @@ int main(void) {
     /* The window refuses it: the game's routine runs. */
     s_strip_refused = 1;
     s_strips = s_game_strips = 0;
-    frame(MASK_TEST, 1, NULL, NULL);
+    frame(MASK_TEST, 1);
     CHECK(s_strips == 0 && s_game_strips == 1);
 
     /* A flat box after ALPHA_1 (Cs - 0) As + Cd (the Nitro blast's flash, 0x48) is added; after
@@ -774,7 +753,7 @@ int main(void) {
         s_flash_alpha = flashes[i].alpha;
         s_flash_gap = flashes[i].gap;
         s_flash_blend = 99;
-        frame(MASK_TEST, 0, NULL, NULL);
+        frame(MASK_TEST, 0);
         CHECK(s_flash_blend == flashes[i].blend);
     }
 

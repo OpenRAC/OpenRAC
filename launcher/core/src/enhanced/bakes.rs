@@ -585,7 +585,7 @@ fn bake_folders(config: &crate::config::Config, key: &str) -> Result<(PathBuf, P
 pub fn version_bake_status(config: &crate::config::Config, key: &str) -> BakeStatus {
     let status = || {
         let (levels, probes, baker) = bake_folders(config, key)?;
-        let profiles = config.root()?.join("port/enhanced/lighting/profiles");
+        let profiles = config.root()?.join("port/polaris/enhanced/lighting/profiles");
         let snapshot = if baker.is_file() && levels.is_dir() { assemble_bake_mods(config, key, false)? } else { None };
         let mods = snapshot.as_ref().map(|snapshot| snapshot.path());
         Ok(bake_status_with_mods(&levels, &probes, &baker, &profiles, key, mods.as_deref()))

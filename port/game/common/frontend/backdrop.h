@@ -12,7 +12,7 @@
 #include "assets/world/gameplay.h"
 #include "game/common/frontend/backdrop_cycle.h"
 #include "game/common/profile.h"
-#include "scene/level.h"
+#include "polaris/features/scene/level.h"
 
 namespace openrac::frontend {
 

@@ -23,8 +23,9 @@
 #include "materials/catalog.h"
 #include "openrac/game_host.h"
 #include "openrac/openrac_mod.h"
-#include "renderer/frame/frame_record.h"
-#include "renderer/frame/ui_records.h"
+#include "polaris/assets/textures/interface_run.h"
+#include "polaris/core/frame/frame_record.h"
+#include "polaris/core/frame/ui_records.h"
 
 namespace openrac::enhanced {
 struct FoliageControls;
@@ -94,23 +95,13 @@ std::uint32_t draw_buffer_block();
 // One-shot world explosion, captured on the game thread for enhanced water.
 void water_explosion(const float* position, float radius, float strength);
 
-// A world effect quad the game drew this frame (openrac_game_effect_quad).
+// A world effect quad the game drew this frame (openrac_game_effect_quad): its image is read now
+// into the tick's capture.
 void effect_quad(std::span<const std::uint8_t> ram, const openrac_game_quad& quad);
-// The marker of the quad effect_quad took last (openrac_game_effect_quad_marker): the tick's
-// generation in its top 12 bits, the quad's index in the tick in the low 20; 0 for none (also
-// when the last quad was a native one, which no marker names).
-std::uint32_t effect_quad_marker();
-// A world quad with a native material the game drew this frame
-// (openrac_game_material_effect_quad): its image read now into the tick's capture. False when the
-// window did not take it.
-bool material_quad(std::span<const std::uint8_t> ram, const openrac_game_material_quad& quad);
 // A sky shell the game drew this frame, with its matrix (openrac_game_sky_shell).
 void sky_shell(int shell, const float* matrix);
 
-// A quad of the 2D layer drawn natively (openrac_game_ui_quad): its index for the marker, or -1
-// when the 2D layer is replayed from the game's packets.
-int ui_quad(const openrac_game_ui_rect& quad);
-// The record ui_quad keeps for `quad` (the mods' sprite tint applied).
+// The record of a quad of the 2D layer (openrac_frame_ui_quad), the mods' sprite tint applied.
 renderer::UiQuad ui_quad_record(const openrac_game_ui_rect& quad);
 
 // The frame recorder (openrac/frame.h, frontend/recorder.cpp): what the openrac_frame_* calls do
@@ -142,15 +133,15 @@ bool ui_item(std::span<const std::uint8_t> ram, const openrac_game_ui_item& item
 // Records the older 2D record, drawn in the 2D state where it lands. False when the caller draws it
 // the game's way.
 bool ui_quad(const openrac_game_ui_rect& quad);
-// Gives the world effect quad `marker` names the alpha test and depth mode in effect here.
-void effect_quad(std::uint32_t marker);
-// openrac_frame_strip: false (nothing recorded) for a value out of range or OPENRAC_UI_REPLAY.
+// Records a texture the quads after it sample (openrac_frame_texture). False when it is not taken.
+bool texture(std::span<const std::uint8_t> ram, const openrac_frame_texture_desc& texture);
+// openrac_frame_strip: false (nothing recorded) for a value out of range.
 bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& strip);
-// Whether what is recorded is drawn natively (a window, no OPENRAC_UI_REPLAY).
+// Whether what is recorded is drawn natively (a window).
 bool drawing();
 // Records a flat rectangle (null `rect`: the whole target) in colour `rgba`, blended.
 void fill(const float* rect, std::uint32_t rgba, int blend);
-// openrac_frame_fill_depth: false (nothing recorded) for a value out of range or OPENRAC_UI_REPLAY.
+// openrac_frame_fill_depth: false (nothing recorded) for a value out of range.
 bool fill_depth(
     const float* rect,
     std::uint32_t rgba,
@@ -164,6 +155,9 @@ bool fill_depth(
 void clear(std::uint32_t rgba, int what);
 // Records port picture `id` over `rect` (null: the picture's area), modulated by `rgba`, blended.
 void picture(std::uint32_t id, const float* rect, std::uint32_t rgba, int blend);
+// Records the target drawn over itself by its alpha: its `part` (0 to 1) spread over the whole of
+// it, modulated by `rgba`.
+void zoom(const float part[4], std::uint32_t rgba);
 // Records a picture from the game's own data in `ram`, decoded once per content, over `rect`.
 void picture_image(
     std::span<const std::uint8_t> ram,
@@ -178,7 +172,7 @@ void picture_set(std::uint32_t id, const std::uint8_t* rgba, int width, int heig
 void snapshot(std::uint32_t id);
 // Draws what follows into off-screen panel `id`, `width` by `height` of the game's 2D pixels, until
 // target_end.
-void target_begin(std::uint32_t id, int width, int height);
+void target_begin(std::uint32_t id, int width, int height, std::uint32_t block);
 // Ends drawing into the panel target_begin opened.
 void target_end();
 // Cuts what follows to `rect` (null: the whole target).
@@ -187,8 +181,10 @@ void scissor(const float* rect);
 void screen_effect(const openrac_screen_effect& effect);
 // Keeps the last frame drawn with its world, before its 2D, as port picture `id`.
 void snapshot_world(std::uint32_t id);
-// A command that only places what follows (renderer::FrameOp's transitional placements:
-// WorldShrubs, EffectParent, HudSide, Wide, PictureBand, LastFrame).
+// How the textures of the water surface's strips that follow move.
+void water_motion(const openrac_frame_water_motion_desc& motion);
+// A command that only places what follows (renderer::FrameOp's placements:
+// WorldShrubs, EffectParent, WaterSurface, HudSide, Wide, PictureBand, LastFrame).
 void placement(renderer::FrameOp op, std::uint32_t index, std::uint64_t value);
 // Sets the size of the game's 2D screen the following commands' coordinates are in; kept across
 // recordings.
@@ -204,13 +200,14 @@ void view_end();
 // How a game image (openrac_game_ui_image) becomes a decoded image: set by the 2D layer's image
 // cache (frontend/ui_images); until it is, items with an image are not recorded (the caller draws
 // its way) and picture_image draws nothing.
-using ImageResolver =
-    std::function<renderer::UiImage(std::span<const std::uint8_t>, const openrac_game_ui_image&)>;
+using ImageResolver = std::function<renderer::UiImage(
+    std::span<const std::uint8_t>, const openrac_game_ui_image&, renderer::interface_run::Category
+)>;
 // Sets the resolver that decodes game images; the 2D layer's image cache sets it.
 void set_image_resolver(ImageResolver resolver);
-// `image` in `ram` through the resolver set above (the same cache as the 2D layer's): an empty
-// UiImage before one is set or when the image cannot be read. Game thread only.
-renderer::UiImage resolve_image(
+// The effect's image `image` in `ram` through the resolver set above (the same cache as the 2D
+// layer's): an empty UiImage before one is set or when the image cannot be read. Game thread only.
+renderer::UiImage effect_image(
     std::span<const std::uint8_t> ram, const openrac_game_ui_image& image
 );
 }  // namespace recorder
@@ -318,21 +315,6 @@ void upload_image(
     std::uint32_t height,
     std::span<const std::uint8_t> pixels
 );
-
-// A picture put in a frame buffer's memory outside the display list (a movie's frame where the
-// console's decoder leaves it), PSMCT32, RGBA rows top to bottom: the list's draws from that block
-// read it as a texture, not as the frame drawn, until forget_picture. Each call refills one GL
-// texture in place.
-void upload_picture(
-    std::uint32_t base,
-    std::uint32_t width_units,
-    std::uint32_t width,
-    std::uint32_t height,
-    std::span<const std::uint8_t> pixels
-);
-// Forgets the picture upload_picture put at block `base`: draws from that block read the frame
-// again.
-void forget_picture(std::uint32_t base);
 
 // The game reading a PSMCT32 rectangle of its draw buffer back (sceGsExecStoreImage): answered
 // with the last frame drawn, scaled to the chip's pixels. False if the rectangle is not in the

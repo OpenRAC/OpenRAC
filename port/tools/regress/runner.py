@@ -102,15 +102,10 @@ def classify(rc: int | None, timed_out: bool, ticks: list[dict], length: int, fr
     return "ok"
 
 
-def run_level(game: str, route: routes_mod.Route, exe: Path, data: Path, levels: Path, out: Path,
-              extra_env: dict | None = None, settings: dict | None = None, extra_args: list[str] | None = None,
-              cards: Path | None = None) -> dict:
-    """extra_args: more of the program's options (an interface run's --interface-run FILE). cards: the
-    folder holding the prepared card (`card`), if not cards_dir()'s. A route whose card is "empty"
-    plays on an empty card, left in OUT/card for what the game saved on it."""
-    out.mkdir(parents=True, exist_ok=True)
-    for name in ("trace.jsonl", "reach.json", "coverage.json", "state.json"):
-        (out / name).unlink(missing_ok=True)
+def run_env(route: routes_mod.Route, out: Path, extra_env: dict | None = None) -> dict[str, str]:
+    """The environment a route's run starts with: the caller's own OPENRAC_* switches left out, a
+    hidden window, no sound, one tick a frame, the run's records in OUT, then the route's and
+    extra_env's switches."""
     env = dict(os.environ)
     for k in list(env):
         if k.startswith("OPENRAC_"):
@@ -121,6 +116,15 @@ def run_level(game: str, route: routes_mod.Route, exe: Path, data: Path, levels:
                 "OPENRAC_DRAW_COVERAGE": str(out / "coverage.json"), "OPENRAC_STATE_DUMP": str(out / "state.json")})
     env.update(route.env())
     env.update(extra_env or {})
+    return env
+
+
+def run_command(game: str, route: routes_mod.Route, exe: Path, data: Path, levels: Path, out: Path,
+                settings: dict | None = None, extra_args: list[str] | None = None,
+                cards: Path | None = None) -> list[str]:
+    """The command line of a route's run in OUT, with OUT's card and settings file made ready."""
+    for name in ("trace.jsonl", "reach.json", "coverage.json", "state.json"):
+        (out / name).unlink(missing_ok=True)
     cmd = [str(exe), "--data", str(data), "--levels", str(levels), "--window", "--skip-movies",
            "--settings", str(out / "settings.ini"), "--frames", str(route.max_frames)]
     if route.start == "direct":
@@ -146,6 +150,18 @@ def run_level(game: str, route: routes_mod.Route, exe: Path, data: Path, levels:
     if settings:
         # Settings every run starts from (render_scale = 25 for a quick survey), the rest default.
         (out / "settings.ini").write_text("".join(f"{k} = {v}\n" for k, v in settings.items()))
+    return cmd
+
+
+def run_level(game: str, route: routes_mod.Route, exe: Path, data: Path, levels: Path, out: Path,
+              extra_env: dict | None = None, settings: dict | None = None, extra_args: list[str] | None = None,
+              cards: Path | None = None) -> dict:
+    """extra_args: more of the program's options (an interface run's --interface-run FILE). cards: the
+    folder holding the prepared card (`card`), if not cards_dir()'s. A route whose card is "empty"
+    plays on an empty card, left in OUT/card for what the game saved on it."""
+    out.mkdir(parents=True, exist_ok=True)
+    env = run_env(route, out, extra_env)
+    cmd = run_command(game, route, exe, data, levels, out, settings, extra_args, cards)
     started = time.monotonic()
     timed_out = False
     with (out / "run.log").open("w") as log:
@@ -204,6 +220,17 @@ def notes(lines: list[str]) -> list[str]:
     return (errors or lines)[-3:]
 
 
+def game_exe(build: Path, game: str) -> Path:
+    """The game's program in a build folder; SystemExit when it is not built."""
+    exe = build / f"openrac-{game}{'.exe' if os.name == 'nt' else ''}"
+    if not exe.exists():
+        # macOS builds the program inside an app bundle.
+        exe = next(iter(sorted((build / "apps" / f"openrac-{game}").glob("*.app/Contents/MacOS/*"))), exe)
+    if not exe.exists():
+        raise SystemExit(f"no {exe}: build the port first (cd port && cmake --build --preset release)")
+    return exe
+
+
 def run(game: str, levels: list[int] | None, build: Path, out: Path | None = None, jobs: int = 6,
         data: Path | None = None, level_dir: Path | None = None, routes_file: Path | None = None,
         progress=print, route_set: str | None = None, only: list[str] | None = None,
@@ -214,12 +241,7 @@ def run(game: str, levels: list[int] | None, build: Path, out: Path | None = Non
     if game.startswith("rac3"):
         # Its presses count window frames: frames between ticks would land them on other game ticks each run.
         settings = {"frame_rate": "original", **(settings or {})}
-    exe = build / f"openrac-{game}{'.exe' if os.name == 'nt' else ''}"
-    if not exe.exists():
-        # macOS builds the program inside an app bundle.
-        exe = next(iter(sorted((build / "apps" / f"openrac-{game}").glob("*.app/Contents/MacOS/*"))), exe)
-    if not exe.exists():
-        raise SystemExit(f"no {exe}: build the port first (cd port && cmake --build --preset release)")
+    exe = game_exe(build, game)
     d, lv = default_inputs(game)
     data = data or d
     level_dir = level_dir or lv

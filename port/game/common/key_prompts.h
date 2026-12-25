@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-#include "renderer/textures/sharp_cells.h"
+#include "polaris/assets/textures/sharp_cells.h"
 
 namespace openrac::key_prompts {
 

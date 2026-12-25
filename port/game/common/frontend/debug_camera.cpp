@@ -11,7 +11,7 @@
 namespace openrac::frontend {
 namespace {
 // The fly camera's look speed, so photo mode's orbit turns as its free flight does
-// (scene/fly_camera.cpp).
+// (polaris/features/scene/fly_camera.cpp).
 constexpr float kLookRadiansPerPixel = 0.003f;
 constexpr float kMaxPitch = 1.55f;      // radians: just short of straight up or down
 constexpr float kOrbitTurnRate = 1.6f;  // radians a second for a full sideways push
@@ -152,12 +152,14 @@ void fly_freecam(
     auto controls = frame.controls;
 
     controls.normalise_movement = true;
+
     if (gravity_centre) {
         fly.update_on_sphere(controls, seconds, *gravity_centre);
     } else {
         fly.use_world_up();
         fly.update(controls, seconds);
     }
+
     input.camera.view = fly.view();
     input.camera.position = fly.position;
 }
@@ -444,11 +446,14 @@ void DebugCamera::apply(
 
         const auto* placement =
             frame.placement && frame.placement->level == level ? &*frame.placement : nullptr;
+
         if (placement && placement->serial != m_placement_serial) {
             place_flight(m_fly, *placement);
             m_placement_serial = placement->serial;
         }
+
         m_fly.speed = settings.speed;
+
         if (frame.photo) {
             m_fly.use_world_up();
             apply_photo(input, frame, seconds);
@@ -457,6 +462,7 @@ void DebugCamera::apply(
                                         && settings.mode == CameraDebugMode::FreeLook
                                         && (!placement || placement->follow_local_gravity);
             const auto* centre = follow_gravity && gravity_centre ? &*gravity_centre : nullptr;
+
             fly_freecam(m_fly, input, frame, seconds, centre);
         }
 

@@ -13,11 +13,11 @@
 #include <vector>
 
 #include "check.h"
-#include "enhanced/viewer/probe_lighting.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/shader.h"
-#include "renderer/renderer.h"
-#include "renderer/textures/texture_pool.h"
+#include "polaris/assets/textures/texture_pool.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/renderer.h"
+#include "polaris/core/shader.h"
+#include "polaris/enhanced/viewer/probe_lighting.h"
 #include "renderer_gl_context.h"
 #include "scene_shaders.h"
 #include "tests/graph_fixture.h"
@@ -118,7 +118,7 @@ public:
 
         m_source =
             m_pool.add(std::move(image), renderer::AlphaScale::Full, "coin grey", false, true);
-        m_texture = m_pool.gl_texture(m_source);
+        m_texture = m_pool.gpu_texture(m_source);
 
         return m_frame.create(kSize, kSize, m_error);
     }
@@ -191,7 +191,7 @@ int main() {
     test::GlContext context;
     std::string error;
 
-    // A machine without OpenGL skips the test.
+    // A machine without Vulkan skips the test.
     if (!context.open(error, 320, 240)) {
         std::puts(error.c_str());
         return test::kSkip;

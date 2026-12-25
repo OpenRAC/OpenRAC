@@ -32,20 +32,20 @@
 #include "mod_overlay.h"
 #include "mods.h"
 #include "openrac/game_host.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/precise_depth.h"
+#include "polaris/core/settings/enhanced_rendering.h"
+#include "polaris/core/settings/render_opt.h"
+#include "polaris/features/direct/direct.h"
+#include "polaris/features/scene/moby_pose.h"
+#include "polaris/gpu/device.h"
+#include "polaris/gpu/target.h"
 #include "program/program.h"
-#include "renderer/direct/direct.h"
-#include "renderer/gl/gl.h"
-#include "renderer/gl/precise_depth.h"
-#include "renderer/settings/render_opt.h"
-#if defined(OPENRAC_VULKAN)
-#include "renderer/vulkan/vkgl.h"
-#endif
-#include "scene/moby_pose.h"
 
 namespace openrac::frontend {
 
 bool SceneRenderState::enhanced_graphics_available() const {
-    return gl::enhanced_rendering_available();
+    return renderer::enhanced_rendering_available();
 }
 
 bool SceneRenderState::bounced_light_available() const {
@@ -70,7 +70,7 @@ bool prepare_temporal(SceneFrame& frame) {
     // SDK and pose history are absent when enhanced reconstruction is not in use.
     if (temporal_wanted && !owner.temporal) {
         owner.temporal = std::make_unique<enhanced::Fsr3>();
-        // Register after GL statistics initialise, so SDK owners retire before their exit-time destruction.
+        // Register after GPU statistics initialise, so SDK owners retire before those are destroyed.
         std::atexit([] {
             // A manually closed frontend has already released this owner.
             if (g) {
@@ -92,33 +92,25 @@ bool prepare_temporal(SceneFrame& frame) {
 
 // Whether the frame is drawn in half floats: while HDR is shown (docs/port/HDR.md), so that the
 // game's blending may add up above white. Each draw's own colour is still clamped to 0..1 as the
-// 8-bit frame clamps it (vkgl::clamp_colour_writes), except solid surfaces lit past white
+// 8-bit frame clamps it (vk::clamp_colour_writes), except solid surfaces lit past white
 // (mesh.frag); in SDR the frame is 8-bit, as always.
 bool hdr_frame() {
-#if defined(OPENRAC_VULKAN)
     // OPENRAC_HDR_FRAME: also without an HDR screen, shown clamped, to compare with the 8-bit one.
-    return gl::is_vulkan() && (vkgl::hdr_frame() || env::flag(env::Var::HdrFrame));
-#else
-    return false;
-#endif
+    return vk::hdr_frame() || env::flag(env::Var::HdrFrame);
 }
 
 // Clears a new `target` to opaque black and, for a half-float frame (`float_colour`), makes its
 // draws clamp their colour.
 void clear_new_target(renderer::FrameBuffer& target, bool float_colour) {
     // A transition tick can retain its picture before any world draws into the new target.
-    gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, target.id());
-    gl::glDisable(gl::GL_SCISSOR_TEST);
-    gl::glColorMask(gl::GL_TRUE, gl::GL_TRUE, gl::GL_TRUE, gl::GL_TRUE);
-    gl::glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-    gl::glClear(gl::GL_COLOR_BUFFER_BIT);
+    renderer::gpu::set_framebuffer(target.id());
+    renderer::gpu::keep_inside(std::nullopt);
+    renderer::gpu::clear({.colour = {{0.0f, 0.0f, 0.0f, 1.0f}}});
 
-#if defined(OPENRAC_VULKAN)
     // A half-float frame clamps each draw's colour as the 8-bit frame does.
     if (float_colour) {
-        vkgl::clamp_colour_writes(target.id());
+        vk::clamp_colour_writes(target.id());
     }
-#endif
 }
 
 // Recreates the target when its dimensions, samples, depth-sampling requirement or colour
@@ -366,7 +358,7 @@ void set_lighting(SceneFrame& frame) {
     // Boot pictures can arrive before a world renderer exists.
     if (owner.renderer) {
         const int anisotropy = graphics.anisotropy_samples(
-            gl::enhanced_rendering_available() && graphics.enhanced_graphics
+            renderer::enhanced_rendering_available() && graphics.enhanced_graphics
         );
         owner.renderer->textures().set_anisotropy(static_cast<float>(anisotropy));
     }
@@ -518,7 +510,7 @@ renderer::Camera game_camera(SceneFrame& frame, const host::GameState& state) {
     camera.target = state.camera_target;
     camera.target_id = state.camera_target_id;
     // Push the near plane out for Normal depth only when clamping preserves closer geometry.
-    input.depth_clamp = !renderer::precise_depth() && gl::depth_clamp_available();
+    input.depth_clamp = !renderer::precise_depth() && renderer::gpu::limits().depth_clamp;
     // 0.25 is the near plane pushed out under depth clamping; 0.05 the game's own near plane
     // (assumed).
     const float near_z = input.depth_clamp ? 0.25f : 0.05f;
@@ -629,9 +621,9 @@ void select_probes(SceneFrame& frame) {
         configure_level_shadows(owner, scene.level);
     }
 
-    // This hook only prepares declared probe/light selection kernels and stable uploads.
-    input.prepares_world_depth = true;
-    input.after_world_depth =
+    // It only declares probe and light selection kernels and stable uploads.
+    input.passes.light_selection.prepares = true;
+    input.passes.light_selection.run =
         owner.scene.needs_local_light_selection()
             ? std::function<void(renderer::WorldDepth)>([&owner,
                                                          &input](renderer::WorldDepth world_depth) {
@@ -686,6 +678,7 @@ void set_camera(SceneFrame& frame) {
 // The saved eye selects the volume for the whole stop, as the game holds its last transition.
 void set_review_environment(SceneFrame& frame) {
     const auto& camera = frame.output.camera_debug;
+
     if (frame.scene.has_camera && camera.settings.enabled && !camera.photo && camera.placement
         && camera.placement->level == frame.scene.level
         && camera.placement->use_environment_volume) {
@@ -695,10 +688,13 @@ void set_review_environment(SceneFrame& frame) {
     }
 
     std::optional<renderer::world::WorldFog> fog;
+
     const auto [volume, blend] = frame.review_environment;
+
     if (volume && volume->lerps_fog()) {
         const auto& first = volume->side[0];
         const auto& last = volume->side[1];
+
         fog.emplace();
         fog->near_dist = std::lerp(first.near_distance, last.near_distance, blend) * 1024.f;
         fog->far_dist = std::lerp(first.far_distance, last.far_distance, blend) * 1024.f;
@@ -707,11 +703,14 @@ void set_review_environment(SceneFrame& frame) {
         fog->far_intensity = (1.f - std::lerp(first.far_density, last.far_density, blend)) * 255.f;
         const auto a = volume->fog_rgb(0);
         const auto b = volume->fog_rgb(1);
+
         for (std::size_t i = 0; i < fog->colour.size(); ++i) {
             const float channel = std::lerp(float(a[i]), float(b[i]), blend);
+
             fog->colour[i] = static_cast<std::uint8_t>(std::lround(channel));
         }
     }
+
     frame.owner.scene.set_review_fog(fog);
 }
 
@@ -748,7 +747,6 @@ renderer::RenderTarget world_target(const SceneFrame& frame, bool enhanced) {
     }
 
     target.resolve_framebuffer = owner.frame.resolve_target();
-    target.resolves_itself = owner.frame.resolves_itself();
     target.wide_2d = picture_scale < 1.0f && graphics.hud == settings::Hud::Edges;
 
     return target;
@@ -781,8 +779,7 @@ ColourFinish colour_finish(const SceneFrame& frame, bool enhanced) {
 
     // Bloom and optional tone mapping are colour-only and run before late world/HUD work.
     if (finish_world_colour) {
-        // The before-HUD chain calls this on the render thread, after the world's draw; `owner`
-        // outlives it.
+        // Called on the render thread, after the world's draw; `owner` outlives it.
         finish.run = [&owner,
                       bloom_colour,
                       bloom = graphics.bloom,
@@ -852,35 +849,25 @@ bool begin_temporal(
     return colour_finished_by_temporal;
 }
 
-// Wraps the before-HUD work with the mods' drawing under the game's 2D, when they drew any.
-void wrap_under_hud(SceneFrame& frame) {
-    auto& input = frame.input;
+// Adds the mods' drawing under the game's 2D (interface 1.41), when they drew any. The world kept
+// for the menus is taken without it.
+void add_mod_drawing(SceneFrame& frame) {
+    // Without vertices there is nothing to draw.
+    if (frame.output.under_hud.vertices().empty()) {
+        return;
+    }
 
-    // The mods' drawing under the game's 2D (interface 1.41): after what came before the HUD
-    // (the world kept for the menus is taken without it), and under the heat haze's wrap.
-    if (!frame.output.under_hud.vertices().empty()) {
-        auto before_hud = std::move(input.before_hud);
-
-        // The renderer calls this on the render thread before the HUD's 2D; `frame` outlives
-        // the render.
-        input.before_hud = [&frame,
-                            before_hud =
-                                std::move(before_hud)](const renderer::RenderTarget& hud_target) {
-            // The earlier before-HUD work runs first, then the mods' drawing.
-            if (before_hud) {
-                before_hud(hud_target);
-            }
-
+    // `frame` outlives the render.
+    frame.input.passes.at(renderer::AfterWorld::ModDrawing) =
+        [&frame](const renderer::RenderTarget& target) {
             mod_overlay::draw_under_hud(
-                frame.output.under_hud, hud_target.framebuffer, hud_target.width, hud_target.height
+                frame.output.under_hud, target.framebuffer, target.width, target.height
             );
         };
-    }
 }
 
-// Wraps the before-HUD work with the mods' heat haze, over a world of its own (`split`: split
-// screen, which has none); OPENRAC_HAZE_LOG logs the first frames with haze.
-void wrap_haze(SceneFrame& frame, bool split) {
+// Adds the mods' heat haze, over a world of its own (`split`: split screen, which has none); OPENRAC_HAZE_LOG logs the first frames with haze.
+void add_haze(SceneFrame& frame, bool split) {
     SceneRenderState& owner = frame.owner;
     const Kept& scene = frame.scene;
     auto& input = frame.input;
@@ -910,60 +897,41 @@ void wrap_haze(SceneFrame& frame, bool split) {
     // screen (0x1F is kWorldLayers).
     if (!scene.haze.empty() && scene.has_camera && !input.keep_colour && !scene.world_under_menu
         && (scene.draws & 0x1Fu) != 0 && !split) {
-        auto before_hud = std::move(input.before_hud);
-
-        // The renderer calls this on the render thread before the HUD's 2D; `owner` and `scene`
-        // outlive the render.
-        input.before_hud =
+        // `owner` and `scene` outlive the render.
+        input.passes.at(renderer::AfterWorld::HeatHaze) =
             [&owner,
              &scene,
-             view_projection = renderer::multiply(input.camera.projection, input.camera.view),
-             before_hud = std::move(before_hud)](const renderer::RenderTarget& hud_target) {
+             view_projection = renderer::multiply(input.camera.projection, input.camera.view)](
+                const renderer::RenderTarget&
+            ) {
                 owner.haze.apply(
                     owner.frame,
                     view_projection,
                     scene.haze,
                     static_cast<float>(static_cast<double>(scene.frame) / program::tick_rate())
                 );
-
-                // The earlier before-HUD work runs after the haze.
-                if (before_hud) {
-                    before_hud(hud_target);
-                }
             };
     }
 }
 
-// Wraps the before-HUD work with the colour passes `finish_colour`, run first, unless the
-// temporal pass ran them (`colour_finished_by_temporal`); `finish_world_colour`: one is wanted.
-void wrap_colour_finish(
-    renderer::FrameInput& input,
-    std::function<void()>& finish_colour,
-    bool finish_world_colour,
-    bool colour_finished_by_temporal
+// Adds bloom and tone mapping (`finish`) over the finished world, unless the temporal pass ran them
+// (`colour_finished_by_temporal`).
+void add_colour_finish(
+    renderer::FrameInput& input, ColourFinish& finish, bool colour_finished_by_temporal
 ) {
-    // Bloom and tone mapping the temporal pass did not run go before the rest of the before-HUD
-    // work.
-    if (finish_world_colour && !colour_finished_by_temporal) {
-        auto before_hud = std::move(input.before_hud);
-
-        // The renderer calls this on the render thread before the HUD's 2D.
-        input.before_hud = [finish_colour = std::move(finish_colour),
-                            before_hud =
-                                std::move(before_hud)](const renderer::RenderTarget& hud_target) {
-            finish_colour();
-
-            // The earlier before-HUD work runs after the colour finish.
-            if (before_hud) {
-                before_hud(hud_target);
-            }
-        };
+    // Nothing is wanted, or it is done.
+    if (!finish.wanted || colour_finished_by_temporal) {
+        return;
     }
+
+    input.passes.at(renderer::AfterWorld::ColourFinish) =
+        [run = std::move(finish.run)](const renderer::RenderTarget&) {
+            run();
+        };
 }
 
-// Wraps the before-HUD work with photo mode's depth blur, over a world of its own (`split`: split
-// screen, which has none).
-void wrap_depth_blur(SceneFrame& frame, bool split) {
+// Adds photo mode's depth blur, over a world of its own (`split`: split screen, which has none).
+void add_depth_blur(SceneFrame& frame, bool split) {
     SceneRenderState& owner = frame.owner;
     const Kept& scene = frame.scene;
     auto& input = frame.input;
@@ -972,25 +940,16 @@ void wrap_depth_blur(SceneFrame& frame, bool split) {
     // Photo mode's depth blur: over all of the world above, under the HUD.
     if (photo && photo->depth_blur > 0.0f && scene.has_camera && !input.keep_colour
         && !scene.world_under_menu && !split) {
-        auto before_hud = std::move(input.before_hud);
-
-        // The renderer calls this on the render thread before the HUD's 2D; `owner` outlives
-        // the render.
-        input.before_hud = [&owner,
-                            view = *photo,
-                            projection = input.camera.projection,
-                            seconds = frame.output.camera_debug.seconds,
-                            before_hud =
-                                std::move(before_hud)](const renderer::RenderTarget& hud_target) {
-            // The earlier before-HUD work runs before the blur.
-            if (before_hud) {
-                before_hud(hud_target);
-            }
-
-            owner.photo_dof.apply(
-                owner.frame, projection, view.depth_blur, view.depth_range, view.focus, seconds
-            );
-        };
+        // `owner` outlives the render.
+        input.passes.at(renderer::AfterWorld::DepthBlur) =
+            [&owner,
+             view = *photo,
+             projection = input.camera.projection,
+             seconds = frame.output.camera_debug.seconds](const renderer::RenderTarget&) {
+                owner.photo_dof.apply(
+                    owner.frame, projection, view.depth_blur, view.depth_range, view.focus, seconds
+                );
+            };
     }
 }
 
@@ -1008,22 +967,12 @@ void render_split(SceneFrame& frame, renderer::RenderTarget& target) {
     std::uint32_t in_stream = 0;
 
     input.view_pictures = stream_view_pictures(owner, scene, in_stream);
-    auto before_hud = std::move(input.before_hud);
 
-    // The renderer calls this on the render thread before the HUD's 2D; `owner` outlives the
-    // render.
-    input.before_hud = [&owner, in_stream, before_hud = std::move(before_hud)](
-                           const renderer::RenderTarget& hud_target
-                       ) {
-        put_split_views(
-            owner, hud_target.framebuffer, hud_target.width, hud_target.height, in_stream
-        );
-
-        // The earlier before-HUD work runs after the views are put on the frame.
-        if (before_hud) {
-            before_hud(hud_target);
-        }
-    };
+    // `owner` outlives the render.
+    input.passes.at(renderer::AfterWorld::SplitViews) =
+        [&owner, in_stream](const renderer::RenderTarget& target) {
+            put_split_views(owner, target.framebuffer, target.width, target.height, in_stream);
+        };
     std::vector<std::pair<renderer::BucketRenderer*, bool>> world_buckets;
 
     // The world buckets are turned off for the frame's own render, which draws only the HUD
@@ -1074,15 +1023,16 @@ bool draw_world(SceneFrame& frame) {
     if (frame.scene.has_camera) {
         target.depth_lens = {frame.input.camera.projection[10], frame.input.camera.projection[14]};
     }
+
     ColourFinish finish = colour_finish(frame, enhanced);
 
     const bool colour_finished_by_temporal =
         begin_temporal(frame, target, finish.run, finish.wanted);
 
-    wrap_under_hud(frame);
-    wrap_haze(frame, split);
-    wrap_colour_finish(input, finish.run, finish.wanted, colour_finished_by_temporal);
-    wrap_depth_blur(frame, split);
+    add_colour_finish(input, finish, colour_finished_by_temporal);
+    add_haze(frame, split);
+    add_mod_drawing(frame);
+    add_depth_blur(frame, split);
 
     const auto& photo = frame.output.camera_debug.photo;
 
@@ -1181,19 +1131,17 @@ void finish_output(
     if (output.measure_cost) {
         const profiling::Zone trace("Diagnostic GPU wait", profiling::ZoneColour::Idle);
 
-        gl::glFinish();
+        renderer::gpu::finish();
     }
 
-#if defined(OPENRAC_VULKAN)
     // The frame's samples are let go as they are resolved: a tiled GPU (a phone's) then writes out
     // only the resolved colour, not every sample (at 4x and 3120x1440, 72 MB a frame). Not in a
     // run of ticks drawn over the last picture (a fade): the next one blends over every sample.
-    if (gl::is_vulkan() && owner.frame.samples() > 1 && !owner.frame.resolves_itself()
-        && !owner.frame.samples_let_go() && !owner.overdraw
-        && vkgl::resolve_dropping_samples(owner.frame.id(), owner.frame.resolve_target())) {
+    if (owner.frame.samples() > 1 && !owner.frame.samples_let_go() && !owner.overdraw
+        && vk::resolve_dropping_samples(owner.frame.id(), owner.frame.resolve_target())) {
         owner.frame.samples_dropped();
     }
-#endif
+
     output.shown = owner.frame.resolved();
     output.camera = frame.input.camera;
     output.has_camera = frame.has_camera;
@@ -1244,6 +1192,7 @@ void render_scene(
         upload_instances(frame);
     }
     const auto scene_done = std::chrono::steady_clock::now();
+
     const auto& visibility_camera =
         frame.input.culling_camera ? *frame.input.culling_camera : frame.input.camera;
     owner.scene.choose_scenery(

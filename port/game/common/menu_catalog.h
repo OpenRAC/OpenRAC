@@ -72,7 +72,6 @@ enum class Id : std::uint8_t {
     ActiveDistance,
     LiveMapBackdrop,
     FrameRate,
-    FrameCap,
     VSync,
     FrameCounter,
     FrameCounterPlace,

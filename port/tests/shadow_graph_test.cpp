@@ -12,15 +12,15 @@
 #include <stdexcept>
 #include <vector>
 
-#include "renderer/frame/surface_chain.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/gl/shader.h"
-#include "renderer/settings/render_opt.h"
-#include "renderer/vulkan/passes/native_compute.h"
-#include "renderer/vulkan/vkgl.h"
-#include "scene/shadow_graph.h"
+#include "polaris/backends/vulkan/passes/native_compute.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/frame/surface_chain.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/settings/render_opt.h"
+#include "polaris/core/shader.h"
+#include "polaris/features/scene/shadow_graph.h"
 #include "tests/check.h"
+#include "tests/gl_calls/gl_calls.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 
@@ -78,7 +78,11 @@ Fixture::Fixture() {
     glGenVertexArrays(1, &vao);
     glGenTextures(1, &combined);
     // Native shadow composition writes one R32F value per shadow texel.
-    CHECK(vkgl::allocate_storage_texture(combined, 0x822E, kSize, kSize));
+    CHECK(
+        vk::allocate_storage_texture(
+            combined, openrac::renderer::gpu::Format::R32Float, kSize, kSize
+        )
+    );
 }
 
 Fixture::~Fixture() {
@@ -228,7 +232,7 @@ void prepare_chain(Fixture& fixture, unsigned frame) {
         )
     );
     CHECK(
-        vkgl::combine_shadow_depth(
+        vk::combine_shadow_depth(
             fixture.cache.depth_texture(),
             fixture.atlas.depth_texture(),
             fixture.combined,
@@ -240,15 +244,12 @@ void prepare_chain(Fixture& fixture, unsigned frame) {
 
 // Executes the prepared chain before reading any output, including standalone and joined plans.
 std::vector<std::uint8_t> render(Fixture& fixture, unsigned frame) {
-    const auto before = vkgl::submission_counters();
+    const auto before = vk::submission_counters();
 
     require(renderer::run_surface_chain([&fixture, frame] { prepare_chain(fixture, frame); }));
-    const auto after = vkgl::submission_counters();
+    const auto after = vk::submission_counters();
 
-    CHECK(
-        after.surface_chains - before.surface_chains
-        == (renderer::surface_chain_enabled() ? 1u : 0u)
-    );
+    CHECK(after.surface_chains - before.surface_chains == 1u);
     auto pixels = fixture.read(fixture.combined);
 
     check_composed(pixels, frame);
@@ -261,6 +262,7 @@ std::vector<std::uint8_t> render(Fixture& fixture, unsigned frame) {
 // A far cascade copy must preserve all the other cached cascade rectangles.
 void test_partial_depth_copy() {
     Fixture fixture;
+
     require(renderer::run_surface_chain([&fixture] {
         require(
             scene::shadow_depth_pass(
@@ -301,9 +303,11 @@ void test_partial_depth_copy() {
         );
     }));
     const auto pixels = fixture.read(fixture.atlas.depth_texture());
+
     for (int y = 0; y < kSize; ++y) {
         for (int x = 0; x < kSize; ++x) {
             const float depth = x >= 2 && x < 6 && y >= 2 && y < 6 ? .5f : .25f;
+
             check_bits(
                 pixels,
                 static_cast<std::size_t>(y * kSize + x) * 4,
@@ -333,7 +337,7 @@ void test_rejects_incomplete_chain() {
 
     CHECK(undefined.create_depth(kSize, kSize, error));
     bool published = false;
-    const auto before = vkgl::submission_counters();
+    const auto before = vk::submission_counters();
 
     const auto rejected = renderer::run_surface_chain([&fixture, &undefined, &published] {
         prepare_chain(fixture, 0);
@@ -346,11 +350,11 @@ void test_rejects_incomplete_chain() {
     });
     CHECK(!rejected);
     CHECK(!published);
-    const auto after = vkgl::submission_counters();
+    const auto after = vk::submission_counters();
 
     CHECK(
-        after.commands[static_cast<unsigned>(vkgl::Command::Dispatch)]
-        == before.commands[static_cast<unsigned>(vkgl::Command::Dispatch)]
+        after.commands[static_cast<unsigned>(vk::Command::Dispatch)]
+        == before.commands[static_cast<unsigned>(vk::Command::Dispatch)]
     );
     CHECK(after.surface_chains == before.surface_chains);
     // A rejected plan leaves the fresh allocations eligible for a complete retry.
@@ -419,7 +423,7 @@ void test_separate_partial_passes() {
             }
         )
     );
-    const auto before = vkgl::submission_counters();
+    const auto before = vk::submission_counters();
 
     require(renderer::run_surface_chain([&fixture] {
         // The left columns, then the last two; the two between keep the first clear.
@@ -441,7 +445,7 @@ void test_separate_partial_passes() {
             );
         }
     }));
-    const auto after = vkgl::submission_counters();
+    const auto after = vk::submission_counters();
 
     CHECK(after.render_passes - before.render_passes == 2);
     CHECK(after.attachment_load_bytes == before.attachment_load_bytes);
@@ -472,7 +476,7 @@ int main() {
         std::string error;
 
         // A host without Vulkan cannot exercise this native shadow chain.
-        if (!context.open(error) || !vkgl::active()) {
+        if (!context.open(error) || !vk::active()) {
             return test::kSkip;
         }
 
@@ -481,7 +485,7 @@ int main() {
         test_rejects_incomplete_chain();
         test_separate_partial_passes();
         test_partial_depth_copy();
-        CHECK(vkgl::submission_counters().validation_errors == 0);
+        CHECK(vk::submission_counters().validation_errors == 0);
         return test::result();
     } catch (const std::exception& failure) {
         std::fprintf(stderr, "shadow graph: %s\n", failure.what());

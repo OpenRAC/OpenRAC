@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Tests the optimisation registry (renderer/settings/render_opt.h) and the Vulkan backend's render counters
-// (renderer/vulkan/vkgl.h, SubmissionCounters). One program, three ctest tests:
+// Tests the optimisation registry (polaris/core/settings/render_opt.h) and the Vulkan backend's render counters
+// (polaris/backends/vulkan/vk.h, SubmissionCounters). One program, three ctest tests:
 //
 //   render_opt              the table and the parsing of OPENRAC_RENDER_OPT_OFF, no GPU; it runs in
 //                           the headless preset too
@@ -23,13 +23,13 @@
 #include <utility>
 
 #include "common/log.h"
-#include "renderer/settings/render_opt.h"
+#include "polaris/core/settings/render_opt.h"
 #include "tests/check.h"
 
 #if defined(OPENRAC_RENDER_OPT_TEST_VULKAN)
-#include "renderer/gl/gl.h"
-#include "renderer/gl/shader.h"
-#include "renderer/vulkan/vkgl.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/shader.h"
+#include "tests/gl_calls/gl_calls.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 #endif
@@ -203,10 +203,10 @@ void draw_frames(openrac::test::GlContext& context, const openrac::renderer::Sha
 
 // Prints what the fixture's frames added to the render counters, for a package's report.
 void print_counters(
-    const openrac::vkgl::SubmissionCounters& before, const openrac::vkgl::SubmissionCounters& after
+    const openrac::vk::SubmissionCounters& before, const openrac::vk::SubmissionCounters& after
 ) {
-    // The kinds of command, in the order of vkgl::Command.
-    constexpr std::array<const char*, openrac::vkgl::kCommandKinds> kKinds = {
+    // The kinds of command, in the order of vk::Command.
+    constexpr std::array<const char*, openrac::vk::kCommandKinds> kKinds = {
         "bind_pipeline",
         "bind_descriptors",
         "bind_buffers",
@@ -224,7 +224,7 @@ void print_counters(
     };
     std::printf(
         "vk_cmds_recorded %llu\n",
-        added(openrac::vkgl::commands_recorded(after), openrac::vkgl::commands_recorded(before))
+        added(openrac::vk::commands_recorded(after), openrac::vk::commands_recorded(before))
     );
 
     // Each kind on a line of its own.
@@ -268,7 +268,7 @@ void print_counters(
 // Tests that after N draws the commands recorded are at least N, and that each frame presented
 // without a read-back is one submit; skipped (77) without Vulkan.
 int test_the_vulkan_counters_follow_the_draws() {
-    namespace vkgl = openrac::vkgl;
+    namespace vk = openrac::vk;
 
     // The shader below is compiled by glslang and its pipeline made by the draw, not taken from
     // the SPIR-V cache or the pre-warm an earlier run left (R-12, R-10): the counters then have a
@@ -278,8 +278,8 @@ int test_the_vulkan_counters_follow_the_draws() {
     openrac::test::GlContext context;
     std::string error;
 
-    // No Vulkan here (or it fell back to OpenGL): nothing of the backend to count.
-    if (!context.open(error) || !vkgl::active()) {
+    // No Vulkan here: nothing of the backend to count.
+    if (!context.open(error) || !vk::active()) {
         std::printf("SKIP: Vulkan unavailable: %s\n", error.c_str());
         return openrac::test::kSkip;
     }
@@ -298,16 +298,16 @@ int test_the_vulkan_counters_follow_the_draws() {
         "void main() { colour = vec4(0.25, 0.5, 0.75, 1.0); }\n",
         error
     ));
-    const vkgl::SubmissionCounters before = vkgl::submission_counters();
+    const vk::SubmissionCounters before = vk::submission_counters();
 
     draw_frames(context, shader);
-    const vkgl::SubmissionCounters after = vkgl::submission_counters();
+    const vk::SubmissionCounters after = vk::submission_counters();
 
     const auto draws = static_cast<std::uint64_t>(kDraws) * static_cast<std::uint64_t>(kFrames);
     const auto frames = static_cast<std::uint64_t>(kFrames);
-    const auto draw_kind = static_cast<std::size_t>(vkgl::Command::Draw);
+    const auto draw_kind = static_cast<std::size_t>(vk::Command::Draw);
 
-    CHECK(vkgl::commands_recorded(after) - vkgl::commands_recorded(before) >= draws);
+    CHECK(vk::commands_recorded(after) - vk::commands_recorded(before) >= draws);
     CHECK(after.commands[draw_kind] - before.commands[draw_kind] == draws);
     CHECK(after.frames_presented - before.frames_presented == frames);
     CHECK(after.submits - before.submits == frames);

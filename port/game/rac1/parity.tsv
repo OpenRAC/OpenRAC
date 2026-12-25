@@ -56,10 +56,11 @@ func_L00_001F2BE8	00	rac1-ntsc	the NTSC decomp has no C for it: the port's own (
 func_L00_001F34F0	00	rac1-ntsc	the NTSC decomp has no C for it: the port's own (its row names the file) stands in; PAL's decomp has C
 func_L00_00252D20	*	rac1-ntsc	the NTSC decomp has no C for it: the port's own (its row names the file) stands in; PAL's decomp has C
 func_L00_0025AC00	sig	rac1-ntsc	the NTSC decomp puts PostHitMessage's damage last; rac1-ntsc's rac1_version.h maps world.c's call to that order
-func_L01_002F74D0	sig	rac1-ntsc	the NTSC decomp declares the Novalis water draws without the moby; each disc has its own host C for them (rac1-pal/host/water.c, rac1-ntsc/host/water.c)
-func_L01_002F7528	sig	rac1-ntsc	the NTSC decomp declares the Novalis water draws without the moby; each disc has its own host C for them (rac1-pal/host/water.c, rac1-ntsc/host/water.c)
-func_L01_002FFF00	sig	rac1-ntsc	the NTSC decomp declares the Novalis water draws without the moby; each disc has its own host C for them (rac1-pal/host/water.c, rac1-ntsc/host/water.c)
-func_L01_0030AFD0	sig	rac1-ntsc	the NTSC decomp declares the Novalis water draws without the moby; each disc has its own host C for them (rac1-pal/host/water.c, rac1-ntsc/host/water.c)
+func_L01_002F74D0	sig	rac1-ntsc	the NTSC decomp declares the Novalis water draws without the moby; rac1_version.h's novalis_draw_params says which
+func_L01_002F7528	sig	rac1-ntsc	the NTSC decomp declares the Novalis water draws without the moby; rac1_version.h's novalis_draw_params says which
+func_L01_002FFF00	sig	rac1-ntsc	the NTSC decomp declares the Novalis water draws without the moby; rac1_version.h's novalis_draw_params says which
+func_L01_0030AFD0	sig	rac1-ntsc	the NTSC decomp declares the Novalis water draws without the moby; rac1_version.h's novalis_draw_params says which
+func_L09_0021E770	sig	rac1-ntsc	the NTSC decomp puts the strips' count before the texture's step; rac1_version.h's gaspar_strips_params says which order
 func_L00_001F1D20	*	rac1-ntsc	the NTSC decomp's catalogue folds the levels' copies into the executable's collision kernel, which the port answers with its own C (rac1/host/collision.c) in every place; PAL names the levels' copy apart and runs its decomp C there
 func_L00_001F2BE8	*	rac1-ntsc	the NTSC decomp's catalogue folds the levels' copies into the executable's collision kernel, which the port answers with its own C (rac1/host/collision.c) in every place; PAL names the levels' copy apart and runs its decomp C there
 func_L00_001F34F0	*	rac1-ntsc	the NTSC decomp's catalogue folds the levels' copies into the executable's collision kernel, which the port answers with its own C (rac1/host/collision.c) in every place; PAL names the levels' copy apart and runs its decomp C there

@@ -11,7 +11,7 @@
 #include <span>
 #include <vector>
 
-#include "renderer/renderer.h"
+#include "polaris/core/renderer.h"
 
 namespace openrac::frontend {
 

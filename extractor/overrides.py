@@ -60,7 +60,7 @@ the level's has the same vertices (both discs' levels have the same
 terrain), their textures named as LEVELS name them; what belongs to one disc's data (a packed gameplay
 file, patches.tsv, placements.json) or has no match is left out and listed. The port draws each level's
 files from MODS/level_NN/ where they are there, and from the extracted
-levels otherwise (port/scene/level.cpp), and reads the disc sectors
+levels otherwise (port/polaris/features/scene/level.cpp), and reads the disc sectors
 patches.tsv lists from the files beside it (port/game/common/lib/cdvd.c).
 
 The sound is not by level or by disc: a pack names a sound by its key, a hash of what it is
@@ -110,7 +110,7 @@ FILES = re.compile(r"^(?:patches\.tsv|virtual\.tsv|audio/[0-9a-f]{16}\.wav|level
                    r"|(?:core|index|data)_(?:" + "|".join(VERSIONS) + r")\.bin"
                    r"|header_(?:" + "|".join(VERSIONS) + r")\.bin"
                    # The editor's own models beside the placements: spinning props and moby skins
-                   # (port/scene/level.cpp, moby_skin.cpp), each in a folder named by its hash.
+                   # (port/polaris/features/scene/level.cpp, moby_skin.cpp), each in a folder named by its hash.
                    r"|(?:animated|skins)\.json|(?:animated|skins)/[0-9a-f]{24}/(?:model\.glb|textures/[A-Za-z0-9_.-]+\.(?:png|jpg))"
                    r"))$")
 TEXTURE = re.compile(r"^level_(\d{2})/textures/([A-Za-z0-9_.-]+)\.png$")

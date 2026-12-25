@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Pictures the game makes of two others and a mask (renderer/textures/masked_pictures.h): the made
+// Pictures the game makes of two others and a mask (polaris/assets/textures/masked_pictures.h): the made
 // picture is found by its bytes, and two pictures of any size are put together by the mask.
 #include <cstdint>
 #include <vector>
 
-#include "renderer/textures/masked_pictures.h"
+#include "polaris/assets/textures/masked_pictures.h"
 #include "tests/check.h"
 
 namespace {

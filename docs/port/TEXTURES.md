@@ -58,60 +58,30 @@ chip put it.
 
 ## 4. Materials
 
-A world effect quad can now carry a native material instead of the chip's words:
-`openrac_game_material_effect_quad(const openrac_game_material_quad*)` (`openrac/game_host.h`), with
-`openrac_material` (`openrac/material.h`) and the image as section 1 names it.
+Every world effect quad (sparks, smoke, glints, glows, sky sprites) goes to the window with
+`openrac_game_effect_quad(const openrac_game_quad*)` (`openrac/game_host.h`): corners, colours,
+texture coordinates, an `openrac_material` (`openrac/material.h`) and the image as section 1 names it.
+Host C builds one in `common/lib/world_quad.h`.
 
-- **The material:** a blend in the one linear form the 2D path already uses (`renderer::Blend`:
-  coefficients of Cs and Cd weighed by the source alpha, the target's alpha or a constant), so the
-  fixed set (opaque, mix, add, subtract, multiply) and the layers weighed by the target's alpha
-  (a mask that keeps the colour and writes alpha, Cs Ad + Cd, (Cs - Cd) Ad + Cd) are all one form;
-  the alpha test (comparison, reference, what a failing pixel still writes); the depth test against
-  the world and the depth write; the channels written; the texture function and whether the
-  texel's alpha counts; the filters and the wrap. No field is a GS word.
-- **Ownership:** host C fills a material only from state its own record's code sets, or that a
-  capture of the game's own register sets proves. State a draw only inherits from the display list
-  around it is not guessed: such a quad stays on `openrac_game_effect_quad` and its marker.
-- **Capture (rac3):** `rac3-pal/host/effect_state.h` keeps TEST_1, ZBUF_1, ALPHA_1, FBA_1 and
-  FRAME_1 as native values where the levels' VU1_addGSregister is given them, while the levels'
-  DrawFrame runs (opened from nothing known: the frame's first packets, its draw environment, are
-  prebuilt data it does not read). It knows a register only while nothing it did not see was
-  appended to the list since that register's set: a sprite, a texture block or a prebuilt packet by
-  reference (the one before each draw callback list sets TEST_1 and ALPHA_1 itself) forgets
-  everything. It walks no list and keeps no GS word.
-- **The first producer (rac3 PAL levels):** the alpha-fail masks, DrawWorldQuad calls right after
-  their caller's own TEST_1 set with nothing between, where that TEST fails every pixel and keeps
-  its colour and alpha (0x31001: the refraction masks of the shared explosion's ring, the Nitro
-  blast's implosion, the V5 duck and their twins in other levels). Such a draw writes no depth, so
-  ZBUF does not matter; its blend, texture function, filters and wrap are the record's, its image
-  the one EffectTex0 named (`rac3_effect_image`). Every other DrawWorldQuad, and a mask whose proof
-  fails, keeps its marker; `OPENRAC_UI_SKIP=rac3_effect_masks` keeps the masks there too, with the
-  capture still running, to compare the two in one program (DEBUGGING.md).
-- **Lifetime:** the game thread checks the material (a field out of range: the call returns 0 and
-  the caller draws its older way) and decodes the image at the call, through the 2D layer's cache
-  (`frontend/effect_material`). The tick's capture owns the quad's native state and the decoded
-  pixels (`Kept::effect_images`); the render thread draws that capture alone, through
-  `TexturePool::ui_image`, and never reads game memory or a handle map.
-- **Drawing:** `EffectRenderer` draws a native quad in its place among the frame's quads, from
-  `EffectState` (`renderer/effects/effect_state.h`): `effect_gl_state` gives the batch's GL values,
-  `translate_blend` its blend, `effect_passes` the alpha test's draws (also those of the quads that
-  still carry words). A native quad is never moved to the opaque pass and never samples an
-  off-screen target.
-- **NTSC-U:** `release_carry_rac3.py` carries both wraps (VU1_addGSregister's and DrawFrame's
-  level copies, the same code on both discs); the shared host C does the rest.
+- **The material:** a blend in the one linear form the 2D path uses (`renderer::Blend`); the alpha
+  test and what a failing pixel still writes; the depth test and the depth write; the channels
+  written; the texture function; the filters and the wrap. No field is a GS word.
+- **Where the state comes from:** `common/lib/strip_state.h` follows what the game sets up to the
+  draw. rac1 and rac2 set it in a few routines, which are wrapped. rac3 also sends packets built
+  earlier, so its display list is followed from its root when the game starts one
+  (`openrac_ui_state_list`), up to the draw.
+- **The image:** read at the call through the 2D layer's cache (`frontend/effect_material`) and
+  kept with the tick (`Kept::effect_images`). The render thread never reads game memory. A quad that
+  samples the picture drawn so far says so (`OPENRAC_QUAD_FRAME_COPY`). A quad without an image finds
+  what the game drew or loaded by its texture word.
+- **Refused:** a material with a field out of range is not drawn.
+- **Drawing:** `EffectRenderer` draws the quads in call order from `EffectState`
+  (`polaris/features/effects/effect_state.h`).
 - **Strips:** `openrac_frame_strip` (FRAME_RECORDER.md, section 3.2) carries the same material and
-  image on a triangle strip, with the fog line. rac3's water plane is the first producer: its two
-  layers' materials come from the blend, depth and filter its own code sets, the textures from
-  `rac3_effect_image`. A plane whose textures are not effect images keeps the strip routine.
-- **Not yet:** rac3's quads that inherit their TEST or need their ZBUF (the glows, the loading
-  screen's planet) keep their marker; particles, sky sprites and strips (P5) keep their words; frame
-  copies (GetEffectTex -1, -2, the masks' second quads) keep their block path.
+  image on a triangle strip, with the fog line.
 
 ## 5. Where each game stands
 
-| Game | By the game's data | Still by the chip's memory |
-|---|---|---|
-| rac3 | font pages; HUD images (`rac3_hud_image`, with group 0 kept at SendImage), the multiplayer executable's too (its HUD sprites, gradients and turned sprites, in level 39 and the maps) | the HUD's other routines until they draw `ui_item`s; effect quads and particles (TEX0, ALPHA, upload records matched by block); the multiplayer executable's routines given a texture handle (glyph quads, turned sprites, the turned HUD quad), until its texture getters are wrapped |
-| rac3 | font pages; HUD images (`rac3_hud_image`, with group 0 kept at SendImage); the native effect quad path is ready, unused (section 4) | the HUD's other routines until they draw `ui_item`s; effect quads and particles (TEX0, ALPHA, upload records matched by block; TEST and ZBUF from the list); the multiplayer executable's HUD |
-| rac3 | font pages; HUD images (`rac3_hud_image`, with group 0 kept at SendImage); the levels' alpha-fail mask quads, with a native material from the captured TEST (section 4) | the HUD's other routines until they draw `ui_item`s; the other effect quads and particles (TEX0, ALPHA, upload records matched by block; TEST and ZBUF from the list); the multiplayer executable's HUD |
-| rac1, rac2 | nothing yet | all (R1 to R3) |
+rac1, rac2 and rac3 name their fonts, HUD images, pictures, effect quads and strips by the game's
+data. What the port made on the chip's side (a texture the game drew or loaded without an image in
+its memory) is found by its texture word (section 1).

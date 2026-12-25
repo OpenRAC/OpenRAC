@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Tests scene::loaded_terrain_chunk (scene/terrain_chunk.h): which streamed terrain chunk is drawn.
+// Tests scene::loaded_terrain_chunk (polaris/features/scene/terrain_chunk.h): which streamed terrain chunk is drawn.
 
 #include <array>
 #include <vector>
 
-#include "scene/terrain_chunk.h"
+#include "polaris/features/scene/terrain_chunk.h"
 #include "tests/check.h"
 
 namespace {

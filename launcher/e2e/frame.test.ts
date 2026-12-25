@@ -83,15 +83,6 @@ async function openSettings(query = "") {
   await page.waitForFunction(() => window.slides.finished === window.slides.started);
 }
 
-it("shows Metal and OpenGL as the macOS renderer choices on a game's page", async () => {
-  await page.goto(`${base}?latest&macos&vulkan&page=game&version=rac1/pal`);
-  await page.getByRole("button", { name: /^Renderer: Metal/ }).click();
-  const items = page.getByRole("menuitemradio");
-
-  expect(await items.allTextContents()).toEqual(["Default (Metal)", "Metal", "OpenGL"]);
-  expect(await items.first().getAttribute("aria-checked")).toBe("true");
-});
-
 /** Presses TAB and watches every frame until its slide is over and what its page loads has had
  *  time to arrive. A press during a slide would make no slide of its own, so `slides` says that
  *  this one did. `overflow`: how far <main> overflowed, at its worst, while the list was there. */

@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <utility>
 
-#include "scene/level.h"
+#include "polaris/features/scene/level.h"
 
 namespace openrac::game::rac3 {
 

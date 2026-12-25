@@ -4,7 +4,7 @@
 // The debug overlay's renderer section: the GPU, the frame's counters and the renderer's passes,
 // each of which it can hide (debug/overlay.h).
 
-#include "renderer/renderer.h"
+#include "polaris/core/renderer.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -16,8 +16,9 @@
 
 #include "common/stats.h"
 #include "debug/overlay.h"
-#include "renderer/gl/gl_stats.h"
-#include "renderer/settings/render_opt.h"
+#include "polaris/core/settings/render_opt.h"
+#include "polaris/gpu/device.h"
+#include "polaris/gpu/stats.h"
 
 namespace openrac::frontend::debug_overlay {
 
@@ -207,11 +208,11 @@ void sizes_and_counts(const Shown& shown) {
         shown.last_world_width,
         shown.last_world_height
     );
-    const renderer::gl_stats::Textures textures = renderer::gl_stats::textures();
+    const renderer::gpu::stats::Textures textures = renderer::gpu::stats::textures();
 
     // NOLINTBEGIN(cppcoreguidelines-pro-type-const-cast): Renderer::textures() is not const
     text(
-        "GL textures {} ({})   texture pool {} entries",
+        "textures {} ({})   texture pool {} entries",
         textures.count,
         megabytes(textures.bytes),
         // No renderer, no pool: 0. textures() is not const, so the const_cast reads it.
@@ -221,10 +222,10 @@ void sizes_and_counts(const Shown& shown) {
     );
     // NOLINTEND(cppcoreguidelines-pro-type-const-cast)
     int used = 0;
-    const std::vector<renderer::gl_stats::Program> programs = renderer::gl_stats::programs();
+    const std::vector<renderer::gpu::stats::Program> programs = renderer::gpu::stats::programs();
 
     // A program bound at least once this frame counts as used.
-    for (const renderer::gl_stats::Program& p : programs) {
+    for (const renderer::gpu::stats::Program& p : programs) {
         used += p.binds > 0 ? 1 : 0;
     }
 
@@ -247,10 +248,10 @@ void renderer_section(const Shown& shown) {
         s.photo.on ? leave_photo_mode() : enter_photo_mode();
     }
 
-    const renderer::gl_stats::Info& info = renderer::gl_stats::info();
+    const renderer::gpu::DeviceInfo info = renderer::gpu::device_info();
 
-    text("{}", info.renderer);
-    text_coloured(kDim, "{} | OpenGL {} | GLSL {}", info.vendor, info.version, info.glsl);
+    text("{}", info.name);
+    text_coloured(kDim, "{} | driver {}", info.api, info.driver);
 
     // A software rasteriser makes every time below meaningless for a player's GPU.
     if (info.software) {
@@ -259,8 +260,6 @@ void renderer_section(const Shown& shown) {
         text_coloured(kGreen, "hardware renderer");
     }
 
-    ImGui::SameLine();
-    text_coloured(kDim, "| GPU timer queries {}", info.timer_queries ? "yes" : "no");
     frame_counters();
 
     const std::vector<std::pair<std::string, Pass>> passes = recent_passes();

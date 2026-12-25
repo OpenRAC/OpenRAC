@@ -345,7 +345,6 @@ const turnip: GpuDriver = {
 let gpu: GpuDrivers = {
   drivers: [turnip],
   selected: null,
-  renderer: "gles",
   device: { model: "Google Pixel (preview)", api: 35, soc: "Qualcomm SM8650", gpu: "adreno" },
 };
 
@@ -423,12 +422,6 @@ let config: Config = {
     "nosnow",
   ),
   detailedGameLog: false,
-  // ?vulkan: the desktop's Vulkan renderer is chosen (Settings, Advanced).
-  renderer: new URLSearchParams(typeof location === "undefined" ? "" : location.search).has(
-    "vulkan",
-  )
-    ? "vulkan"
-    : "opengl",
   gameRenderers: {},
   gameGpuDrivers: {},
   safeRendering: false,
@@ -3836,7 +3829,7 @@ export async function mockCall(
         Object.entries(config.gameRenderers).filter(([id]) => id !== game),
       );
 
-      if (args.renderer) gameRenderers[game] = args.renderer as Config["renderer"];
+      if (args.renderer) gameRenderers[game] = args.renderer as "opengl" | "vulkan";
       config = { ...config, gameRenderers };
 
       return delay<Config>(config);
@@ -4983,12 +4976,6 @@ export async function mockCall(
 
     case "gpu_driver_select":
       gpu = { ...gpu, selected: (args.id as string | null) ?? null };
-
-      return delay(null);
-    case "hdr_off_for_opengl":
-      return delay([]);
-    case "gpu_renderer_select":
-      gpu = { ...gpu, renderer: args.renderer as GpuDrivers["renderer"] };
 
       return delay(null);
     case "gpu_driver_remove":

@@ -3,14 +3,13 @@
 
 /*
  * Ratchet & Clank: the draw callbacks' textured quads, handed to the window to draw in the world
- * (openrac_game_effect_quad) instead of the game's projected GS strips.
+ * (common/lib/world_quad.h).
  */
 #include "../../common/lib/effect_texture.h"
+#include "../../common/lib/world_quad.h"
 #include "openrac/game_host.h"
-/* Not rac1.h: the test (port/tests/effect_quad_test.c) builds this file without a translation. */
-#include <string.h>
-
-#include "rac1_version.h"
+#include "rac1.h"
+#include "strips.h"
 
 /* The id of the next quad, counting up, for a draw whose quads must follow their moby between
  * ticks (openrac_game_quad::id); 0 for none. */
@@ -28,8 +27,7 @@ void openrac_skip_ocean_quad(int skip) {
     skip_ocean_quad = skip;
 }
 
-/* Finds the pixels and palette of the effect texture `tex0` names, from the game's effect table. */
-static uint32_t effect_texture_source(uint64_t tex0, uint32_t* pixels, uint32_t* clut) {
+uint32_t rac1_effect_texture(uint64_t tex0, uint32_t* pixels, uint32_t* clut) {
     return openrac_effect_texture(
         tex0,
         GREF(int, OPENRAC_DATA(RAC1_ADDR(0x0015F558u))),
@@ -40,12 +38,9 @@ static uint32_t effect_texture_source(uint64_t tex0, uint32_t* pixels, uint32_t*
 }
 
 /*
- * The draw callbacks' quad routine (ReRAC's FastDrawQuadReal): a0 a quad record, four corners
- * (+0x00, x y z w each), four RGBA words (+0x40), four ST pairs (+0x50), then CLAMP_1, TEX0_1,
- * TEX1_1 and ALPHA_1 (+0x70, +0x78, +0x80, +0x88; the GIF packet's register list); a1, when set,
- * a matrix the corners go through first (rows at +0x00..+0x30: x * row0 + y * row1 + z * row2 +
- * w * row3). The game projects the quad with its camera and sends it to the GS as a strip; the
- * window draws it in the world (openrac_game_effect_quad).
+ * The draw callbacks' quad routine (ReRAC's FastDrawQuadReal): a0 a quad record (world_quad.c), a1,
+ * when set, a matrix its corners go through first. The game projects the quad with its camera; the
+ * window draws it in the world.
  */
 void func_001F7EF8(gaddr a0, int a1, int a2) {
 #ifdef RAC1_QUAD_ENTRY
@@ -87,43 +82,14 @@ void func_001F7EF8(gaddr a0, int a1, int a2) {
     }
 
     (void)a2;
-    const uint8_t* r = G(a0);
-    openrac_game_quad q;
+    openrac_world_quad quad;
 
-    memcpy(q.corner, r, sizeof(q.corner));
-
-    /* A matrix given moves the corners first. */
-    if (a1 != 0) {
-        float m[16];
-
-        memcpy(m, G((gaddr)a1), sizeof(m));
-
-        /* Each corner through the matrix. */
-        for (int k = 0; k < 4; ++k) {
-            const float x = q.corner[k][0], y = q.corner[k][1], z = q.corner[k][2],
-                        w = q.corner[k][3];
-
-            /* x, y, z and w of the corner: a row vector times the matrix. */
-            for (int i = 0; i < 4; ++i) {
-                q.corner[k][i] = x * m[i] + y * m[4 + i] + z * m[8 + i] + w * m[12 + i];
-            }
-        }
-    }
-
-    memcpy(q.rgba, r + 0x40, sizeof(q.rgba));
-    memcpy(q.st, r + 0x50, sizeof(q.st));
-    memcpy(&q.clamp, r + 0x70, 8);
-    memcpy(&q.tex0, r + 0x78, 8);
-    memcpy(&q.tex1, r + 0x80, 8);
-    memcpy(&q.alpha, r + 0x88, 8);
-    q.pixels = 0;
-    q.clut = 0;
-    q.owner = rac1_effect_quad_owner;
-    q.id = rac1_effect_quad_id != 0 ? rac1_effect_quad_id++ : 0;
-    q.parent = 0;
-    q.attachment = 0;
-    q.source = effect_texture_source(q.tex0, &q.pixels, &q.clut);
-    openrac_game_effect_quad(&q);
+    openrac_world_quad_read(&quad, a0, (gaddr)a1);
+    /* The window draws every pixel of these quads and writes no depth, whatever the game's tests. */
+    quad.settings.tests = 0;
+    quad.quad.owner = rac1_effect_quad_owner;
+    quad.quad.id = rac1_effect_quad_id != 0 ? rac1_effect_quad_id++ : 0;
+    openrac_world_quad_draw(&quad, rac1_strip_image(quad.settings.texture, &quad.quad.image));
 }
 
 /* PAL 001FD1D8 and executable 001F7EF8 read the same 0x90-byte

@@ -23,7 +23,7 @@
 
 #include "common/log.h"
 #include "fixes.h"
-#include "scene/level.h"
+#include "polaris/features/scene/level.h"
 
 namespace openrac::settings {
 

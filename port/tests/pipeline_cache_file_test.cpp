@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The Vulkan pipeline cache's files (renderer/vulkan/cache/pipeline_cache_file.h, in cache_file.h's
+// The Vulkan pipeline cache's files (polaris/backends/vulkan/cache/pipeline_cache_file.h, in cache_file.h's
 // envelope): a save reads back whole, a damaged file is dropped, and writers saving the same file
 // at once, as threads and as processes, leave a whole save of one of them and nothing else; the
 // pipeline manifest reads back its entries, and one of another key size, cut short or holding a
@@ -24,6 +24,7 @@
 #include <fstream>
 #include <functional>
 #include <ios>
+#include <iterator>
 #include <random>
 #include <string>
 #include <string_view>
@@ -32,17 +33,18 @@
 
 #include "check.h"
 #include "common/joining_thread.h"
-#include "renderer/vulkan/cache/pipeline_cache_file.h"
+#include "polaris/backends/vulkan/cache/pipeline_cache_file.h"
 
 namespace {
 
 namespace fs = std::filesystem;
-using openrac::vkgl::ManifestEntry;
-using openrac::vkgl::read_pipeline_cache;
-using openrac::vkgl::read_pipeline_manifest;
-using openrac::vkgl::SavedCacheState;
-using openrac::vkgl::write_pipeline_cache;
-using openrac::vkgl::write_pipeline_manifest;
+using openrac::vk::ManifestEntry;
+using openrac::vk::parse_pipeline_manifest;
+using openrac::vk::read_pipeline_cache;
+using openrac::vk::read_pipeline_manifest;
+using openrac::vk::SavedCacheState;
+using openrac::vk::write_pipeline_cache;
+using openrac::vk::write_pipeline_manifest;
 
 // The writers of each parallel test, and the saves each makes.
 constexpr int kWriters = 8;
@@ -356,6 +358,31 @@ void test_a_manifest_of_another_build_or_damaged_is_dropped() {
     fs::remove_all(folder);
 }
 
+// Tests that a manifest's whole bytes (a seed built into the program) parse as its file reads, and
+// that damaged or empty bytes give no entries.
+void test_a_manifest_parses_from_its_bytes() {
+    const fs::path folder = fresh_folder();
+    const fs::path file = folder / "seed.manifest";
+    const std::vector<ManifestEntry> saved = {manifest_entry(5), manifest_entry(6)};
+    std::string error;
+
+    CHECK(write_pipeline_manifest(file, saved, kManifestKeyBytes, error));
+    std::ifstream in(file, std::ios::binary);
+    std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+
+    in.close();  // Windows removes no open file.
+    const auto parsed = parse_pipeline_manifest(bytes, kManifestKeyBytes);
+
+    CHECK(parsed.state == SavedCacheState::Intact);
+    CHECK(parsed.entries.size() == saved.size());
+    CHECK(!parsed.entries.empty() && parsed.entries[0].key == saved[0].key);
+
+    bytes.back() ^= 1;  // One bit of the data changed: the envelope's hash tells.
+    CHECK(parse_pipeline_manifest(bytes, kManifestKeyBytes).entries.empty());
+    CHECK(parse_pipeline_manifest({}, kManifestKeyBytes).entries.empty());
+    fs::remove_all(folder);
+}
+
 // Runs the tests in the order they are written; false when one threw.
 bool run_tests(const char* program) {
     // A throw from a test is reported and fails the run.
@@ -366,6 +393,7 @@ bool run_tests(const char* program) {
         test_writer_processes_leave_one_whole_save(program);
         test_a_manifest_reads_back_its_entries();
         test_a_manifest_of_another_build_or_damaged_is_dropped();
+        test_a_manifest_parses_from_its_bytes();
         return true;
     } catch (const std::exception& failure) {
         std::fprintf(stderr, "pipeline_cache_file: %s\n", failure.what());

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The view math a mod's views use (renderer/math.h, game/common/frontend/views.cpp): an eye moved
+// The view math a mod's views use (polaris/core/math.h, game/common/frontend/views.cpp): an eye moved
 // and turned from the game's camera, and a frustum off its centre, against the centred projection
 // and the camera they reduce to.
 
@@ -9,7 +9,7 @@
 #include <cmath>
 
 #include "check.h"
-#include "renderer/math.h"
+#include "polaris/core/math.h"
 
 namespace {
 

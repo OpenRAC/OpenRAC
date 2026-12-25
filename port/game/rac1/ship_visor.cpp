@@ -10,8 +10,8 @@
 #include <cstdint>
 #include <optional>
 
-#include "enhanced/renderer/reflection_material.h"
-#include "scene/level.h"
+#include "polaris/enhanced/renderer/reflection_material.h"
+#include "polaris/features/scene/level.h"
 
 namespace openrac::game::rac1 {
 namespace {

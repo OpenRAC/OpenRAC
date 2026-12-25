@@ -2,7 +2,7 @@
 
 Compiles and embeds built-in Vulkan shader variants during the build, without a window or GPU.
 Vulkan still creates GPU-specific pipelines at runtime and keeps its pipeline cache and prewarming.
-OpenGL/ES compilation and caches, and the probe baker's independent compiler, are unchanged.
+The probe baker's own compiler is separate.
 
 ## Interface
 
@@ -14,17 +14,19 @@ port/build/release/openrac-shader-compiler --output port/build/release/generated
 ```
 
 Outputs are `shader_package_data.cpp` (built into `libopenrac-shaders`), `shaders.bin`, `shaders.json`
-(variant names, keys and sizes), and `shader-compiler.log`. SPIR-V and reflection share LZ4-compressed
-16 KiB blocks, restarting at vertex, fragment, compute and reflection boundaries so different stage
-pairings share identical blocks. Lookup decompresses one requested program. Artifacts and compilation
+(variant names, keys and sizes), and `shader-compiler.log`. Each stage and the
+reflection of a program is one Zstandard block, so different stage pairings share identical blocks.
+All blocks use one 1 MiB dictionary made from the package's own shaders, which halves its size.
+Lookup reads and decompresses only the requested program. Artifacts and compilation
 caches stay in the build directory. `--version` prints the compiler version and package fingerprint.
 
 ### Recipes and variants
 
 Recipes are C++, beside the owning renderer. Shared assembly covers scene uploads, enhanced
 lighting, water, GTAO, FSR and inline UI/backend sources. Add new shaders and source-changing choices
-to these recipes, preserving runtime's definition/include order. `scene/shader_recipes.h` shares
-scene assembly; the tool's `scene_recipes.cpp` connects its lighting provider.
+to these recipes, preserving runtime's definition/include order. `polaris/features/scene/shader_recipes.h` shares
+scene assembly, and `polaris/enhanced/renderer/scene_shader_recipes.cpp` connects its lighting provider.
+The game reads the same recipes to make every program before its first level (`programs_ahead.h`).
 
 Variants cover enhanced rendering, FP32/FP16, clip distance, material buffers, draw uniforms, clamped
 colour, lighting/shadow quality, water optics, texture wrapping and supported FSR permutations.
@@ -47,7 +49,7 @@ tool and compiling generated C++.
 ## Depends on
 
 Shared renderer source assembly, glslang compilation/reflection, SPIRV-Tools performance optimization
-and LZ4 compression. Optimization validates each module and preserves descriptor bindings and
+and Zstandard compression (LZ4 for the compilation cache). Optimization validates each module and preserves descriptor bindings and
 specialization constants. Offline and development-time compilation use the same pass list for each
 stage. Passes inline helpers, propagate constants, remove dead code and eliminate redundant loads.
 Fragment shaders omit local multi-store elimination and expression simplification, which caused
@@ -75,6 +77,20 @@ They skip passes without writable colour attachments, including depth prepasses 
 Missing keys and substitutions are logged once per context; renderer diagnostics include the shader
 name. Depth-only targets cannot show colour. Compute shaders keep their compilation/failure policy.
 
+## Shader lint
+
+`shader_lint.cpp` checks every program before it is packaged, and the build fails on:
+
+- a fragment output that a path leaves unwritten;
+- a local variable read before it is written (arrays are not followed);
+- a derivative, or a sample that takes its level from one, where a neighbouring pixel may be on
+  another path.
+
+Such code looks right on one driver and wrong on another. Fix the shader: write the value first, or
+use `textureLod` for a picture with one level. If it does no harm, add it to `kReviewed` with the
+reason. The lint sees the code before the performance passes. A program from the build's cache was
+checked when it was made.
+
 ## Configuration
 
 - `OPENRAC_SHADER_RUNTIME_COMPILER=ON` permits compute compilation and custom tools opting into
@@ -100,7 +116,7 @@ Its fingerprint must match the target source tree and configuration.
 
 ## Tests
 
-`shader_compiler_report` checks summaries. `shader_package` checks archive/reflection round trips
+`shader_compiler_report` checks summaries. `shader_lint` checks each rule on small shaders. `shader_package` checks archive/reflection round trips
 and corrupt input without a GPU. `shader_package_vulkan` loads production recipes through Vulkan
 with strict lookup and disk caches disabled; its FP32 variant also disables material buffers and
 draw-uniform optimization. FSR tests load shipped native permutations. `shader_error` checks both
@@ -111,4 +127,4 @@ build and opt in explicitly.
 ## Further reading
 
 [Architecture diagram](../../../docs/port/shader-compiler-architecture.svg) and
-[Vulkan renderer](../../renderer/vulkan/README.md).
+[Vulkan renderer](../../polaris/backends/vulkan/README.md).

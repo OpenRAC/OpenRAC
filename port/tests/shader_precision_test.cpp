@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The shader precision rewrite (renderer/gl/shader_precision.h): a GLSL source with the mp_ types
+// The shader precision rewrite (polaris/core/shader_precision.h): a GLSL source with the mp_ types
 // compiles to SPIR-V with and without FP16 arithmetic, the two programs keep the same uniforms
 // and blocks, and a half-float texture alone adds no FP16 arithmetic. The counts are measured on
 // the sample shaders below, which use mp_ types three times or more.
 #include <iostream>
 #include <string>
 
-#include "renderer/gl/shader_precision.h"
-#include "renderer/vulkan/pipelines/shader_compiler.h"
-#include "renderer/vulkan/pipelines/spirv_precision.h"
+#include "polaris/backends/vulkan/pipelines/shader_compiler.h"
+#include "polaris/backends/vulkan/pipelines/spirv_precision.h"
+#include "polaris/core/shader_precision.h"
 #include "tests/check.h"
 
 using namespace openrac;
@@ -53,12 +53,12 @@ void test_precision_sources() {
 
 // Compiles kFragment with 32-bit arithmetic into `full` and with FP16 into `half`, and checks that
 // both compile.
-void compile_both(vkgl::CompiledProgram& full, vkgl::CompiledProgram& half) {
+void compile_both(vk::CompiledProgram& full, vk::CompiledProgram& half) {
     std::string error;
     const auto fp32 = renderer::shader_precision_source(kFragment, false);
     const auto fp16 = renderer::shader_precision_source(kFragment, true);
 
-    CHECK(vkgl::compile_program(kVertex, fp32, full, error));
+    CHECK(vk::compile_program(kVertex, fp32, full, error));
 
     // Print the compiler's text, so a failure shows why.
     if (!error.empty()) {
@@ -66,7 +66,7 @@ void compile_both(vkgl::CompiledProgram& full, vkgl::CompiledProgram& half) {
     }
 
     error.clear();
-    CHECK(vkgl::compile_program(kVertex, fp16, half, error));
+    CHECK(vk::compile_program(kVertex, fp16, half, error));
 
     // Print the compiler's text, so a failure shows why.
     if (!error.empty()) {
@@ -75,7 +75,7 @@ void compile_both(vkgl::CompiledProgram& full, vkgl::CompiledProgram& half) {
 }
 
 // Checks that `full` and `half` keep the same default block, uniforms and blocks.
-void check_same_reflection(const vkgl::CompiledProgram& full, const vkgl::CompiledProgram& half) {
+void check_same_reflection(const vk::CompiledProgram& full, const vk::CompiledProgram& half) {
     CHECK(full.default_size == half.default_size);
     CHECK(full.default_binding == half.default_binding);
     CHECK(full.uniforms.size() == half.uniforms.size());
@@ -83,7 +83,7 @@ void check_same_reflection(const vkgl::CompiledProgram& full, const vkgl::Compil
     // Both programs list the same uniforms at the same offsets.
     for (std::size_t i = 0; i < full.uniforms.size() && i < half.uniforms.size(); ++i) {
         CHECK(full.uniforms[i].name == half.uniforms[i].name);
-        CHECK(full.uniforms[i].gl_type == half.uniforms[i].gl_type);
+        CHECK(full.uniforms[i].type == half.uniforms[i].type);
         CHECK(full.uniforms[i].offset == half.uniforms[i].offset);
     }
 
@@ -98,12 +98,12 @@ void check_same_reflection(const vkgl::CompiledProgram& full, const vkgl::Compil
 // Checks that the FP16 program does its arithmetic in FP16 and the other in FP32, with the same
 // reflection, and prints the counts.
 void test_fp16_arithmetic() {
-    vkgl::CompiledProgram full;
-    vkgl::CompiledProgram half;
+    vk::CompiledProgram full;
+    vk::CompiledProgram half;
 
     compile_both(full, half);
-    const auto a = vkgl::spirv_precision(full.fragment);
-    const auto b = vkgl::spirv_precision(half.fragment);
+    const auto a = vk::spirv_precision(full.fragment);
+    const auto b = vk::spirv_precision(half.fragment);
 
     CHECK(a.fp16 == 0 && a.fp32 > 0);
     CHECK(b.fp16 >= 3);
@@ -116,11 +116,11 @@ void test_fp16_arithmetic() {
 
 // Checks that sampling a half-float texture alone adds no FP16 arithmetic.
 void test_half_float_texture() {
-    vkgl::CompiledProgram storage;
+    vk::CompiledProgram storage;
     std::string error;
 
     CHECK(
-        vkgl::compile_program(
+        vk::compile_program(
             kVertex,
             R"glsl(#version 410 core
 uniform sampler2D half_float_texture;
@@ -131,7 +131,7 @@ void main() { result = texture(half_float_texture, vec2(0.5)) * 0.5; }
             error
         )
     );
-    CHECK(vkgl::spirv_precision(storage.fragment).fp16 == 0);
+    CHECK(vk::spirv_precision(storage.fragment).fp16 == 0);
 }
 
 }  // namespace

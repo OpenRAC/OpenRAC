@@ -10,22 +10,20 @@
 #include <exception>
 
 #include "common/breadcrumbs.h"
-#include "enhanced/renderer/compute_graph.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/gl/shader.h"
-#include "renderer/settings/render_opt.h"
-#include "renderer/vulkan/graph/graph_execution.h"
-#include "renderer/vulkan/vkgl.h"
-#include "renderer/world/gl_world.h"
+#include "polaris/backends/vulkan/graph/graph_execution.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/settings/render_opt.h"
+#include "polaris/core/shader.h"
+#include "polaris/enhanced/renderer/compute_graph.h"
 #include "tests/check.h"
+#include "tests/gl_calls/gl_calls.h"
 #include "tests/renderer_gl_context.h"
 
 namespace {
 using namespace openrac;
 using namespace gl;
 namespace graph = renderer::graph;
-namespace wgl = renderer::world::gl;
 // One dispatch adds independent uniform and texel-buffer inputs and packs a known RGBA result.
 constexpr auto kKernel = R"(#version 430 core
 
@@ -61,18 +59,18 @@ struct Fixture {
 // Uploads two small inputs that share one ring allocation at distinct byte ranges.
 Fixture::Fixture() {
     glGenBuffers(static_cast<int>(buffers.size()), buffers.data());
-    glBindBuffer(wgl::GL_UNIFORM_BUFFER, buffers[0]);
-    glBufferData(wgl::GL_UNIFORM_BUFFER, sizeof(kUniform), kUniform.data(), GL_DYNAMIC_DRAW);
-    glBindBufferBase(wgl::GL_UNIFORM_BUFFER, 3, buffers[0]);
-    glBindBuffer(wgl::GL_TEXTURE_BUFFER, buffers[1]);
-    glBufferData(wgl::GL_TEXTURE_BUFFER, sizeof(kTexels), kTexels.data(), GL_DYNAMIC_DRAW);
+    glBindBuffer(GL_UNIFORM_BUFFER, buffers[0]);
+    glBufferData(GL_UNIFORM_BUFFER, sizeof(kUniform), kUniform.data(), GL_DYNAMIC_DRAW);
+    glBindBufferBase(GL_UNIFORM_BUFFER, 3, buffers[0]);
+    glBindBuffer(GL_TEXTURE_BUFFER, buffers[1]);
+    glBufferData(GL_TEXTURE_BUFFER, sizeof(kTexels), kTexels.data(), GL_DYNAMIC_DRAW);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, buffers[2]);
     glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(unsigned), nullptr, GL_DYNAMIC_DRAW);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 11, buffers[2]);
     glGenTextures(1, &texture);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(wgl::GL_TEXTURE_BUFFER, texture);
-    glTexBuffer(wgl::GL_TEXTURE_BUFFER, wgl::GL_RGBA32F, buffers[1]);
+    glBindTexture(GL_TEXTURE_BUFFER, texture);
+    glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, buffers[1]);
     std::string error;
 
     CHECK(shader.build_compute("graph input ranges", kKernel, error));
@@ -102,7 +100,7 @@ void test_graph_rejects_invalid_output(Fixture& fixture) {
 // A bound output cannot escape dependency tracking by omitting its declaration.
 void test_dispatch_rejects_undeclared_output(Fixture& fixture) {
     fixture.shader.use();
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
     graph::Pass pass{"undeclared dispatch output"};
 
     pass.execution = graph::Stage::ComputeShader;
@@ -181,7 +179,7 @@ void check_contract(
     constexpr std::array<unsigned, 4> kEmpty{};
 
     glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(kEmpty), kEmpty.data(), GL_DYNAMIC_DRAW);
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
     graph::Pass pass{"dispatch contract"};
 
     pass.execution = graph::Stage::ComputeShader;
@@ -204,7 +202,7 @@ void check_contract(
     const auto result = execution.run([](unsigned) { glDispatchCompute(1, 1, 1); });
 
     CHECK(static_cast<bool>(result) == (contract == Contract::Complete));
-    CHECK(vkgl::copy_buffer_to_texture(storage, output.colour_texture(), 4, 1));
+    CHECK(vk::copy_buffer_to_texture(storage, output.colour_texture(), 4, 1));
     const auto pixels = output.read_rgba();
 
     CHECK(pixels.size() == 16);
@@ -225,7 +223,7 @@ void check_descriptor_range(
 
     CHECK(shader.build_compute("storage descriptor range", kRangeKernel, error));
     shader.use();
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
     const auto buffer = execution.import_buffer("output", storage).value();
 
     execution.add_pass(
@@ -236,7 +234,7 @@ void check_descriptor_range(
            {graph::Stage::ComputeShader, graph::Access::Write, graph::Layout::Buffer}}}}
     );
     CHECK(execution.run([](unsigned) { glDispatchCompute(1, 1, 1); }));
-    CHECK(vkgl::copy_buffer_to_texture(storage, output.colour_texture(), 4, 1));
+    CHECK(vk::copy_buffer_to_texture(storage, output.colour_texture(), 4, 1));
     const auto pixels = output.read_rgba();
 
     CHECK(pixels.size() == 16 && pixels[0] == 1);
@@ -300,9 +298,9 @@ void main(){colour=packUnorm4x8(parameters+texelFetch(tex_T0,ivec2(0),0));}
     const std::array<float, 16> pixels{};
 
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 2, 2, 0, GL_RGBA, GL_FLOAT, pixels.data());
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
 
-    CHECK(execution.import_image("discarded sampler", texture, vkgl::InitialContents::Discard));
+    CHECK(execution.import_image("discarded sampler", texture, vk::InitialContents::Discard));
     const auto existing =
         execution.read_buffer("existing", fixture.buffers[0], graph::Stage::ComputeShader);
     CHECK(existing);
@@ -314,7 +312,7 @@ void main(){colour=packUnorm4x8(parameters+texelFetch(tex_T0,ivec2(0),0));}
     CHECK(pass.name == "unchanged" && pass.images.empty() && pass.buffers.size() == 1);
     CHECK(pass.buffers[0].buffer.index == existing->buffer.index);
     CHECK(pass.buffers[0].range == existing->range);
-    CHECK(execution.capture_compute_reads(pass, vkgl::ComputeInputs::UniformBlocks));
+    CHECK(execution.capture_compute_reads(pass, vk::ComputeInputs::UniformBlocks));
     CHECK(pass.images.empty() && pass.buffers.size() == 2);
     glDeleteTextures(1, &texture);
     fixture.shader.use();
@@ -326,7 +324,7 @@ void test_attachment_aspects() {
     std::string error;
 
     CHECK(target.create(1, 1, error));
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
 
     CHECK(!execution.import_attachment("stencil", target.id(), graph::Aspect::Stencil));
     CHECK(!execution.import_attachment(
@@ -340,7 +338,7 @@ void test_attachment_aspects() {
 void test_callback_failure() {
     constexpr std::int64_t kFrame = 4;  // Isolates the callback failure's captured history.
     const crash::BreadcrumbScope context{crash::BreadcrumbThread::Render, kFrame};
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
 
     execution.add_pass({"throwing callback"});
     unsigned calls = 0;
@@ -374,7 +372,7 @@ void check_colour(unsigned buffer) {
     std::string error;
 
     CHECK(target.create(1, 1, error));
-    CHECK(vkgl::copy_buffer_to_texture(buffer, target.colour_texture(), 1, 1));
+    CHECK(vk::copy_buffer_to_texture(buffer, target.colour_texture(), 1, 1));
     const auto pixels = target.read_rgba();
 
     // Each channel is the independently added synthetic inputs, normalized and packed to eight bits.
@@ -387,11 +385,11 @@ void check_colour(unsigned buffer) {
 
 // Sampling first must not prevent a later same-frame SSBO binding from acquiring stable storage.
 void test_storage_promotion(Fixture& fixture) {
-    vkgl::GraphExecution sampled;
+    vk::GraphExecution sampled;
 
     CHECK(sampled.read_buffer("sampled first", fixture.buffers[0], graph::Stage::ComputeShader));
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 11, fixture.buffers[0]);
-    vkgl::GraphExecution promoted;
+    vk::GraphExecution promoted;
 
     CHECK(promoted.import_buffer("promoted storage", fixture.buffers[0]));
 }
@@ -399,7 +397,7 @@ void test_storage_promotion(Fixture& fixture) {
 // Checks that a copy one byte short of `pass`'s declared word, a declaration one byte short of
 // the copy, and a copy one byte off are each refused. `source` is the declared word.
 void check_wrong_copies_are_refused(
-    vkgl::GraphExecution& execution,
+    vk::GraphExecution& execution,
     const graph::Pass& pass,
     const graph::BufferUse& source,
     graph::ImageHandle image
@@ -426,17 +424,17 @@ void test_graph_copy_range() {
     unsigned buffer = 0;
 
     glGenBuffers(1, &buffer);
-    glBindBuffer(wgl::GL_UNIFORM_BUFFER, buffer);
-    glBufferData(wgl::GL_UNIFORM_BUFFER, sizeof(kSource), kSource.data(), GL_STREAM_DRAW);
+    glBindBuffer(GL_UNIFORM_BUFFER, buffer);
+    glBufferData(GL_UNIFORM_BUFFER, sizeof(kSource), kSource.data(), GL_STREAM_DRAW);
     renderer::FrameBuffer target;
     std::string error;
 
     CHECK(target.create(1, 1, error));
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
     auto source = execution.read_buffer("copy view", buffer, graph::Stage::Transfer);
 
     const auto image = execution.import_image(
-        "copy target", target.colour_texture(), vkgl::InitialContents::Discard
+        "copy target", target.colour_texture(), vk::InitialContents::Discard
     );
     CHECK(source && image);
 
@@ -489,13 +487,13 @@ void main(){words[gl_GlobalInvocationID.x]=1u;}
 // `dispatch` the kernel runs and the bytes are exported to the fragment stage in the same graph;
 // without it the callback records no work.
 void record_visibility_write(unsigned name, graph::BufferRange bytes, bool dispatch) {
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
 
     const auto target = execution.import_buffer(
         "visibility destination",
         name,
-        vkgl::InitialContents::Discard,
-        vkgl::BufferVisibility::TrackShaderReads
+        vk::InitialContents::Discard,
+        vk::BufferVisibility::TrackShaderReads
     );
     CHECK(target);
 
@@ -536,7 +534,7 @@ void record_visibility_write(unsigned name, graph::BufferRange bytes, bool dispa
 
 // Returns the barriers a later graph needs before `stages` read `bytes` of the buffer `name`.
 std::uint64_t visibility_barriers(unsigned name, graph::BufferRange bytes, graph::Stage stages) {
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
     const auto target = execution.import_buffer("visibility read", name);
 
     CHECK(target);
@@ -552,11 +550,11 @@ std::uint64_t visibility_barriers(unsigned name, graph::BufferRange bytes, graph
          {{*target, bytes, {stages, graph::Access::Read, graph::Layout::Buffer}}},
          graph::PassKind::Export}
     );
-    const auto before = vkgl::submission_counters().barriers;
+    const auto before = vk::submission_counters().barriers;
 
     CHECK(execution.run());
 
-    return vkgl::submission_counters().barriers - before;
+    return vk::submission_counters().barriers - before;
 }
 
 // Checks that a buffer write is made visible once to each later reading stage, per byte range.
@@ -594,7 +592,7 @@ void test_buffer_visibility_across_scopes() {
 void test_reflected_reads(Fixture& fixture) {
     const auto& buffers = fixture.buffers;
     auto& shader = fixture.shader;
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
 
     const auto uniforms =
         execution.read_buffer("uniforms", buffers[0], graph::Stage::ComputeShader);
@@ -603,8 +601,8 @@ void test_reflected_reads(Fixture& fixture) {
     CHECK(uniforms && texels);
     CHECK(uniforms->buffer.index == texels->buffer.index);
     CHECK(uniforms->range.offset != texels->range.offset);
-    const auto output =
-        execution.import_buffer("result", buffers[2], vkgl::InitialContents::Discard);
+    const auto output = execution.import_buffer("result", buffers[2], vk::InitialContents::Discard);
+
     CHECK(output.has_value());
     graph::Pass pass{
         "add inputs",
@@ -643,10 +641,12 @@ void main(){colour=packUnorm4x8((parameters+values[0])/16.0);}
 )";
     renderer::Shader shader;
     std::string error;
+
     CHECK(shader.build_compute("reflected storage read", kStorageKernel, error));
     shader.use();
     glUniformBlockBinding(shader.id(), glGetUniformBlockIndex(shader.id(), "Inputs"), 3);
     unsigned lookup = 0;
+
     glGenBuffers(1, &lookup);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, lookup);
     glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(kTexels), kTexels.data(), GL_STATIC_DRAW);
@@ -678,7 +678,7 @@ int main() {
         std::string error;
 
         // Hosts without a Vulkan device cannot execute this GPU regression.
-        if (!context.open(error) || !vkgl::active()) {
+        if (!context.open(error) || !vk::active()) {
             return test::kSkip;
         }
 
@@ -696,7 +696,7 @@ int main() {
         test_graph_copy_range();
         test_buffer_visibility_across_scopes();
         test_dispatch_resource_contract();
-        CHECK(vkgl::submission_counters().validation_errors == 0);
+        CHECK(vk::submission_counters().validation_errors == 0);
         return test::result();
     } catch (const std::exception& failure) {
         std::fprintf(stderr, "graph compute: %s\n", failure.what());

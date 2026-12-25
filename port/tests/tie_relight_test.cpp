@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Going Commando's tie relighting (scene/tie_relight.h): the directional pass, the remap kinds,
+// Going Commando's tie relighting (polaris/features/scene/tie_relight.h): the directional pass, the remap kinds,
 // the point lights' pass and its first slot, which the game turns by vf17 to vf19 (zero with both
 // back factors 0) instead of the unit columns.
 
-#include "scene/tie_relight.h"
+#include "polaris/features/scene/tie_relight.h"
 #include "tests/check.h"
 
 using namespace openrac::scene;

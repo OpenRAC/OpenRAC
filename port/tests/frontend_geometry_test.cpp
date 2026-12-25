@@ -13,7 +13,7 @@
 
 #include "check.h"
 #include "game/common/frontend/geometry.h"
-#include "renderer/math.h"
+#include "polaris/core/math.h"
 
 namespace {
 

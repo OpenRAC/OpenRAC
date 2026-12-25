@@ -9,7 +9,7 @@
 
 #include "game/common/frontend/game_image_sources.h"
 #include "game/common/frontend/ui_images.h"
-#include "renderer/textures/texture.h"
+#include "polaris/assets/textures/texture.h"
 #include "tests/check.h"
 
 namespace {

@@ -9,9 +9,9 @@
 #include <string>
 #include <vector>
 
-#include "renderer/graph/breadcrumbs.h"
-#include "renderer/graph/frame_graph.h"
-#include "renderer/graph/submission.h"
+#include "polaris/core/graph/breadcrumbs.h"
+#include "polaris/core/graph/frame_graph.h"
+#include "polaris/core/graph/submission.h"
 #include "tests/check.h"
 
 namespace {

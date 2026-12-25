@@ -24,9 +24,8 @@
 #include "openrac/guest.h"
 #include "pause_options.h"
 #include "platform/window.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/textures/texture_pool.h"
+#include "polaris/assets/textures/texture_pool.h"
+#include "polaris/core/framebuffer.h"
 #include "settings.h"
 
 namespace openrac::frontend::options_menu {
@@ -48,7 +47,6 @@ constexpr const char* kLabels[kRows] = {
     "VSync",
     "HDR",
     "Frame rate",
-    "Frame cap",
     "Low-latency frames",
     "Frame counter",
     "Mute in background",
@@ -102,11 +100,6 @@ constexpr Words kWords[] = {
     {{"VSync", "Synchro verticale", "VSync", "Sincronía vertical", "Sincronia verticale"}},
     {{"HDR", "HDR", "HDR", "HDR", "HDR"}},
     {{"Frame rate", "Fréquence d'images", "Bildrate", "Fotogramas", "Frequenza fotogrammi"}},
-    {{"Frame cap",
-      "Limite d'images",
-      "Bildratenlimit",
-      "Límite de fotogramas",
-      "Limite fotogrammi"}},
     {{"Low-latency frames",
       "Images à faible latence",
       "Bilder mit niedriger Latenz",
@@ -445,10 +438,6 @@ std::string value_of(int row) {
             return hdr::kModeNames[static_cast<int>(s.hdr)];
         case kFrameRate:
             return settings::frame_rate_name(s);
-        case kFrameCap:
-            // The cap counts only while the frame rate is capped.
-            return s.frame_rate == settings::FrameRate::Capped ? std::to_string(s.frame_cap)
-                                                               : std::string("Off");
         case kLowLatency:
             // The switches below read On or Off.
             return s.low_latency_frames ? "On" : "Off";
@@ -554,19 +543,6 @@ void step_frame_rate(settings::Settings& s, int by) {
     }
 }
 
-// Steps the Frame cap row: a cap of the player's own, five frames a second at a time (Cross: one).
-void step_frame_cap(settings::Settings& s, int by) {
-    // A cap of the player's own, five frames a second at a time (Cross: one).
-    // The first press turns the cap on; later ones move it.
-    if (s.frame_rate != settings::FrameRate::Capped) {
-        s.frame_rate = settings::FrameRate::Capped;
-    } else {
-        // Five frames a second per step, kept within the cap's range.
-        s.frame_cap =
-            std::clamp(s.frame_cap + by * 5, settings::kFrameCapMin, settings::kFrameCapMax);
-    }
-}
-
 // A row moved to its next value (by = 1: Cross or Right) or its last one (by = -1: Left).
 // NOLINTNEXTLINE(readability-function-size): a flat switch over the rows enum, a case per row
 void step_value(int row, int by) {
@@ -613,9 +589,6 @@ void step_value(int row, int by) {
             break;
         case kFrameRate:
             step_frame_rate(s, by);
-            break;
-        case kFrameCap:
-            step_frame_cap(s, by);
             break;
         case kLowLatency:
             s.low_latency_frames = !s.low_latency_frames;

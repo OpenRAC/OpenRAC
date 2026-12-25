@@ -11,8 +11,8 @@
 #include <string>
 #include <vector>
 
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
+#include "polaris/core/framebuffer.h"
+#include "tests/gl_calls/gl_calls.h"
 
 namespace openrac::test {
 

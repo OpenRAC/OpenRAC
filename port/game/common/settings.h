@@ -19,17 +19,17 @@
 #include <string_view>
 
 #include "common/hdr.h"
-#include "renderer/settings/bloom_settings.h"
-#include "renderer/settings/cloud_shadow_settings.h"
-#include "renderer/settings/early_lighting_settings.h"
-#include "renderer/settings/gtao_settings.h"
-#include "renderer/settings/motion_blur_settings.h"
-#include "renderer/settings/render_opt.h"
-#include "renderer/settings/shadow_settings.h"
-#include "renderer/settings/temporal_settings.h"
-#include "renderer/settings/volumetric_settings.h"
-#include "renderer/textures/texture_filter.h"
-#include "renderer/ui/fps_counter.h"
+#include "polaris/assets/textures/texture_filter.h"
+#include "polaris/core/settings/bloom_settings.h"
+#include "polaris/core/settings/cloud_shadow_settings.h"
+#include "polaris/core/settings/early_lighting_settings.h"
+#include "polaris/core/settings/gtao_settings.h"
+#include "polaris/core/settings/motion_blur_settings.h"
+#include "polaris/core/settings/render_opt.h"
+#include "polaris/core/settings/shadow_settings.h"
+#include "polaris/core/settings/temporal_settings.h"
+#include "polaris/core/settings/volumetric_settings.h"
+#include "polaris/features/ui/fps_counter.h"
 
 namespace openrac::scene {
 struct DirectionalLightDefaults;
@@ -74,7 +74,7 @@ enum class Hud {
 // What fills the window around a picture of another shape.
 enum class PictureBars {
     Black,
-    Blurred,  // the picture itself, blurred and dark (renderer/ui/picture_bars.h)
+    Blurred,  // the picture itself, blurred and dark (polaris/features/ui/picture_bars.h)
     Count,
 };
 
@@ -184,7 +184,7 @@ struct Settings {
 #endif
     // Ambient occlusion's tuning, used while gtao is on.
     renderer::GtaoSettings gtao_settings;
-    // Enhanced rendering at all (port/enhanced; the launcher's Mods entry): read at start, Vulkan
+    // Enhanced rendering at all (port/polaris/enhanced; the launcher's Mods entry): read at start, Vulkan
     // only. Off, nothing of it is made and the game draws as a build without it.
     bool enhanced_rendering = false;
     bool enhanced_graphics = true;  // F4 within it; retains individual feature preferences
@@ -474,7 +474,7 @@ bool first_start_display(bool scripted);
 // True for a GPU too weak for the port's default picture (multisampling 4x, four times the draw
 // distance): phone GPUs (Adreno below 640, Mali-G below G71's line, Mali-T and Mali-400, PowerVR)
 // and desktop ones (Intel HD, UHD and Iris, AMD's older integrated Radeon, NVIDIA's GeForce MX and
-// GT). `renderer` is the GL renderer string ("Adreno (TM) 610", "Intel(R) UHD Graphics 620").
+// GT). `renderer` is the graphics card's name ("Adreno (TM) 610", "Intel(R) UHD Graphics 620").
 bool low_end_gpu(std::string_view renderer);
 
 // A start on a low-end GPU (low_end_gpu): the keys the file load() read does not name draw as the

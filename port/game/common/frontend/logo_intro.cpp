@@ -73,19 +73,6 @@ std::vector<std::uint8_t> logo_picture() {
     return picture;
 }
 
-// The seconds of black before the fade in: intro::kOpenGlLead on Windows' desktop OpenGL, where
-// the screen can stay dark while the driver takes it over; none elsewhere.
-double lead() {
-#if defined(_WIN32)
-    // Windows' desktop OpenGL waits for the screen; Vulkan's frames reach it at once.
-    if (g->window->gl_api() == platform::GlApi::Desktop) {
-        return intro::kOpenGlLead;
-    }
-#endif
-
-    return 0.0;
-}
-
 }  // namespace
 
 void play_intro() {
@@ -98,19 +85,14 @@ void play_intro() {
 
     // Nothing to show, or no window to show it in: the game starts as it did.
     if (picture.empty() || !g) {
+        take_screen();
         return;
     }
 
     const double fade_out_at = intro::kFadeIn + intro::kHold;
     const double length = fade_out_at + intro::kFadeOut;
-    const auto now = std::chrono::steady_clock::now();
-
-    // The intro's time starts after the lead's black: before it, the picture is black.
-    auto started = now
-                   + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                       std::chrono::duration<double>(lead())
-                   );
-    auto next = now;
+    auto started = std::chrono::steady_clock::now();
+    auto next = started;
     bool closed = false;
     bool skipping = false;
 
@@ -123,8 +105,7 @@ void play_intro() {
         double seconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
 
-        // A press goes straight to the fade out, from as bright as the picture is now (during the
-        // lead's black, to the intro's end).
+        // A press goes straight to the fade out, from as bright as the picture is now.
         if (g_skipped && !skipping && seconds < fade_out_at) {
             const double into_fade = intro::fade_out_time(intro::black_at(seconds));
 
@@ -153,6 +134,10 @@ void play_intro() {
     }
 
     SDL_RemoveEventWatch(skip_on_press, nullptr);
+
+    // The picture is black now: the window takes the screen, and a monitor that goes dark for a
+    // moment hides nothing.
+    take_screen();
 
     // The last picture is all black: it stays while the game loads, and the game starts from it.
     if (!closed && !show_picture(picture.data(), intro::kWidth, intro::kHeight, 1.0f)) {

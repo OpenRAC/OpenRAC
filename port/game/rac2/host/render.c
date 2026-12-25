@@ -14,11 +14,12 @@
 #include <string.h>
 
 #include "draw_owner.h"
-#include "game/common/lib/effect_texture.h"
+#include "game/common/lib/world_quad.h"
 #include "game_protos.h"
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "rac2.h"
+#include "strips.h"
 #include "wide_board.h"
 
 /* BuildViewMatrices's rotation rows; the camera block is 0x370 before them and the eye 0x230. */
@@ -36,10 +37,6 @@
 #define PARTICLE_POOL RAC2_ADDR(0x001B1D90u)
 #define PARTICLE_HIGHEST RAC2_ADDR(0x001B1D98u)
 #define PARTICLE_TEXTURES RAC2_ADDR(0x001F1F40u)
-/* The effect textures' uploads this frame: their count and the records GetEffectTex (func_0027C878)
- * writes. */
-#define TEXTURE_UPLOADS RAC2_ADDR(0x001B15FCu)
-#define TEXTURE_RECORDS RAC2_ADDR(0x001B9340u)
 /* The matrix a sky shell is drawn with (func_002E3548 builds it). */
 #define SKY_MATRIX RAC2_ADDR(0x001B20F0u)
 
@@ -357,77 +354,31 @@ static void spread_corners(openrac_game_quad* q, int a, int b, float times) {
     }
 }
 
-/* Returns where the effect texture `tex0` comes from, its pixels and palette put in `pixels` and
- * `clut`. */
-static uint32_t effect_texture_source(uint64_t tex0, uint32_t* pixels, uint32_t* clut) {
-    return openrac_effect_texture(
-        tex0, GREF(int, OPENRAC_DATA(TEXTURE_UPLOADS)), OPENRAC_DATA(TEXTURE_RECORDS), pixels, clut
-    );
-}
-
 /*
  * The world's quad routine (hand-written, it runs a loop from the scratchpad): a0 a quad record, the
- * same as Ratchet & Clank's (host/effect_quad.c): four corners (+0x00), four RGBA words (+0x40), four
- * ST pairs (+0x50), then CLAMP_1, TEX0_1, TEX1_1 and ALPHA_1 (+0x70..+0x88); a1, when set, a matrix
- * the corners go through first. The window draws it in the world.
+ * same as Ratchet & Clank's (world_quad.c); a1, when set, a matrix its corners go through first. The
+ * window draws it in the world.
  */
 static void world_quad(gaddr a0, gaddr a1) {
-    const uint8_t* r = G(a0);
-    openrac_game_quad q;
+    openrac_world_quad quad;
+    openrac_game_quad* q = &quad.quad;
 
-    memset(&q, 0, sizeof(q));
-    memcpy(q.corner, r, sizeof(q.corner));
-
-    /* With a matrix, the corners go through it first. */
-    if (a1 != 0) {
-        float m[16];
-
-        memcpy(m, G(a1), sizeof(m));
-
-        /* Each of the four corners. */
-        for (int k = 0; k < 4; ++k) {
-            const float x = q.corner[k][0], y = q.corner[k][1], z = q.corner[k][2],
-                        w = q.corner[k][3];
-
-            /* Each of the corner's four components. */
-            for (int i = 0; i < 4; ++i) {
-                q.corner[k][i] = x * m[i] + y * m[4 + i] + z * m[8 + i] + w * m[12 + i];
-            }
-        }
-    }
-
-    memcpy(q.rgba, r + 0x40, sizeof(q.rgba));
-    memcpy(q.st, r + 0x50, sizeof(q.st));
+    openrac_world_quad_read(&quad, a0, a1);
 
     /* A quad asked wider or taller is spread about its middle, its texture with it. */
     if (rac2_effect_quad_wider != 1.0f || rac2_effect_quad_taller != 1.0f) {
-        spread_corners(&q, 0, 2, rac2_effect_quad_wider);
-        spread_corners(&q, 1, 3, rac2_effect_quad_wider);
-        spread_corners(&q, 0, 1, rac2_effect_quad_taller);
-        spread_corners(&q, 2, 3, rac2_effect_quad_taller);
+        spread_corners(q, 0, 2, rac2_effect_quad_wider);
+        spread_corners(q, 1, 3, rac2_effect_quad_wider);
+        spread_corners(q, 0, 1, rac2_effect_quad_taller);
+        spread_corners(q, 2, 3, rac2_effect_quad_taller);
     }
-    memcpy(&q.clamp, r + 0x70, 8);
-    memcpy(&q.tex0, r + 0x78, 8);
-    memcpy(&q.tex1, r + 0x80, 8);
-    memcpy(&q.alpha, r + 0x88, 8);
-    q.source = effect_texture_source(q.tex0, &q.pixels, &q.clut);
-    /* Only quads given ids move between ticks; each takes the next id. */
-    q.id = rac2_effect_quad_id != 0 ? rac2_effect_quad_id++ : 0;
-    q.parent = rac2_draw_owner;
-    q.owner = rac2_draw_owner;
-    q.attachment = rac2_effect_attachment(rac2_draw_owner);
-    openrac_game_effect_quad(&q);
-    /* Placed where the console's packet would have gone in the list, so that the window draws the
-     * quad with the TEST and ZBUF in effect there (the game sets TEST_1 around its quads with
-     * func_002FC560: 0x5360B, alpha GEQUAL 0x60 with failing pixels writing colour only, for the
-     * flight's sparks and flames; 0x31801 for some). */
-    const uint32_t marker = openrac_game_effect_quad_marker();
 
-    /* A marker of 0 means the quad needs no place in the list (assumed). */
-    if (marker != 0) {
-        rac2_anchor();
-        openrac_frame_effect_quad(marker);
-    }
+    /* Only quads given ids move between ticks; each takes the next id. */
+    q->id = rac2_effect_quad_id != 0 ? rac2_effect_quad_id++ : 0;
+    q->parent = rac2_draw_owner;
+    q->owner = rac2_draw_owner;
+    q->attachment = rac2_effect_attachment(rac2_draw_owner);
+    openrac_world_quad_draw(&quad, rac2_strip_image(quad.settings.texture, &q->image));
 }
 
 /* Draws the quad record `a0` in the world, through the matrix at `a1` when it is set. */

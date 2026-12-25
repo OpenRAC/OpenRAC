@@ -117,16 +117,31 @@ int mp_func_L39_0059D6B0__game(int a0, int a1, int a2, int a3, int a4, int a5) {
     return game_sent(MENUS, a0, a1, a2, a3, a4, a5);
 }
 
+/* The multiplayer core's and level 39's PictureTex0 bodies: no picture here. */
+long long mp_func_00287A18__game(gaddr header) {
+    (void)header;
+    return 0;
+}
+
+unsigned long long mp_func_L39_005A4ED8__game(int header) {
+    (void)header;
+    return 0;
+}
+
 /* Each map's EffectTex0 body: no effect texture is asked for here. */
 #define MP_MAP_DRAW(m, frame, effect_tex0, ...)                                                    \
     long long mp_func_L##m##_##effect_tex0##__game(int n) {                                        \
         return n;                                                                                  \
     }
 
-/* Each map's SendImage body, and each map's wrapper to call, from the same generated header. */
-#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image, ...)                                     \
+/* Each map's SendImage body and its PictureTex0 body, which gives no picture. */
+#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image, picture, ...)                            \
     int mp_func_L##m##_##send_image##__game(int a0, int a1, int a2, int a3, int a4, int a5) {      \
         return game_sent(m, a0, a1, a2, a3, a4, a5);                                               \
+    }                                                                                              \
+    unsigned long long mp_func_L##m##_##picture##__game(int header) {                              \
+        (void)header;                                                                              \
+        return 0;                                                                                  \
     }
 #include "../game/rac3-pal/host/mp_maps.h"
 

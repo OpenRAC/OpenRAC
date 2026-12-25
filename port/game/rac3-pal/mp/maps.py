@@ -149,8 +149,8 @@ CARRIED_UI = [
 ]
 
 # Level 39's HUD sprites (hud.c's MP_MAP_HUD: the sprite, the gradient, then the TEX0 getter they
-# call), the SendImage its HUD bank's group upload calls (textures.c's MP_MAP_HUD), and what a match
-# draws of its HUD (hud.c: the screens of widgets, the kill lines and the lines of who left), with a
+# call), the SendImage its HUD bank's group upload calls and the picture getter (textures.c's
+# MP_MAP_HUD), and what a match draws of its HUD (hud.c: the screens of widgets, the kill lines and the lines of who left), with a
 # signature and a host file as CARRIED_UI's may have.
 CARRIED_HUD = [
     ("0059CB38", "hud", "DrawHudSpriteMap", "wrap", "DrawHudSprite (func_L01_004202A8)"),
@@ -159,6 +159,9 @@ CARRIED_HUD = [
     ("0059D6B0", "draw", "SendImageMap", "wrap",
      "SendImage (func_L01_004215C0): the image its HUD bank's group upload hands over kept as it was "
      "given", "int (int, int, int, int, int, int)", "host/textures.c"),
+    ("005A4ED8", "draw", "PictureTex0Map", "wrap",
+     "PictureTex0 (func_L01_0042D898): the picture kept against its handle",
+     "unsigned long long (int)", "host/textures.c"),
     ("005D69C0", "hud", "DrawHudScreensMap", "wrap",
      "the draw of every HUD screen (func_003B3158), whose widgets go out to a wide picture's sides",
      "int (int)"),

@@ -3,12 +3,12 @@
 //
 // Water pushed by projectiles: which moby classes the rac1 profile counts as water projectiles, the
 // sweeps frontend/water_interactions.h makes from them, and the coarse contact test of
-// enhanced/renderer/water_impulse_contact.h. The class ids are the profile's own table, from
+// polaris/enhanced/renderer/water_impulse_contact.h. The class ids are the profile's own table, from
 // extractor/moby_classes.tsv; the positions and sizes are picked on either side of a contact.
 #include <limits>
 
-#include "enhanced/renderer/water_impulse_contact.h"
 #include "game/common/frontend/water_interactions.h"
+#include "polaris/enhanced/renderer/water_impulse_contact.h"
 #include "tests/check.h"
 using namespace openrac;
 

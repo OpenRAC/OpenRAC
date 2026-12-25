@@ -15,7 +15,7 @@
 #include "frontend.h"
 #include "frontend/shortcuts.h"
 #include "platform/input.h"
-#include "renderer/textures/texture_pack.h"
+#include "polaris/assets/textures/texture_pack.h"
 #include "settings.h"
 
 namespace openrac::frontend::debug_overlay {

@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// An OpenGL 4.1 core context for the tests that draw: a hidden window through
-// SDL's offscreen driver (EGL; Mesa's llvmpipe on a machine without a GPU).
-// On macOS the hidden window uses Cocoa for MoltenVK and OpenGL.
+// The graphics context of the tests that draw: a hidden window through SDL's offscreen driver
+// (Mesa's lavapipe on a machine without a GPU). On macOS it uses Cocoa for MoltenVK.
 // When none can be made, a test prints why and exits with kSkip, which CTest
 // reports as skipped (SKIP_RETURN_CODE in port/cmake/Window.cmake).
 
@@ -17,7 +16,8 @@
 
 #include "common/env.h"
 #include "platform/window.h"
-#include "renderer/gl/gl.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "tests/gl_calls/gl_calls.h"
 
 namespace openrac::test {
 
@@ -85,17 +85,7 @@ public:
             return false;
         }
 
-        std::string missing;
-
-        // A context missing functions cannot run the drawing tests.
-        if (!gl::load(platform::Window::gl_loader(), missing)) {
-            why = "OpenGL functions missing: " + missing;
-            return false;
-        }
-
-        std::printf(
-            "OpenGL %s on %s\n", m_window->gl_version().c_str(), m_window->gl_renderer().c_str()
-        );
+        std::printf("Vulkan on %s\n", m_window->device_name().c_str());
 
         return true;
     }

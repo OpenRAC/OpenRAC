@@ -54,7 +54,7 @@ int openrac_ui_draw_glyph(const openrac_ui_glyph* glyph);
  * 2D pixels, each corner's texel of `image` and colour; `flags` OPENRAC_UI_FLAT (no image: the
  * colours alone), OPENRAC_UI_SHADED (shaded between the corners' colours, else each triangle in
  * the colour of its last corner), OPENRAC_UI_NEAREST (the image texel by texel), OPENRAC_UI_REPEAT
- * (the image repeated past its edges). Nonzero when the
+ * (the image repeated past its edges), OPENRAC_UI_MASK (its alpha alone, into the target's). Nonzero when the
  * window draws it; 0: the caller draws its way. */
 typedef struct openrac_ui_quad {
     openrac_game_ui_image image;

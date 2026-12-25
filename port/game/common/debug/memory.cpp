@@ -18,7 +18,7 @@
 #include "common/stats.h"
 #include "debug/overlay.h"
 #include "openrac/guest.h"
-#include "renderer/gl/gl_stats.h"
+#include "polaris/gpu/stats.h"
 
 namespace openrac::frontend::debug_overlay {
 
@@ -291,9 +291,9 @@ void memory_section() {
                             : std::string(),
         host.peak != 0 ? std::format(", peak {}", megabytes(host.peak)) : std::string()
     );
-    const renderer::gl_stats::Textures textures = renderer::gl_stats::textures();
+    const renderer::gpu::stats::Textures textures = renderer::gpu::stats::textures();
 
-    text("GL textures: {} in {} textures", megabytes(textures.bytes), textures.count);
+    text("textures: {} in {} textures", megabytes(textures.bytes), textures.count);
     scan_ram();
     text(
         "game memory: {} MB, {} holding data ({} of {} pages)",

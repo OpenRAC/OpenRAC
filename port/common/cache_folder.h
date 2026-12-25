@@ -2,8 +2,8 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // The folder the port keeps its caches in, between runs: what the graphics drivers made of its
-// shaders (the Vulkan backend's pipelines and SPIR-V, OpenGL's program binaries). Nothing in it is
-// needed: a cache that is gone is made again.
+// shaders (the Vulkan backend's pipelines and SPIR-V). Nothing in it is needed: a cache that is
+// gone is made again.
 
 #pragma once
 

@@ -21,7 +21,7 @@ enum class ProgramKind {
 struct FamilySummary {
     std::size_t recipes = 0;          // Source requests before variant enumeration.
     std::size_t graphics = 0;         // Unique linked graphics programs.
-    std::size_t compute = 0;          // Unique GL-shaped compute programs.
+    std::size_t compute = 0;          // Unique OpenGL-shaped compute programs.
     std::size_t native = 0;           // Unique native Vulkan programs.
     std::size_t cache_hits = 0;       // Programs restored from the build cache.
     std::size_t fresh_compiles = 0;   // Programs compiled with glslang this invocation.

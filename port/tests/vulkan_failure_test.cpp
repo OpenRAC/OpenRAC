@@ -15,22 +15,21 @@
 #include <utility>
 
 #include "common/breadcrumbs.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/gl/shader.h"
-#include "renderer/settings/render_opt.h"
-#include "renderer/vulkan/graph/graph_execution.h"
-#include "renderer/vulkan/graph/temporal_graph.h"
-#include "renderer/vulkan/passes/native_compute.h"
-#include "renderer/vulkan/vkgl_internal.h"
-#include "renderer/world/gl_world.h"
+#include "polaris/backends/vulkan/graph/graph_execution.h"
+#include "polaris/backends/vulkan/graph/temporal_graph.h"
+#include "polaris/backends/vulkan/passes/native_compute.h"
+#include "polaris/backends/vulkan/vk_internal.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/settings/render_opt.h"
+#include "polaris/core/shader.h"
 #include "tests/check.h"
+#include "tests/gl_calls/gl_calls.h"
 #include "tests/graph_fixture.h"
 
 namespace {
 
-namespace vkgl = openrac::vkgl;
-namespace detail = openrac::vkgl::detail;
+namespace vk = openrac::vk;
+namespace detail = openrac::vk::detail;
 namespace render_opt = openrac::renderer::render_opt;
 using namespace openrac::gl;
 
@@ -179,11 +178,11 @@ void test_rejects_invalid_resource_ranges() {
     const auto maximum = std::numeric_limits<GLintptr>::max();
 
     glBufferSubData(GL_ARRAY_BUFFER, maximum, maximum, kBytes.data());
-    CHECK(glGetError() == detail::kGlInvalidValue);
+    CHECK(glGetError() == openrac::gl::kGlInvalidValue);
     CHECK(detail::g->buffers.find(buffer)->data.size() == kBytes.size());
     CHECK(std::equal(kBytes.begin(), kBytes.end(), detail::g->buffers.find(buffer)->data.begin()));
     glBufferSubData(GL_ARRAY_BUFFER, 0, kBytes.size(), nullptr);
-    CHECK(glGetError() == detail::kGlInvalidValue);
+    CHECK(glGetError() == openrac::gl::kGlInvalidValue);
     glDeleteBuffers(1, &buffer);
 
     GLuint texture = 0;
@@ -204,7 +203,7 @@ void test_rejects_invalid_resource_ranges() {
         GL_UNSIGNED_BYTE,
         nullptr
     );
-    CHECK(glGetError() == detail::kGlInvalidValue);
+    CHECK(glGetError() == openrac::gl::kGlInvalidValue);
     glTexImage2D(
         GL_TEXTURE_2D,
         0,
@@ -216,7 +215,7 @@ void test_rejects_invalid_resource_ranges() {
         GL_UNSIGNED_BYTE,
         nullptr
     );
-    CHECK(glGetError() == detail::kGlInvalidValue);
+    CHECK(glGetError() == openrac::gl::kGlInvalidValue);
     CHECK(detail::g->textures.find(texture)->image == image);
     glDeleteTextures(1, &texture);
 }
@@ -339,17 +338,17 @@ void test_native_compute_rejects_conflicting_images() {
 
     glGenTextures(1, &texture);
     glBindTexture(GL_TEXTURE_2D, texture);
-    CHECK(vkgl::allocate_storage_texture(texture, GL_RGBA8, 1, 1));
+    CHECK(vk::allocate_storage_texture(texture, openrac::renderer::gpu::Format::Rgba8, 1, 1));
     const auto image = detail::g->textures.find(texture)->image;
     const auto layout = image->layout;
-    const std::array<vkgl::NativeImageUse, 2> uses{{{texture, false}, {texture, true}}};
+    const std::array<vk::NativeImageUse, 2> uses{{{texture, false}, {texture, true}}};
     bool called = false;
 
-    const auto record = [&called](VkCommandBuffer, std::span<const vkgl::NativeImage>) {
+    const auto record = [&called](VkCommandBuffer, std::span<const vk::NativeImage>) {
         called = true;
         return true;
     };
-    CHECK(!vkgl::temporal_compute("native import test", uses, record));
+    CHECK(!vk::temporal_compute("native import test", uses, record));
     CHECK(!called);
     CHECK(image->layout == layout);
     render_opt::reset();
@@ -358,17 +357,17 @@ void test_native_compute_rejects_conflicting_images() {
 
 // Enhanced passes cannot dispatch outside the workgroup counts reported by the device.
 void test_rejects_oversized_dispatch() {
-    const auto before = vkgl::submission_counters().commands;
+    const auto before = vk::submission_counters().commands;
     auto& maximum = detail::g->properties.limits.maxComputeWorkGroupCount[0];
     const auto original = maximum;
 
     // Some drivers allow UINT32_MAX groups; use a smaller cached limit to avoid a wrapping test
     // input.
     maximum = 1;
-    openrac::renderer::world::gl::glDispatchCompute(2, 1, 1);
+    openrac::gl::glDispatchCompute(2, 1, 1);
     maximum = original;
-    CHECK(glGetError() == detail::kGlInvalidValue);
-    CHECK(vkgl::submission_counters().commands == before);
+    CHECK(glGetError() == openrac::gl::kGlInvalidValue);
+    CHECK(vk::submission_counters().commands == before);
 }
 
 // Descriptor OOM is fatal for this recording rather than an instruction to allocate more pools.
@@ -386,7 +385,7 @@ void test_descriptor_failure_is_not_retried() {
 
     // The injected allocation failure has to end the dispatch with its own message.
     try {
-        openrac::test::graph_dispatch(openrac::renderer::world::gl::glDispatchCompute, 1, 1, 1);
+        openrac::test::graph_dispatch(openrac::gl::glDispatchCompute, 1, 1, 1);
     } catch (const std::runtime_error& failure) {
         rejected =
             std::string(failure.what()).find("allocate frame descriptors") != std::string::npos;
@@ -409,7 +408,7 @@ void test_failed_submit_never_waits() {
     // The failed submit has to surface as a recording failure, not a wait.
     try {
         detail::flush_and_wait();
-    } catch (const vkgl::RecordingFailure& failure) {
+    } catch (const vk::RecordingFailure& failure) {
         rejected = std::string(failure.what()).find("submit frame") != std::string::npos;
     }
 
@@ -440,7 +439,7 @@ void test_graph_rejects_unknown_layout() {
     // The invalid layout exists only while no driver command can consume this borrowed image.
     {
         const FunctionOverride layout(texture->image->layout, static_cast<VkImageLayout>(-1));
-        vkgl::GraphExecution execution;
+        vk::GraphExecution execution;
         const auto imported = execution.import_image("unknown layout", target.colour_texture());
         CHECK(!imported);
         CHECK(imported.error().message.find("unsupported graph import") != std::string::npos);
@@ -456,10 +455,10 @@ void test_failed_graph_retains_images() {
 
     CHECK(target.create(1, 1, error));
     const auto image = detail::g->textures.find(target.colour_texture())->image;
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
 
     const auto output = execution.import_image(
-        "failed output", target.colour_texture(), vkgl::InitialContents::Discard
+        "failed output", target.colour_texture(), vk::InitialContents::Discard
     );
     CHECK(output);
     execution.add_pass(
@@ -485,7 +484,7 @@ void test_gpu_breadcrumbs() {
         return;
     }
 
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
 
     execution.add_pass({"breadcrumb test pass", {}});
     const auto before = state->next;
@@ -510,7 +509,7 @@ void test_gpu_breadcrumbs() {
 
 // Runs every check in one tiny context; injected entry points are restored before shutdown.
 int run_tests() {
-    vkgl::Config config;
+    vk::Config config;
 
     config.width = 8;  // A tiny attachment suffices; these tests do not rasterise scenes.
     config.height = 8;
@@ -519,12 +518,11 @@ int run_tests() {
     std::string error;
 
     // Hosts without Vulkan report a CTest skip rather than passing without exercising the backend.
-    if (!vkgl::open(config, error)) {
+    if (!vk::open(config, error)) {
         std::printf("SKIP: Vulkan unavailable: %s\n", error.c_str());
         return 77;
     }
 
-    CHECK(openrac::gl::load(vkgl::get_proc, error));
     test_rejects_invalid_resource_ranges();
     test_shader_module_failure_is_reported();
     test_shader_layout_failure_stops_linking();
@@ -539,8 +537,8 @@ int run_tests() {
     test_descriptor_failure_is_not_retried();
     test_failed_submit_never_waits();
     test_device_fault_query();
-    CHECK(vkgl::submission_counters().validation_errors == 0);
-    vkgl::close();
+    CHECK(vk::submission_counters().validation_errors == 0);
+    vk::close();
 
     return openrac::test::result();
 }

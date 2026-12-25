@@ -255,6 +255,18 @@
      "name": "jamming_array"
     }
    }
+  },
+  "rac2-scorecard": {
+   "comment": "The renderer's fixed routes in Going Commando (port/tools/scorecard): the hero left standing at the start, so every run of a build draws the same frames.",
+   "defaults": {"steps": [], "length": 1800, "max_frames": 12000, "timeout": 600, "boot": [{"at": 300, "buttons": "cross", "hold": 10}]},
+   "routes": {
+    "oozla": {"level": 1, "name": "Oozla: the start, effects"},
+    "siberius": {
+     "level": 7,
+     "name": "Siberius: snow above white (HDR)",
+     "boot": [{"at": 300, "buttons": "cross", "hold": 10}, {"at": 500, "buttons": "start", "hold": 10}, {"at": 700, "buttons": "cross", "hold": 10}]
+    }
+   }
   }
  }
 }

@@ -48,17 +48,17 @@ int count() {
     draw_coverage::unpack(0x10, 1, 3, 4, 0x2000, data);
     draw_coverage::unpack(0x20, 0, 1, 2, 0x3000, data);
     draw_coverage::unpack(0x30, 2, 2, 3, 0x4000, data);
-    draw_coverage::start(kMscal, 0x108, true, 0x44, 0x5, 0x0123456789ABCDEFull);
+    draw_coverage::start(kMscal, 0x108);
     // Two MSCNT starts at different entries count as one program.
-    draw_coverage::start(kMscnt, 0x50, false, 0x48, 0, 0);
-    draw_coverage::start(kMscnt, 0x60, false, 0x48, 0, 0);
-    draw_coverage::start(kMscalf, 0x200, false, 0x44, 0x5, 0);
+    draw_coverage::start(kMscnt, 0x50);
+    draw_coverage::start(kMscnt, 0x60);
+    draw_coverage::start(kMscalf, 0x200);
     draw_coverage::particle(5, "", "upd");
     draw_coverage::particle(5, "far", "other");
     draw_coverage::particle(5, "far", "other");
     draw_coverage::particle(2, "near", "u2");
     draw_coverage::begin_tick(2, 11);
-    draw_coverage::start(kMscal, 0x100, true, 0, 0, 0);
+    draw_coverage::start(kMscal, 0x100);
 
     return draw_coverage::armed() ? 0 : 1;
 }
@@ -68,29 +68,16 @@ std::string expected() {
     const std::string hash(kCodeHash);
     std::string out = "{\"levels\": {";
 
-    // Level 1: the MSCNT program (2 undrawn) first, then MSCALF (1), then MSCAL (0).
+    // Level 1: the MSCNT program (2 starts) first, then MSCAL and MSCALF (1 each).
     out += "\n \"1\": {\"ticks\": 1, \"programs\": [";
     out += "\n  {\"command\": \"MSCNT\", \"entry\": \"0x0\", \"code\": \"0000000000000000\", "
-           "\"layout\": \"\", \"calls\": 2, \"drawn\": 0, \"ticks\": 1, \"ram\": \"0x0\", "
-           "\"alpha\": \"0x48\", \"test\": \"0x0\", \"tex0\": \"0x0\", \"sample\": \"\"}";
-    out += ",\n  {\"command\": \"MSCALF\", \"entry\": \"0x200\", \"code\": \"" + hash
-           + "\", \"layout\": \"\", \"calls\": 1, \"drawn\": 0, \"ticks\": 1, \"ram\": \"0x0\", "
-             "\"alpha\": \"0x44\", \"test\": \"0x5\", \"tex0\": \"0x0\", \"sample\": \"\"}";
+           "\"layout\": \"\", \"calls\": 2, \"ticks\": 1, \"ram\": \"0x0\", \"sample\": \"\"}";
     out += ",\n  {\"command\": \"MSCAL\", \"entry\": \"0x108\", \"code\": \"" + hash
            + "\", \"layout\": \"0:V4-32x1 10:V4-5 20:V1-16 30:V3-8\", \"calls\": 1, "
-             "\"drawn\": 1, \"ticks\": 1, \"ram\": \"0x1000\", \"alpha\": \"0x44\", "
-             "\"test\": \"0x5\", \"tex0\": \"0x123456789abcdef\", \"sample\": \"abcdef\"}";
-    // The states in the order of their command; TEX0 keeps only its format bits
-    // (0x0123456789ABCDEF & ((0x3F << 20) | (0x7 << 34) | (0x1F << 51)) = 0x20000401A00000).
-    out += "], \"states\": [";
-    out += "\n  {\"entry\": \"0x108\", \"code\": \"" + hash
-           + "\", \"alpha\": \"0x44\", \"test\": \"0x5\", \"tex\": \"0x20000401a00000\", "
-             "\"calls\": 1, \"drawn\": 1}";
-    out += ",\n  {\"entry\": \"0x200\", \"code\": \"" + hash
-           + "\", \"alpha\": \"0x44\", \"test\": \"0x5\", \"tex\": \"0x0\", \"calls\": 1, "
-             "\"drawn\": 0}";
-    out += ",\n  {\"entry\": \"0x0\", \"code\": \"0000000000000000\", \"alpha\": \"0x48\", "
-           "\"test\": \"0x0\", \"tex\": \"0x0\", \"calls\": 2, \"drawn\": 0}";
+             "\"ticks\": 1, \"ram\": \"0x1000\", \"sample\": \"abcdef\"}";
+    out += ",\n  {\"command\": \"MSCALF\", \"entry\": \"0x200\", \"code\": \"" + hash
+           + "\", \"layout\": \"\", \"calls\": 1, \"ticks\": 1, \"ram\": \"0x0\", "
+             "\"sample\": \"\"}";
     // The particles by type; the first update named stays.
     out += "], \"particles\": [";
     out += "\n  {\"type\": 2, \"update\": \"u2\", \"drawn\": 0, \"left_out\": {\"near\": 1}}";
@@ -99,12 +86,8 @@ std::string expected() {
     // Level 2: one start with no unpacks before it.
     out += ",\n \"2\": {\"ticks\": 1, \"programs\": [";
     out += "\n  {\"command\": \"MSCAL\", \"entry\": \"0x100\", \"code\": \"" + hash
-           + "\", \"layout\": \"\", \"calls\": 1, \"drawn\": 1, \"ticks\": 1, \"ram\": \"0x0\", "
-             "\"alpha\": \"0x0\", \"test\": \"0x0\", \"tex0\": \"0x0\", \"sample\": \"\"}";
-    out += "], \"states\": [";
-    out += "\n  {\"entry\": \"0x100\", \"code\": \"" + hash
-           + "\", \"alpha\": \"0x0\", \"test\": \"0x0\", \"tex\": \"0x0\", \"calls\": 1, "
-             "\"drawn\": 1}";
+           + "\", \"layout\": \"\", \"calls\": 1, \"ticks\": 1, \"ram\": \"0x0\", "
+             "\"sample\": \"\"}";
     out += "], \"particles\": []}";
     out += "\n}}\n";
 

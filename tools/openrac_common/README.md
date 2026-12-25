@@ -107,7 +107,7 @@ The rule, decided in P2-10:
   before the installed packages, so a module of `tools/` (`tools/mips.py`, which
   `port/tools/versionmap` imports) is not shadowed by an installed one.
 
-`port/tools/hostgen`, `versionmap`, `regress`, `port/enhanced/tools/baker`, `extractor/` and
+`port/tools/hostgen`, `versionmap`, `regress`, `port/polaris/enhanced/tools/baker`, `extractor/` and
 `sdk/tools/` use it this way.
 
 ## Depends on

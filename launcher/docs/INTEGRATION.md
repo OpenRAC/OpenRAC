@@ -221,21 +221,16 @@ actions, as rac1/pal has on Windows:
 
 A `play` action also gets the environment Settings asks for
 (`core/src/actions.rs`, `Action::plan`): `OPENRAC_DEVELOPER=1` with developer
-tools on, `OPENRAC_LOG=verbose` with Detailed game logs, and, on Windows,
-Linux with the renderer Vulkan, or on macOS Metal (`Config.renderer`, the default; a game's own pick wins),
-`OPENRAC_GL_API=vulkan`: the port's Vulkan renderer (the default)
-(`port/renderer/vulkan`) in place of OpenGL 4.1. Where Vulkan 1.3 cannot
-start, or the build has no Vulkan renderer, the game logs why and draws with
-OpenGL (`port/platform/window.cpp`). It applies from the game's next start.
-On macOS it runs on MoltenVK, which each game's application bundle carries
-(`port/cmake/MacApp.cmake`). A saved `metal` value loads as `vulkan`.
-Enhanced graphics selects Vulkan regardless of the desktop setting. OpenGL sets
-no override. Each game picks its renderer with the chip beside its year and region
-(`RendererChip.svelte`, `Config.gameRenderers`); Settings has no renderer setting.
-On Android the default follows the GPU (`OpenracPlugin.kt`), and a game's pick sends
-`OPENRAC_GL_API=vulkan` or `=es`. Its GPU driver is picked the same way
-(the same chip, `Config.gameGpuDrivers`, `OPENRAC_LAUNCHER_GPU_DRIVER`).
-On iOS the launcher displays Metal as the renderer, and the game uses its bundled MoltenVK.
+tools on and `OPENRAC_LOG=verbose` with Detailed game logs. The game draws with
+Vulkan (`port/polaris/backends/vulkan`), or by itself with OpenGL where Vulkan 1.1 cannot
+start (`port/polaris/backends/opengl`). Mali and Xclipse phones start with OpenGL ES
+(`OpenracPlugin.kt`). The chip beside a game's year and region
+(`RendererChip.svelte`, `Config.gameRenderers`) picks one of them, sent as
+`OPENRAC_GL_API`: `vulkan`, `desktop`, or `es` on Android. Enhanced graphics needs
+Vulkan, so an OpenGL pick is not sent with it. On macOS and iOS the game runs on
+MoltenVK, which each game's application bundle carries (`port/cmake/MacApp.cmake`),
+and there is no choice. On Android with an Adreno GPU the same chip picks the GPU
+driver (`Config.gameGpuDrivers`, `OPENRAC_LAUNCHER_GPU_DRIVER`).
 
 Each version's levels have a folder of their own under one root, since the
 versions of a game share its data folder: `assets/port/<game>/<version>` in a

@@ -2,11 +2,11 @@
 # Copyright (c) 2026 the OpenRAC contributors
 #
 # Arm Accuracy Super Resolution, the temporal upscaler for tile-based GPUs, beside FSR 3.1 in the
-# enhanced temporal module (port/enhanced/asr/README.md). Included only by Fsr3.cmake.
+# enhanced temporal module (port/polaris/enhanced/asr/README.md). Included only by Fsr3.cmake.
 include_guard(GLOBAL)
 option(OPENRAC_ARM_ASR "Build Arm ASR temporal upscaling beside FSR 3.1 (enhanced Vulkan)" ON)
 if(NOT OPENRAC_ARM_ASR)
-  add_library(openrac_asr STATIC enhanced/asr/asr_stub.cpp)
+  add_library(openrac_asr STATIC polaris/enhanced/asr/asr_stub.cpp)
   target_link_libraries(openrac_asr PUBLIC openrac_renderer_vulkan)
   openrac_warnings(openrac_asr)
   return()
@@ -59,13 +59,13 @@ target_compile_definitions(openrac_asr_sdk PRIVATE FFXM_FSR NOMINMAX WIN32_LEAN_
 # Its Vulkan backend calls the loader's functions directly: volk's, through OpenRAC's loader.
 if(MSVC)
   target_compile_options(openrac_asr_sdk PRIVATE
-    "/FI${CMAKE_CURRENT_SOURCE_DIR}/enhanced/asr/asr_compat.h" /W0)
+    "/FI${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/asr/asr_compat.h" /W0)
 else()
   target_compile_options(openrac_asr_sdk PRIVATE
-    -include "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/asr/asr_compat.h" -w)
+    -include "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/asr/asr_compat.h" -w)
 endif()
 
-add_library(openrac_asr STATIC enhanced/asr/asr_context.cpp)
+add_library(openrac_asr STATIC polaris/enhanced/asr/asr_context.cpp)
 target_link_libraries(openrac_asr PUBLIC openrac_renderer_vulkan PRIVATE openrac_renderer
   openrac_asr_sdk)
 openrac_warnings(openrac_asr)

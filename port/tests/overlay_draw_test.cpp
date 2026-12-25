@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// What mods draw over the game, on the GPU (renderer/ui/overlay_draw.h), on each GL (the _es and
+// What mods draw over the game, on the GPU (polaris/features/ui/overlay_draw.h), on each GL (the _es and
 // _vulkan tests run this one): into the frame's own kind of target, at its place, right way up,
 // blended by alpha, and nothing without vertices; the mods' pictures (1.41) sampled the right way
 // up, tinted, and gone once let go, one texture for a picture two draws share. Pixels are read
@@ -13,14 +13,14 @@
 #include <string>
 
 #include "check.h"
-#include "renderer/frame/colour_transfer.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/ui/overlay_draw.h"
-#include "renderer/ui/overlay_images.h"
-#include "renderer/ui/overlay_list.h"
-#include "renderer/ui/picture_blit.h"
+#include "polaris/core/frame/colour_transfer.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/features/ui/overlay_draw.h"
+#include "polaris/features/ui/overlay_images.h"
+#include "polaris/features/ui/overlay_list.h"
+#include "polaris/features/ui/picture_blit.h"
 #include "renderer_gl_context.h"
+#include "tests/gl_calls/gl_calls.h"
 
 namespace {
 
@@ -75,7 +75,6 @@ void test_picture_transfers(unsigned framebuffer) {
     CHECK(pixel(framebuffer, kCopySize, kHeight - 2)[2] == 255);
 
     renderer::blit_colour(
-        "letterboxed picture",
         framebuffer,
         0,
         {{0, 0},
@@ -414,9 +413,9 @@ int main() {
     test::GlContext context;
     std::string why;
 
-    // A machine with no OpenGL cannot run this test; ctest counts it as skipped.
+    // A machine without Vulkan cannot run this test; ctest counts it as skipped.
     if (!context.open(why, kWidth, kHeight)) {
-        std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
+        std::printf("SKIP: no Vulkan device: %s\n", why.c_str());
         return test::kSkip;
     }
 

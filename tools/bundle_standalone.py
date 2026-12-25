@@ -12,7 +12,7 @@ OUT (launcher/src-tauri/resources/openrac for an installer) gets:
   STANDALONE                 what this is and what it was made from
   tools/, extractor/            the set-up and the level tools, as they are here
                              (tools/openrac_common with them: they import it)
-  port/enhanced/lighting/profiles  authored lighting settings, emission catalogs and moby seeds
+  port/polaris/enhanced/lighting/profiles  authored lighting settings, emission catalogs and moby seeds
   games/*/game.json          the catalogue the launcher lists
   progress/summary.json      how far each decompilation is
   launcher/actions.json      the player's actions only, writing to the
@@ -123,8 +123,8 @@ PART_ZIG_LIB = {"macos": ("lib/std/std.zig", "lib/libc/darwin")}
 PART_ZIG_LICENSES = {"LICENSE": "LICENSE", "lib/libcxx/LICENSE.TXT": "LLVM-LICENSE.TXT",
                      "lib/libc/mingw/COPYING": "MINGW-W64-COPYING", "lib/libc/glibc/LICENSES": "GLIBC-LICENSES"}
 # Authored settings travel with the exporter, rather than depending on a source checkout.
-PROBE_PROFILES = "port/enhanced/lighting/profiles"
-WATER_PROFILES = "port/enhanced/water/profiles"
+PROBE_PROFILES = "port/polaris/enhanced/lighting/profiles"
+WATER_PROFILES = "port/polaris/enhanced/water/profiles"
 
 
 def levels_folder(key: str) -> str:

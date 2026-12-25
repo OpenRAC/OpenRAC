@@ -262,7 +262,7 @@
           }
         ],
         "docs": "port/viewer/README.md",
-        "todo": "Run it from the desktop app. The Vulkan renderer culls with it (docs/port/RENDERER.md); OpenGL keeps its own visibility. extractor/extract.py port writes the stamp itself, so a fresh export needs nothing more (2026-10-22)."
+        "todo": "Run it from the desktop app. The renderer culls with it (docs/port/RENDERER.md). extractor/extract.py port writes the stamp itself, so a fresh export needs nothing more (2026-10-22)."
       },
       {
         "id": "port-levels-check",
@@ -338,7 +338,7 @@
             "from": "a check of the levels (Check the levels)"
           }
         ],
-        "docs": "port/enhanced/lighting/README.md",
+        "docs": "port/polaris/enhanced/lighting/README.md",
         "todo": "The native baker decodes profile-driven source tables, schedules levels, verifies outputs and installs the bake without Python."
       },
       {
@@ -993,7 +993,7 @@
           }
         ],
         "docs": "port/viewer/README.md",
-        "todo": "Run it from the desktop app. The Vulkan renderer culls with it (docs/port/RENDERER.md); OpenGL keeps its own visibility. extractor/extract.py port writes the stamp itself, so a fresh export needs nothing more (2026-10-22)."
+        "todo": "Run it from the desktop app. The renderer culls with it (docs/port/RENDERER.md). extractor/extract.py port writes the stamp itself, so a fresh export needs nothing more (2026-10-22)."
       },
       {
         "id": "port-levels-check",
@@ -1069,7 +1069,7 @@
             "from": "a check of the levels (Check the levels)"
           }
         ],
-        "docs": "port/enhanced/lighting/README.md",
+        "docs": "port/polaris/enhanced/lighting/README.md",
         "todo": "The native baker decodes profile-driven source tables, schedules levels, verifies outputs and installs the bake without Python."
       },
       {
@@ -1824,7 +1824,7 @@
             "from": "a check of the levels (Check the levels)"
           }
         ],
-        "docs": "port/enhanced/lighting/README.md",
+        "docs": "port/polaris/enhanced/lighting/README.md",
         "todo": "The native baker decodes profile-driven source tables, schedules levels, verifies outputs and installs the bake without Python."
       },
       {
@@ -2231,7 +2231,7 @@
             "from": "a check of the levels (Check the levels)"
           }
         ],
-        "docs": "port/enhanced/lighting/README.md",
+        "docs": "port/polaris/enhanced/lighting/README.md",
         "todo": "The native baker decodes profile-driven source tables, schedules levels, verifies outputs and installs the bake without Python."
       },
       {
@@ -2714,8 +2714,8 @@
             "from": "the levels (Get the levels ready)"
           }
         ],
-        "docs": "port/enhanced/lighting/README.md",
-        "todo": "The same baker as Ratchet & Clank's: Going Commando's exports carry their gameplay copy from format 18, whose environment transitions and moby placements seed the local lighting (port/enhanced/lighting/profiles/rac2)."
+        "docs": "port/polaris/enhanced/lighting/README.md",
+        "todo": "The same baker as Ratchet & Clank's: Going Commando's exports carry their gameplay copy from format 18, whose environment transitions and moby placements seed the local lighting (port/polaris/enhanced/lighting/profiles/rac2)."
       },
       {
         "id": "port-rebuild",
@@ -3133,8 +3133,8 @@
             "from": "the levels (Get the levels ready)"
           }
         ],
-        "docs": "port/enhanced/lighting/README.md",
-        "todo": "The same baker as Ratchet & Clank's: Going Commando's exports carry their gameplay copy from format 18, whose environment transitions and moby placements seed the local lighting (port/enhanced/lighting/profiles/rac2)."
+        "docs": "port/polaris/enhanced/lighting/README.md",
+        "todo": "The same baker as Ratchet & Clank's: Going Commando's exports carry their gameplay copy from format 18, whose environment transitions and moby placements seed the local lighting (port/polaris/enhanced/lighting/profiles/rac2)."
       },
       {
         "id": "port-rebuild",
@@ -3552,8 +3552,8 @@
             "from": "the levels (Get the levels ready)"
           }
         ],
-        "docs": "port/enhanced/lighting/README.md",
-        "todo": "The same baker as Ratchet & Clank's: Going Commando's exports carry their gameplay copy from format 18, whose environment transitions and moby placements seed the local lighting (port/enhanced/lighting/profiles/rac2)."
+        "docs": "port/polaris/enhanced/lighting/README.md",
+        "todo": "The same baker as Ratchet & Clank's: Going Commando's exports carry their gameplay copy from format 18, whose environment transitions and moby placements seed the local lighting (port/polaris/enhanced/lighting/profiles/rac2)."
       },
       {
         "id": "port-rebuild",
@@ -3965,8 +3965,8 @@
             "from": "the levels (Get the levels ready)"
           }
         ],
-        "docs": "port/enhanced/lighting/README.md",
-        "todo": "The same baker as PAL's and Going Commando's: Up Your Arsenal's NTSC-U exports are written by the same extractor as PAL's (the same formats and gameplay copy, port/enhanced/lighting/profiles/rac3); NTSC-U has no profile of its own (profiles/rac3-ntsc: reviewed glowing textures, sun sets, liquids), so it bakes with the game's defaults."
+        "docs": "port/polaris/enhanced/lighting/README.md",
+        "todo": "The same baker as PAL's and Going Commando's: Up Your Arsenal's NTSC-U exports are written by the same extractor as PAL's (the same formats and gameplay copy, port/polaris/enhanced/lighting/profiles/rac3); NTSC-U has no profile of its own (profiles/rac3-ntsc: reviewed glowing textures, sun sets, liquids), so it bakes with the game's defaults."
       },
       {
         "id": "port-rebuild",
@@ -4483,8 +4483,8 @@
             "from": "the levels (Get the levels ready)"
           }
         ],
-        "docs": "port/enhanced/lighting/README.md",
-        "todo": "The same baker as Going Commando's: Up Your Arsenal's PAL exports carry their gameplay copy from format 11 (its header is Going Commando's), whose environment transitions and moby placements seed the local lighting (port/enhanced/lighting/profiles/rac3), and from format 12 the reviewed glowing textures and the levels' sun sets (profiles/rac3-pal). From a shell on box1 (Linux, 2026-11-20) it baked Veldin, Florana, Marcadia and Aquatos, and Veldin played with them on Vulkan (port/game/rac3-pal/README.md)."
+        "docs": "port/polaris/enhanced/lighting/README.md",
+        "todo": "The same baker as Going Commando's: Up Your Arsenal's PAL exports carry their gameplay copy from format 11 (its header is Going Commando's), whose environment transitions and moby placements seed the local lighting (port/polaris/enhanced/lighting/profiles/rac3), and from format 12 the reviewed glowing textures and the levels' sun sets (profiles/rac3-pal). From a shell on box1 (Linux, 2026-11-20) it baked Veldin, Florana, Marcadia and Aquatos, and Veldin played with them on Vulkan (port/game/rac3-pal/README.md)."
       },
       {
         "id": "port-rebuild",

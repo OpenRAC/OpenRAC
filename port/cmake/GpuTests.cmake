@@ -3,6 +3,7 @@
 
 include_guard(GLOBAL)
 
+# A test that draws sets OPENRAC_VULKAN_VALIDATION=1 or has the label gpu.
 # Private, initially empty caches let fresh scenes reuse compiled shaders without
 # reading a player's cache. ARGN names tests that may overlap other GPU work.
 # Overlapping tests default to two Mesa workers unless they have their own limit.
@@ -12,10 +13,14 @@ function(openrac_configure_gpu_tests)
   set(parallel "${ARGN}")
   foreach(test IN LISTS tests)
     get_property(environment TEST "${test}" PROPERTY ENVIRONMENT)
-    if(NOT "OPENRAC_GL_API=vulkan" IN_LIST environment)
+    get_property(labels TEST "${test}" PROPERTY LABELS)
+    if("gpu" IN_LIST labels)
+      # Already labelled where it is added.
+    elseif("OPENRAC_VULKAN_VALIDATION=1" IN_LIST environment)
+      set_property(TEST "${test}" APPEND PROPERTY LABELS gpu)
+    else()
       continue()
     endif()
-    set_property(TEST "${test}" APPEND PROPERTY LABELS gpu)
     if(NOT test IN_LIST parallel)
       set_property(TEST "${test}" APPEND PROPERTY RESOURCE_LOCK openrac_gpu)
     elseif(NOT environment MATCHES "(^|;)LP_NUM_THREADS=")

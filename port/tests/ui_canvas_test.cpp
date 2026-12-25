@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The CPU picture the developer menu and the mods' menu pages draw on (renderer/ui/canvas.h):
+// The CPU picture the developer menu and the mods' menu pages draw on (polaris/features/ui/canvas.h):
 // rectangles clipped to it and blended by their alpha, and text in its 5 by 7 font at a size, which
 // lights the glyph's pixels and nothing else. The expected pixels are the font's own rows.
 
 #include <cstddef>
 
 #include "check.h"
-#include "renderer/ui/canvas.h"
+#include "polaris/features/ui/canvas.h"
 
 namespace {
 

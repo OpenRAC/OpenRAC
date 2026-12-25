@@ -14,7 +14,7 @@
 #include "common/staged_file.h"
 
 namespace openrac::shader_compiler {
-using namespace vkgl;
+using namespace vk;
 
 namespace {
 // Avoids rebuilding generated C++ when its bytes are unchanged.

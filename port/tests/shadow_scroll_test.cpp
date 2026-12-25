@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The scrolling shadow window (scene/shadow_scroll.h) and the shadow atlas layout
-// (scene/shadow_atlas.h): a scroll redraws each newly exposed texel once, in the cell its world
+// The scrolling shadow window (polaris/features/scene/shadow_scroll.h) and the shadow atlas layout
+// (polaris/features/scene/shadow_atlas.h): a scroll redraws each newly exposed texel once, in the cell its world
 // coordinate wraps to; small moves keep the cache, scene and sun changes refresh it; the regions'
 // matrices land where the culling expects. The expected values follow from the wrap arithmetic and
 // the atlas's halving per quality step.
@@ -10,8 +10,8 @@
 #include <cmath>
 #include <vector>
 
-#include "scene/shadow_atlas.h"
-#include "scene/shadow_scroll.h"
+#include "polaris/features/scene/shadow_atlas.h"
+#include "polaris/features/scene/shadow_scroll.h"
 #include "tests/check.h"
 
 namespace {

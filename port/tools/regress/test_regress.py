@@ -222,45 +222,36 @@ class Reach(unittest.TestCase):
 
 
 class Coverage(unittest.TestCase):
-    def program(self, entry, calls, drawn):
+    def program(self, entry, calls):
         return {"command": "MSCAL", "entry": entry, "code": "00ff", "layout": "0:V4-32x1", "calls": calls,
-                "drawn": drawn, "ticks": 1, "ram": "0x1000", "alpha": "0x44", "test": "0x0", "tex0": "0x0",
-                "sample": ""}
+                "ticks": 1, "ram": "0x1000", "sample": ""}
 
-    def test_merge_keeps_the_undrawn_ranked_by_routes(self):
+    def test_merge_ranks_by_routes(self):
         files = [
             ("rac1-ntsc", 14, {"levels": {"14": {"ticks": 9, "programs": [
-                self.program("0x10", 50, 0), self.program("0x20", 5, 5), self.program("0x30", 3, 1)],
+                self.program("0x10", 50), self.program("0x30", 3)],
                 "particles": [{"type": 7, "update": "0x1 f", "drawn": 2, "left_out": {"lines": 4}},
                               {"type": 8, "update": "0x2 g", "drawn": 6, "left_out": {}}]}}}),
-            ("rac1-ntsc", 3, {"levels": {"3": {"ticks": 9, "programs": [self.program("0x30", 2, 0)],
+            ("rac1-ntsc", 3, {"levels": {"3": {"ticks": 9, "programs": [self.program("0x30", 2)],
                                                "particles": [{"type": 7, "update": "0x1 f", "drawn": 0,
                                                               "left_out": {"lines": 1, "beyond": 2}}]}}}),
         ]
         programs, particles = coverage.merge(files)["rac1-ntsc"]
-        self.assertEqual([r.entry for r in programs], ["0x30", "0x10"])  # 0x20 was always drawn
+        self.assertEqual([r.entry for r in programs], ["0x30", "0x10"])
         self.assertEqual(programs[0].routes, {"14", "3"})
-        self.assertEqual((programs[0].calls, programs[0].undrawn), (5, 4))
+        self.assertEqual(programs[0].calls, 5)
         self.assertEqual(programs[1].example["level"], "14")
         self.assertEqual([r.type for r in particles], [7])
         self.assertEqual(particles[0].left_out, {"lines": 5, "beyond": 2})
         self.assertIn("0x30", coverage.table("rac1-ntsc", programs, particles, 10))
 
     def test_a_programs_set_up_is_left_out(self):
-        setup = dict(self.program("0x0", 4, 0), code="d859b12145f6f10e")
+        setup = dict(self.program("0x0", 4), code="d859b12145f6f10e")
         files = [("g", 14, {"levels": {"14": {"programs": [setup]}}})]
         self.assertNotIn("g", coverage.merge(files))
 
-    def test_states_count_each_level_once(self):
-        def st(alpha, drawn):
-            return {"entry": "0x10", "code": "c", "alpha": alpha, "test": "0x0", "tex": "0x0",
-                    "calls": 3, "drawn": drawn}
-        files = [("g", 14, {"levels": {"14": {"states": [st("0x44", 3), st("0x48", 0)]}}}),
-                 ("g", 15, {"levels": {"14": {"states": [st("0x44", 1)]}, "15": {"states": [st("0x44", 0)]}}})]
-        self.assertEqual(coverage.states(files)["g"], {"states": 3, "never_drawn": 2, "levels": 2})
-
     def test_a_set_route_names_its_level(self):
-        files = [("g", "14-fire", {"levels": {"14": {"programs": [self.program("0x10", 1, 0)]}}})]
+        files = [("g", "14-fire", {"levels": {"14": {"programs": [self.program("0x10", 1)]}}})]
         self.assertEqual(coverage.merge(files)["g"][0][0].routes, {"14-fire@14"})
 
 

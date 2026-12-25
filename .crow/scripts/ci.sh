@@ -346,11 +346,14 @@ job_repo_tests() {
     unlock_cache
     "$cache/python310/python/bin/python3" -m unittest discover -b -s extractor
     say "Probe bake planning and water bake preparation (synthetic data only)"
-    python3 -m unittest discover -b -s port/enhanced/tools/baker -v
-    python3 -m unittest discover -b -s port/enhanced/tools/water -v
+    python3 -m unittest discover -b -s port/polaris/enhanced/tools/baker -v
+    python3 -m unittest discover -b -s port/polaris/enhanced/tools/water -v
     say "Conventions and layering tools"
     python3 -m unittest discover -b -s port/tools/conventions -v
     python3 -m unittest discover -b -s port/tools/layering -v
+    python3 -m unittest discover -b -s port/tools/render_features -v
+    python3 -m unittest discover -b -s port/tools/pipeline_seed -v
+    python3 -m unittest discover -b -s port/tools/scorecard -v
     say "rac1/ntsc tools"
     (cd games/rac1/ntsc-decomp && python3 scripts/test_public_tools.py -v && python3 -m py_compile scripts/*.py)
     say "rac2 tools, layout and progress report"
@@ -772,7 +775,7 @@ job_macos_vulkan() {
     [ -f "$lib" ] || { echo "pixi's environment has no MoltenVK (pixi.toml)" >&2; exit 1; }
     xcodebuild -version
     (cd port && cmake --preset release -DOPENRAC_PORT_GAMES=OFF && cmake --build --preset release --target vulkan_present_test)
-    export OPENRAC_GL_API=vulkan OPENRAC_VULKAN_PIPELINE_CACHE=0 OPENRAC_VULKAN_LIBRARY=$lib
+    export OPENRAC_VULKAN_PIPELINE_CACHE=0 OPENRAC_VULKAN_LIBRARY=$lib
     present() {
         local log=$out/$1.log
         shift

@@ -37,10 +37,11 @@
 #include <vector>
 
 #include "common/stats.h"
-#include "renderer/gl/gl.h"
-#include "renderer/settings/render_opt.h"
-#include "renderer/vulkan/vkgl.h"
-#include "scene/level.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/settings/enhanced_rendering.h"
+#include "polaris/core/settings/render_opt.h"
+#include "polaris/features/scene/level.h"
+#include "tests/gl_calls/gl_calls.h"
 #include "tests/gpu_draw_reference.h"
 #include "tests/render_fixture.h"
 #include "tests/renderer_gl_context.h"
@@ -49,7 +50,7 @@ namespace {
 
 namespace fs = std::filesystem;
 namespace render = openrac::test::render;
-namespace vkgl = openrac::vkgl;
+namespace vk = openrac::vk;
 using openrac::stats::FrameKind;
 
 // The exit status for options the program cannot read.
@@ -487,34 +488,34 @@ void print_frame(const openrac::stats::Frame& frame, std::uint64_t index, double
 
 // Returns the counters of `after` less those of `before`, as a JSON object: each counter's part.
 std::string counters_json(
-    const vkgl::SubmissionCounters& before, const vkgl::SubmissionCounters& after
+    const vk::SubmissionCounters& before, const vk::SubmissionCounters& after
 ) {
     // The counters in the order of SubmissionCounters (docs/port/RENDER_PERF.md, "The counters").
     // clang-format off: one counter per row.
-    constexpr std::pair<const char*, std::uint64_t vkgl::SubmissionCounters::*> kCounters[] = {
-        {"vk_pipelines_created", &vkgl::SubmissionCounters::pipelines_created},
-        {"vk_pipelines_created_after_warmup", &vkgl::SubmissionCounters::pipelines_created_after_warmup},
-        {"vk_descriptor_sets_allocated", &vkgl::SubmissionCounters::descriptor_sets_allocated},
-        {"vk_descriptor_writes", &vkgl::SubmissionCounters::descriptor_writes},
-        {"vk_render_passes", &vkgl::SubmissionCounters::render_passes},
-        {"vk_attachment_load_bytes", &vkgl::SubmissionCounters::attachment_load_bytes},
-        {"vk_attachment_store_bytes", &vkgl::SubmissionCounters::attachment_store_bytes},
-        {"vk_barriers", &vkgl::SubmissionCounters::barriers},
-        {"vk_barriers_all_commands", &vkgl::SubmissionCounters::barriers_all_commands},
-        {"vk_submits", &vkgl::SubmissionCounters::submits},
-        {"vk_frames_presented", &vkgl::SubmissionCounters::frames_presented},
-        {"vk_fullscreen_copies", &vkgl::SubmissionCounters::fullscreen_copies},
-        {"vk_ring_bytes", &vkgl::SubmissionCounters::ring_bytes},
-        {"vk_texture_creations", &vkgl::SubmissionCounters::texture_creations},
-        {"vk_texture_upload_bytes", &vkgl::SubmissionCounters::texture_upload_bytes},
-        {"vk_buffer_static_bytes_host_visible", &vkgl::SubmissionCounters::buffer_static_bytes_host_visible},
-        {"vk_gpu_payload_bytes", &vkgl::SubmissionCounters::gpu_payload_bytes},
-        {"vk_shader_compiles", &vkgl::SubmissionCounters::shader_compiles},
-        {"vk_uniform_uploads", &vkgl::SubmissionCounters::uniform_uploads},
-        {"vk_descriptor_sets", &vkgl::SubmissionCounters::descriptor_sets},
+    constexpr std::pair<const char*, std::uint64_t vk::SubmissionCounters::*> kCounters[] = {
+        {"vk_pipelines_created", &vk::SubmissionCounters::pipelines_created},
+        {"vk_pipelines_created_after_warmup", &vk::SubmissionCounters::pipelines_created_after_warmup},
+        {"vk_descriptor_sets_allocated", &vk::SubmissionCounters::descriptor_sets_allocated},
+        {"vk_descriptor_writes", &vk::SubmissionCounters::descriptor_writes},
+        {"vk_render_passes", &vk::SubmissionCounters::render_passes},
+        {"vk_attachment_load_bytes", &vk::SubmissionCounters::attachment_load_bytes},
+        {"vk_attachment_store_bytes", &vk::SubmissionCounters::attachment_store_bytes},
+        {"vk_barriers", &vk::SubmissionCounters::barriers},
+        {"vk_barriers_all_commands", &vk::SubmissionCounters::barriers_all_commands},
+        {"vk_submits", &vk::SubmissionCounters::submits},
+        {"vk_frames_presented", &vk::SubmissionCounters::frames_presented},
+        {"vk_fullscreen_copies", &vk::SubmissionCounters::fullscreen_copies},
+        {"vk_ring_bytes", &vk::SubmissionCounters::ring_bytes},
+        {"vk_texture_creations", &vk::SubmissionCounters::texture_creations},
+        {"vk_texture_upload_bytes", &vk::SubmissionCounters::texture_upload_bytes},
+        {"vk_buffer_static_bytes_host_visible", &vk::SubmissionCounters::buffer_static_bytes_host_visible},
+        {"vk_gpu_payload_bytes", &vk::SubmissionCounters::gpu_payload_bytes},
+        {"vk_shader_compiles", &vk::SubmissionCounters::shader_compiles},
+        {"vk_uniform_uploads", &vk::SubmissionCounters::uniform_uploads},
+        {"vk_descriptor_sets", &vk::SubmissionCounters::descriptor_sets},
     };
     // clang-format on
-    // The kinds of command, in the order of vkgl::Command.
+    // The kinds of command, in the order of vk::Command.
     constexpr const char* kKinds[] = {
         "vk_cmds_bind_pipeline",
         "vk_cmds_bind_descriptors",
@@ -530,10 +531,10 @@ std::string counters_json(
     };
     std::string out =
         "{\"vk_cmds_recorded\":"
-        + std::to_string(vkgl::commands_recorded(after) - vkgl::commands_recorded(before));
+        + std::to_string(vk::commands_recorded(after) - vk::commands_recorded(before));
 
     // Each kind of command.
-    for (std::size_t kind = 0; kind < vkgl::kCommandKinds; ++kind) {
+    for (std::size_t kind = 0; kind < vk::kCommandKinds; ++kind) {
         out += ",\"" + std::string(kKinds[kind])
                + "\":" + std::to_string(after.commands[kind] - before.commands[kind]);
     }
@@ -567,17 +568,17 @@ double quantile(std::vector<double> values, double share) {
 
 // What one run measured, for the summary line.
 struct Measured {
-    vkgl::SubmissionCounters at_open;  // When the context had opened.
-    vkgl::SubmissionCounters at_load;  // When the scene had been uploaded.
-    vkgl::SubmissionCounters at_warm;  // After the warm-up's pictures.
-    vkgl::SubmissionCounters at_end;   // After the measured pictures.
-    double load_ms = 0.0;              // The scene's upload.
-    double first_ms = 0.0;             // The first picture after the upload.
-    std::vector<double> picture_ms;    // Each measured picture.
-    std::uint64_t heap_allocs = 0;     // Inside the measured pictures' render calls.
-    std::uint64_t heap_bytes = 0;      // And their bytes.
-    std::uint64_t draw_calls = 0;      // The renderer's draw calls in the measured pictures.
-    std::uint64_t triangles = 0;       // And their triangles (Renderer::last_stats).
+    vk::SubmissionCounters at_open;  // When the context had opened.
+    vk::SubmissionCounters at_load;  // When the scene had been uploaded.
+    vk::SubmissionCounters at_warm;  // After the warm-up's pictures.
+    vk::SubmissionCounters at_end;   // After the measured pictures.
+    double load_ms = 0.0;            // The scene's upload.
+    double first_ms = 0.0;           // The first picture after the upload.
+    std::vector<double> picture_ms;  // Each measured picture.
+    std::uint64_t heap_allocs = 0;   // Inside the measured pictures' render calls.
+    std::uint64_t heap_bytes = 0;    // And their bytes.
+    std::uint64_t draw_calls = 0;    // The renderer's draw calls in the measured pictures.
+    std::uint64_t triangles = 0;     // And their triangles (Renderer::last_stats).
 };
 
 // Returns the milliseconds since `start`.
@@ -634,7 +635,7 @@ void count_picture(
 
     // The last measured picture is drawn: the counters stop here.
     if (index + 1 == run.pictures) {
-        out.at_end = vkgl::submission_counters();
+        out.at_end = vk::submission_counters();
     }
 }
 
@@ -670,7 +671,7 @@ bool draw_picture(
 
     // The warm-up has passed: what follows is measured.
     if (index == options.warmup) {
-        out.at_warm = vkgl::submission_counters();
+        out.at_warm = vk::submission_counters();
     }
 
     const double tick = static_cast<double>(shown.tick - 1) + shown.alpha;
@@ -705,7 +706,7 @@ bool run(const RunTarget& target, Measured& out, std::string& error) {
     const std::uint64_t pictures = options.warmup + options.frames;
     const double ticks = static_cast<double>(pictures) / static_cast<double>(between + 1);
 
-    out.at_open = vkgl::submission_counters();
+    out.at_open = vk::submission_counters();
     const auto load_start = std::chrono::steady_clock::now();
     render::SceneRenderer scene;
 
@@ -719,8 +720,8 @@ bool run(const RunTarget& target, Measured& out, std::string& error) {
     }
 
     out.load_ms = ms_since(load_start);
-    out.at_load = vkgl::submission_counters();
-    vkgl::begin_pipeline_warmup(static_cast<std::uint32_t>(options.warmup));
+    out.at_load = vk::submission_counters();
+    vk::begin_pipeline_warmup(static_cast<std::uint32_t>(options.warmup));
     RunPictures run{
         scenario,
         path,
@@ -748,13 +749,13 @@ bool run(const RunTarget& target, Measured& out, std::string& error) {
 void print_summary(const Options& options, const Measured& measured) {
     const double frames = static_cast<double>(std::max<std::size_t>(measured.picture_ms.size(), 1));
 
-    std::string line = "{\"summary\":{\"device\":" + json_string(vkgl::device_name())
-                       + ",\"driver\":" + json_string(vkgl::driver_version()) + ",\"size\":\""
+    std::string line = "{\"summary\":{\"device\":" + json_string(vk::device_name())
+                       + ",\"driver\":" + json_string(vk::driver_version()) + ",\"size\":\""
                        + std::to_string(options.width) + "x" + std::to_string(options.height)
                        + "\",\"scenario\":" + json_string(options.scenario)
                        + ",\"enhanced\":" + (options.enhanced ? "true" : "false")
                        + ",\"gpu_driven\":" + (openrac::test::gpu_draw_active() ? "true" : "false")
-                       + ",\"materials\":" + (vkgl::gpu_materials_active() ? "true" : "false")
+                       + ",\"materials\":" + (vk::gpu_materials_active() ? "true" : "false")
                        + ",\"cache\":" + (options.warm ? "\"warm\"" : "\"cold\"")
                        + ",\"frames\":" + std::to_string(measured.picture_ms.size());
     line += ",\"picture_ms\":{\"median\":" + json_number(quantile(measured.picture_ms, 0.5))
@@ -872,14 +873,13 @@ int main(int argc, char** argv) {
     const Options& options = *read;
     const CacheFolder cache;
 
-    // The benchmark measures the Vulkan renderer, with a pipeline cache of its own.
-    set_variable("OPENRAC_GL_API", "vulkan");
+    // The benchmark has a pipeline cache of its own.
     set_variable("OPENRAC_VULKAN_PIPELINE_CACHE", cache.file().string());
-    openrac::gl::set_enhanced_rendering(options.enhanced);
+    openrac::renderer::set_enhanced_rendering(options.enhanced);
     openrac::test::GlContext context;
 
     // The benchmark measures the Vulkan renderer only.
-    if (!context.open(error, options.width, options.height) || !vkgl::active()) {
+    if (!context.open(error, options.width, options.height) || !vk::active()) {
         std::printf("SKIP: Vulkan unavailable: %s\n", error.c_str());
         return openrac::test::kSkip;
     }

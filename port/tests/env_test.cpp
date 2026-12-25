@@ -88,7 +88,7 @@ void test_the_values_are_read_once_at_the_first_read() {
     put_variable("OPENRAC_STRICT", "1x");
     put_variable("OPENRAC_DUMP_TEXTURE", "0x1A");
     put_variable("OPENRAC_SCRIPT_BUDGET_MS", "2.5");
-    put_variable("OPENRAC_GL_API", "vulkan");
+    put_variable("OPENRAC_HIDE_FORMATS", "bc");
     put_variable("OPENRAC_TRACE_MISSING", nullptr);
     put_variable("OPENRAC_SHOT_FROM", nullptr);
     const std::filesystem::path pack(u8"packs/\u4e2d\u6587/replacements");
@@ -101,13 +101,13 @@ void test_the_values_are_read_once_at_the_first_read() {
     CHECK(env::flag(Var::Strict));
     CHECK(env::integer(Var::DumpTexture, -1) == 0x1A);
     CHECK(env::number(Var::ScriptBudgetMs, kNumberFallback) == 2.5);
-    CHECK(env::value(Var::GlApi) == "vulkan");
-    const std::optional<std::string_view> gl_api = env::value(Var::GlApi);
+    CHECK(env::value(Var::HideFormats) == "bc");
+    const std::optional<std::string_view> hidden = env::value(Var::HideFormats);
 
     // A value that is missing has failed the check above and has no end to read.
-    if (gl_api) {
+    if (hidden) {
         // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): checks the NUL C reads
-        CHECK(std::strcmp(gl_api->data(), "vulkan") == 0);  // ends in a NUL, for C
+        CHECK(std::strcmp(hidden->data(), "bc") == 0);  // ends in a NUL, for C
     }
 
     CHECK(!env::flag(Var::TraceMissing));
@@ -118,10 +118,10 @@ void test_the_values_are_read_once_at_the_first_read() {
 
     // Changed after the first read: the program goes on with what it found.
     put_variable("OPENRAC_TRACE_MISSING", "1");
-    put_variable("OPENRAC_GL_API", "es");
+    put_variable("OPENRAC_HIDE_FORMATS", "astc");
     put_variable("OPENRAC_PCSX2_TEXTURE_PACK", "changed");
     CHECK(!env::flag(Var::TraceMissing));
-    CHECK(env::value(Var::GlApi) == "vulkan");
+    CHECK(env::value(Var::HideFormats) == "bc");
     CHECK(env::path(Var::Pcsx2TexturePack) == pack);
 }
 
@@ -264,7 +264,7 @@ void test_a_number_reads_as_strtod() {
     }
 }
 
-// Tests that the variables runtime/, platform/ and renderer/ read keep the readings their getenv
+// Tests that the variables runtime/, platform/ and polaris/ read keep the readings their getenv
 // calls had.
 void test_the_moved_variables_keep_their_readings() {
     const auto reads_as = [](Var var, Kind kind, Truth truth) {
@@ -274,15 +274,14 @@ void test_the_moved_variables_keep_their_readings() {
     CHECK(reads_as(Var::VulkanValidation, Kind::Flag, Truth::LeadingOne));
     CHECK(reads_as(Var::TraceMissing, Kind::Flag, Truth::Set));
     CHECK(reads_as(Var::TraceRelocation, Kind::Flag, Truth::Set));
-    CHECK(reads_as(Var::UiResidual, Kind::Flag, Truth::Set));
     CHECK(reads_as(Var::ShowMissing, Kind::Flag, Truth::Set));
     CHECK(reads_as(Var::NoPumpFiber, Kind::Flag, Truth::Set));
     CHECK(reads_as(Var::DumpTexture, Kind::Hex, Truth::NotAFlag));
     CHECK(reads_as(Var::Enhanced, Kind::Flag, Truth::One));
     CHECK(reads_as(Var::ProbeGi, Kind::Path, Truth::NotAFlag));
-    CHECK(reads_as(Var::GlApi, Kind::Text, Truth::NotAFlag));
+    CHECK(reads_as(Var::HideFormats, Kind::Text, Truth::NotAFlag));
     CHECK(reads_as(Var::Gpu, Kind::Text, Truth::NotAFlag));
-    CHECK(reads_as(Var::GlHideExtensions, Kind::Text, Truth::NotAFlag));
+    CHECK(reads_as(Var::HideFormats, Kind::Text, Truth::NotAFlag));
     CHECK(reads_as(Var::VulkanLibrary, Kind::Path, Truth::NotAFlag));
 }
 

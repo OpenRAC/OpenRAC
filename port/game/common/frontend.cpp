@@ -37,7 +37,6 @@
 #include "common/stats.h"
 #include "debug_menu.h"
 #include "debug_overlay.h"
-#include "enhanced/game/scripted_moby_colour.h"
 #include "exit_menu.h"
 #include "frame_pacing.h"
 #include "game/common/frontend/geometry.h"
@@ -62,32 +61,30 @@
 #include "platform/performance_hint.h"
 #include "platform/pump.h"
 #include "platform/window.h"
-#include "renderer/direct/direct.h"
-#include "renderer/effects/effects.h"
-#include "renderer/effects/shadows.h"
-#include "renderer/frame/colour_transfer.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/gl/gl_stats.h"
-#include "renderer/gl/gl_warmup.h"
-#include "renderer/gl/precise_depth.h"
-#include "renderer/renderer.h"
-#include "renderer/textures/pcsx2_pack.h"
-#include "renderer/textures/texture_pack.h"
-#include "renderer/textures/texture_pool.h"
-#include "renderer/ui/fps_counter.h"
-#include "renderer/ui/picture_bars.h"
-#include "renderer/ui/touch_overlay.h"
-#include "scene/hero_shadow.h"
-#include "scene/level.h"
-#include "scene/level_renderer.h"
-#include "scene/moby_pose.h"
-#include "scene/moby_shadow.h"
-#include "scene/screenshot.h"
+#include "polaris/assets/textures/pcsx2_pack.h"
+#include "polaris/assets/textures/texture_pack.h"
+#include "polaris/assets/textures/texture_pool.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/frame/colour_transfer.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/precise_depth.h"
+#include "polaris/core/renderer.h"
+#include "polaris/core/settings/enhanced_rendering.h"
+#include "polaris/enhanced/game/scripted_moby_colour.h"
+#include "polaris/features/direct/direct.h"
+#include "polaris/features/effects/effects.h"
+#include "polaris/features/effects/shadows.h"
+#include "polaris/features/scene/hero_shadow.h"
+#include "polaris/features/scene/level.h"
+#include "polaris/features/scene/level_renderer.h"
+#include "polaris/features/scene/moby_pose.h"
+#include "polaris/features/scene/moby_shadow.h"
+#include "polaris/features/scene/screenshot.h"
+#include "polaris/features/ui/fps_counter.h"
+#include "polaris/features/ui/picture_bars.h"
+#include "polaris/features/ui/touch_overlay.h"
+#include "polaris/gpu/framebuffer.h"
 #include "settings.h"
-#if defined(OPENRAC_VULKAN)
-#include "renderer/vulkan/vkgl.h"
-#endif
 
 extern "C" int openrac_game_loaded_overlay(void);
 
@@ -268,7 +265,6 @@ platform::DisplayMode window_mode(settings::DisplayMode mode) {
 // OPENRAC_HDR_FRAME: every 60th frame, how much of the HDR frame (half floats) lies above white
 // and its brightest value, in the log. A frame that is not in half floats is not read.
 void log_hdr_frame(unsigned framebuffer, int width, int height) {
-    using namespace gl;
     static int frames = 0;
 
     // Off unless asked; only every 60th frame is read, which keeps the log short.
@@ -279,9 +275,7 @@ void log_hdr_frame(unsigned framebuffer, int width, int height) {
     // Four floats a pixel; -1 marks a frame the read left unfilled.
     std::vector<float> pixels(static_cast<std::size_t>(width) * height * 4, -1.0f);
 
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
-    glReadPixels(0, 0, width, height, GL_RGBA, GL_FLOAT, pixels.data());
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    renderer::gpu::read(framebuffer, {.width = width, .height = height}, pixels);
     std::size_t above = 0;
     std::size_t below = 0;
     float brightest = 0.0f;
@@ -315,7 +309,6 @@ void log_hdr_frame(unsigned framebuffer, int width, int height) {
 // row is the top (an uploaded picture) rather than the bottom (a rendered frame).
 // NOLINTNEXTLINE(readability-function-size): its parameters are declared in frontend/state.h, which interpolation.cpp calls
 void present(unsigned framebuffer, int width, int height, const PicturePlace& place, bool flip) {
-    using namespace gl;
     namespace bars = renderer::ui::picture_bars;
     const Box& box = place.box;
     const bars::Shown shown{
@@ -346,7 +339,6 @@ void present(unsigned framebuffer, int width, int height, const PicturePlace& pl
     const int y1 = flip ? box.y : box.y + box.height;
 
     renderer::blit_colour(
-        "window picture",
         framebuffer,
         0,
         {{0, 0},
@@ -584,20 +576,21 @@ namespace {
 // Hands the recorder its game images (openrac_frame_ui_item, _picture_image) from one cache,
 // decoded once per content; a new tick lets the game's addresses hold something else.
 void install_image_resolver() {
-    recorder::set_image_resolver(
-        [cache = std::make_shared<UiImageCache>(), tick = std::uint64_t{0}](
-            std::span<const std::uint8_t> ram, const openrac_game_ui_image& image
-        ) mutable {
-            // A new tick lets the game's addresses hold new pictures, so the cache starts its next
-            // tick.
-            if (g && g->index != tick) {
-                tick = g->index;
-                cache->next_tick();
-                cache->set_keep_indexed(renderer::pcsx2_pack::enabled());
-            }
-            return cache->find(ram, image);
+    recorder::set_image_resolver([cache = std::make_shared<UiImageCache>(),
+                                  tick = std::uint64_t{0}](
+                                     std::span<const std::uint8_t> ram,
+                                     const openrac_game_ui_image& image,
+                                     renderer::interface_run::Category category
+                                 ) mutable {
+        // A new tick lets the game's addresses hold new pictures, so the cache starts its next
+        // tick.
+        if (g && g->index != tick) {
+            tick = g->index;
+            cache->next_tick();
+            cache->set_keep_indexed(renderer::pcsx2_pack::enabled());
         }
-    );
+        return cache->find(ram, image, category);
+    });
 }
 
 // Takes `game_id`'s profile: what the renderer, the scene and the pad read from it.
@@ -668,26 +661,27 @@ void choose_graphics(
 ) {
     config.mode = window_mode(chosen.display_mode);
     config.display = chosen.monitor;
+    // The intro shows at once, before the driver can take the screen (play_intro).
+    config.keep_desktop = platform::launcher_session::active();
     // The game is drawn by a graphics card or not at all: a software rasteriser shows a level at a
     // few frames a second, which looks like a broken port (OPENRAC_SOFTWARE_GL=1: run it anyway).
     config.software = env::flag(env::Var::SoftwareGl) ? platform::SoftwareRenderer::Allow
                                                       : platform::SoftwareRenderer::Refuse;
     // HDR output may be turned on later only when it was not off at start (common/hdr.h).
     config.hdr = chosen.hdr != hdr::Mode::Off;
-#if defined(OPENRAC_VULKAN)
-    // HDR output needs the Vulkan renderer, so HDR at start picks it.
-    if (config.hdr && config.gl_api != platform::GlApi::Vulkan) {
-        log::info("HDR output is on: drawing with Vulkan, the renderer that has it");
-        config.gl_api = platform::GlApi::Vulkan;
-    }
-#endif
     config.gpu_breadcrumbs = chosen.gpu_breadcrumbs;
     g->hdr_at_start = config.hdr;
+
+    // HDR goes before a pick of OpenGL, which has none.
+    if (config.hdr && config.graphics == platform::GraphicsApi::OpenGl) {
+        log::info("graphics: HDR needs Vulkan, so OpenGL is not used");
+        config.graphics = platform::GraphicsApi::Automatic;
+    }
 
     // When Vulkan does not run on the game's thread, the device's work goes to the render thread.
     if (!vulkan_on_game_thread) {
         config.vulkan_device_work = [](std::function<void()> job) {
-            run_vulkan_graphics(std::move(job));
+            run_graphics(std::move(job));
         };
     }
 }
@@ -818,33 +812,6 @@ const char* swap_name(platform::SwapInterval swap) {
                                                     : "waits for the display";
 }
 
-// Sets up the renderer's GL: its functions, its counters and warm up, the programs Vulkan keeps.
-// False, with `error` saying why, when GL functions are missing.
-bool start_gl(std::string& error) {
-    std::string missing;
-
-    // Without the renderer's GL functions nothing can be drawn.
-    if (!gl::load(platform::Window::gl_loader(), missing)) {
-        error = "OpenGL functions missing: " + missing;
-        return false;
-    }
-
-    // [debug tools] The renderer's GL calls counted from here on (renderer/gl/gl_stats.h).
-    renderer::gl_stats::install(platform::Window::gl_loader());
-    // OpenGL's drawn states noted, to draw them again at each level's load
-    // (renderer/gl/gl_warmup.h).
-    renderer::gl_warmup::install(platform::Window::gl_loader());
-#if defined(OPENRAC_VULKAN)
-    // A level's load deletes and links the same shader programs: their pipelines are kept
-    // (vk-program-keep), so only a run's first level makes them.
-    if (gl::is_vulkan()) {
-        vkgl::keep_programs(true);
-    }
-#endif
-
-    return true;
-}
-
 // Chooses the blocks texture packs' pictures are kept as for this GPU, and logs them with the
 // GPU's samples, anisotropy, swap and depth path.
 void choose_texture_blocks() {
@@ -900,21 +867,30 @@ bool open(
         return false;
     }
 #if defined(__APPLE__)
-    g->hdr_at_start = g->window->gl_api() == platform::GlApi::Vulkan;
+    g->hdr_at_start = true;
 #endif
+    // Enhanced rendering and HDR need Vulkan. This comes before the first shader is made.
+    if (!vk::active()) {
+        g->hdr_at_start = false;
+
+        // The player asked for it.
+        if (renderer::enhanced_rendering_enabled()) {
+            log::warn("graphics: enhanced rendering needs Vulkan, so it is off");
+            renderer::set_enhanced_rendering(false);
+        }
+    }
+
     set_up_window();
     log_display_startup(driver, offscreen);
     keep_display_settings(settings::get());
 
-    // Without the renderer's GL functions nothing can be drawn.
-    if (!start_gl(error)) {
-        return false;
-    }
-
+    // A level's load deletes and links the same shader programs: their pipelines are kept
+    // (vk-program-keep), so only a run's first level makes them.
+    vk::keep_programs(true);
     choose_texture_blocks();
 
     // A weak GPU draws as the console did by default: no multisampling, its own distances.
-    if (settings::first_start_graphics(g->window->gl_renderer(), config.hidden || offscreen)) {
+    if (settings::first_start_graphics(g->window->device_name(), config.hidden || offscreen)) {
         log::info("graphics: a low-end GPU, so no multisampling and the game's own draw distance");
     }
 #if defined(OPENRAC_IOS)
@@ -996,29 +972,6 @@ void set_scene_crop(bool wanted) {
 
 namespace {
 
-// Hands the window's events of this frame to the game's input, the debug overlay's to it. False
-// when the window was closed.
-bool picture_events() {
-    SDL_Event event;
-
-    // Ends when the window has no more events for this frame.
-    while (platform::poll_event(event)) {
-        // A closed window ends the pictures; the caller learns it from false.
-        if (event.type == SDL_EVENT_QUIT) {
-            return false;
-        }
-
-        // The debug overlay's own events do not reach the game.
-        if (debug_overlay::event(event)) {
-            continue;  // [debug tools]
-        }
-
-        g->input.handle_event(event);
-    }
-
-    return true;
-}
-
 // Returns a copy of the RGBA picture `rgba` (width x height), faded `black` of the way to black.
 std::vector<std::uint8_t> faded_picture(
     const std::uint8_t* rgba, int width, int height, float black
@@ -1081,6 +1034,27 @@ void shoot_picture(std::uint64_t index, int width, int height, std::vector<std::
 
 }  // namespace
 
+bool picture_events() {
+    SDL_Event event;
+
+    // Ends when the window has no more events for this frame.
+    while (platform::poll_event(event)) {
+        // A closed window ends the pictures; the caller learns it from false.
+        if (event.type == SDL_EVENT_QUIT) {
+            return false;
+        }
+
+        // The debug overlay's own events do not reach the game.
+        if (debug_overlay::event(event)) {
+            continue;  // [debug tools]
+        }
+
+        g->input.handle_event(event);
+    }
+
+    return true;
+}
+
 bool show_picture(const std::uint8_t* rgba, int width, int height, float black) {
     // Movie frames also share the graphics context with pending world recording.
     if (!finish_render()) {
@@ -1124,7 +1098,7 @@ bool show_picture(const std::uint8_t* rgba, int width, int height, float black) 
             if (g->picture.width() != width || g->picture.height() != height) {
                 g->picture.create(width, height, error);
             }
-            renderer::upload_rgba8(g->picture.colour_texture(), width, height, pixels);
+            g->picture.write(pixels);
             // Movie rows run from top to bottom, so presentation flips them.
             present(g->picture.id(), width, height, place, true);
         },
@@ -1138,6 +1112,7 @@ bool show_picture(const std::uint8_t* rgba, int width, int height, float black) 
         draw_touch_pad(window_width, window_height);
         draw_picture_overlay(window_width, window_height, width, height);
     }
+
     swap_rendered_frame(frame);
 
     return true;
@@ -1217,9 +1192,9 @@ void close() {
             g->render.renderer.reset();
             g->render.scene.release();
 
-            // A window that never opened has no Vulkan to close.
+            // A window that never opened has nothing to close.
             if (g->window) {
-                g->window->close_vulkan();
+                g->window->close_graphics();
             }
         });
         g->render_worker.reset();

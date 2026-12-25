@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The mods' overlay pictures (renderer/ui/overlay_images.h, interface 1.41): copied, each its
+// The mods' overlay pictures (polaris/features/ui/overlay_images.h, interface 1.41): copied, each its
 // owner's, ids never given twice, the limits, and an owner's let-go and unload.
 
 #include <cstdint>
 #include <vector>
 
 #include "check.h"
-#include "renderer/ui/overlay_images.h"
+#include "polaris/features/ui/overlay_images.h"
 
 namespace {
 

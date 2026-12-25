@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Tests that scene::moby_palette (scene/moby_pose.h) reads a moby's joint modifiers where the game
+// Tests that scene::moby_palette (polaris/features/scene/moby_pose.h) reads a moby's joint modifiers where the game
 // keeps them when that is the port's own memory (scene::set_port_memory): a mod's copy of an enemy
 // keeps pvars larger than a pool slot's there (port/game/rac2/host/enemy_copies.c), and with them
 // the joint modifier a Megacorp Chickenbot turns its head by. Read as RAM, the node was the
@@ -14,7 +14,7 @@
 #include <limits>
 #include <vector>
 
-#include "scene/moby_pose.h"
+#include "polaris/features/scene/moby_pose.h"
 #include "tests/check.h"
 
 namespace {

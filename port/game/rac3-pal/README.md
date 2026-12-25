@@ -675,8 +675,7 @@ draws it so, in every Picture shape.
 The darkening over it (`func_0038B200`: a colour, 0x60 of black, over the picture as sixteen
 32-pixel sprites of the fixed packet at `0x00141850`) is one flat 2D record, and the four corner
 ornaments (`func_00397680`, a HUD texture turned about its centre with a colour a corner) are
-records too: the main menu, its pages and Options draw nothing from the game's packets but the
-frame's own clear and hand-over (`OPENRAC_UI_RESIDUAL=1` lists what is left).
+records too: the main menu, its pages and Options draw nothing from the game's packets.
 
 ## The options
 
@@ -721,13 +720,13 @@ the console sets them, `+0x31`; the window draws the live mobys the profile read
 (the draw callbacks' quads, their textures from GetEffectTex's upload records). The per-frame
 lighting and texture-packet passes do nothing: the extracted level carries what they computed. The
 window draws the world natively from the extracted level (`--levels`, the scene module's level
-renderer: `port/scene`), with the camera, view, fog and mobys the profile reads.
+renderer: `port/polaris/features/scene`), with the camera, view, fog and mobys the profile reads.
 
 The game's own screen glow (Going Commando has none) is left out: DrawFrame references two
 prebuilt GS packets while `0x001DBCA0` is set, the frame copied into a 256 x 256 buffer (FBP 0x198)
 and shrunk (`0x004DE670`), then blurred and added back over the frame (`0x004DE6F0`, ALPHA 0x221).
 Replayed over the native world they drew a ghost of the picture and a copy of it in its top left
-corner; the enhanced renderer's bloom (`port/enhanced/docs/bloom.md`) is the port's glow. A second
+corner; the enhanced renderer's bloom (`port/polaris/enhanced/docs/bloom.md`) is the port's glow. A second
 effect of the same family (`0x004DF310`, while `0x001DBCBC` is set: the frame blurred twice, tinted
 and added back) is left out the same way.
 
@@ -775,7 +774,7 @@ a class's header byte 0xB counts its textures and the palettes of each, and a mo
 set is drawn with palette (+0x7E >> 4) & 7, which MobyProc uploads over the textures' CLUTs. The
 multiplayer troopers (class 4255 and its part 4254) pick their team's each frame: 0 blue, 1 red,
 2 grey (unclaimed). The window draws such a moby with a copy of its class's model wearing that
-palette's pictures (`scene/level.cpp` `read_moby_palettes`, `profile.cpp` `moby_palette`); the
+palette's pictures (`polaris/features/scene/level.cpp` `read_moby_palettes`, `profile.cpp` `moby_palette`); the
 export had palette 0 alone, and every trooper was blue. (20) adds the bangles of the classes he
 holds (`level.items`, from the item banks), as the level classes' (9): a gun draws parts by its
 level through its bangle word (+0x7C), which `profile.cpp` `add_drawn_parts` draws as classes
@@ -882,7 +881,7 @@ and animated) draw natively with the game's camera, but
 
 Water and other liquids reach the window as Going Commando's do. The game's own draw callbacks
 build them as effect strips, and the strips sent before the world's mobys are drawn with the liquids,
-after the ties (`renderer/effects`). Up Your Arsenal's surfaces are mobys of class 6576, whose draw
+after the ties (`polaris/features/effects`). Up Your Arsenal's surfaces are mobys of class 6576, whose draw
 (level 14's `0x003B24C8`, in the draw callback list run after the ties) strips a path of the
 gameplay file (`IDENTIFIED.tsv`). Level 14's square pool draws so: the 23 points of path 121 make
 its strips (115 vertices in the frame's five liquid strips: ALPHA 0x44 TEST 0x5310B, as Dobbo's
@@ -952,11 +951,11 @@ Enhanced graphics (probe GI, sun cascades, his shadow map, GTAO, AgX, volumetric
 Going Commando's (`docs/port/RAC2_NOTES.md`, Enhanced graphics): format 11 keeps the gameplay copy
 the baker plans from (`bake-inputs/gameplay.bin`, tag `rac3-v1`; the gameplay header is Going
 Commando's, `assets/world/gameplay.cpp`), and local grids grow from Ratchet, the vendor and the
-crates (`port/enhanced/lighting/profiles/rac3`, the same class numbers as Going Commando's).
+crates (`port/polaris/enhanced/lighting/profiles/rac3`, the same class numbers as Going Commando's).
 
 ```sh
 port/build/enhanced/openrac-enhanced-baker --bake-all --levels-dir <levels> --output-dir <data>/probes/pal --jobs 0
-OPENRAC_GL_API=vulkan OPENRAC_ENHANCED=1 port/build/enhanced/openrac-rac3-pal --data <data> \
+OPENRAC_ENHANCED=1 port/build/enhanced/openrac-rac3-pal --data <data> \
   --levels <levels> --probes <data>/probes/pal --window
 ```
 
@@ -1111,11 +1110,6 @@ with host C is left off: its C is what runs.
 
 ## What is missing
 
-- **The level's 2D still sent as the game's packets**: the screen fade DrawFrame draws while its
-  counters run (`func_L01_004054F0`, boot func_0038AD28), `func_L01_00407588` (boot func_0038CB30)
-  and `func_L01_00415788` (boot func_00392B28), the screen glow's copies and the second screen
-  effect (above); `OPENRAC_UI_RESIDUAL=1` lists their kinds. The HUD textures' uploads
-  (`func_L01_004045B8`, `func_L01_004046F0`) are uploads, not draws.
 - **Reported blue rectangle** when Ratchet is down at Holostar (13): an earlier report described
   a dark blue area of about 256 × 224 in the middle of the picture. The previous trace included a
   sprite reading the frame buffer (block 0x1E00). The Windows PAL tour did not reproduce it in

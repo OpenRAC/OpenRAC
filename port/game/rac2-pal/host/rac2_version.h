@@ -36,7 +36,6 @@
 #define RAC2_ADDR_0x00188660u 0x001886E0u /* the release's build */
 #define RAC2_ADDR_0x0019B278u 0x0019B2F8u /* the release's build */
 #define RAC2_ADDR_0x0019B4A8u 0x0019B528u /* the release's build */
-#define RAC2_ADDR_0x001A72DCu 0x001A735Cu /* the release's build */
 #define RAC2_ADDR_0x001A7340u 0x001A73C0u /* the release's build */
 #define RAC2_ADDR_0x001A7350u 0x001A73D0u /* the release's build */
 #define RAC2_ADDR_0x001A7354u 0x001A73D4u /* the release's build */

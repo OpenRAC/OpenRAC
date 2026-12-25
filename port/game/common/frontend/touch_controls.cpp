@@ -18,8 +18,8 @@
 #include "mod_touch.h"
 #include "openrac/game_host.h"
 #include "platform/touch_actions.h"
-#include "renderer/ui/touch_icons.h"
-#include "renderer/ui/touch_overlay.h"
+#include "polaris/features/ui/touch_icons.h"
+#include "polaris/features/ui/touch_overlay.h"
 #include "ui_colors.h"
 
 // game/common/touch/ as built into the program (cmake/Games.cmake, openrac_touch_files): each file

@@ -9,7 +9,7 @@
 #include <cstddef>
 #include <utility>
 
-#include "renderer/settings/render_opt.h"
+#include "polaris/core/settings/render_opt.h"
 
 namespace openrac::test {
 

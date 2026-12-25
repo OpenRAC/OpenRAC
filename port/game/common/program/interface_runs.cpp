@@ -40,8 +40,8 @@
 #ifdef OPENRAC_FRONTEND
 #include <stb_image_write.h>
 
-#include "renderer/textures/interface_run.h"
-#include "renderer/textures/texture_pack.h"
+#include "polaris/assets/textures/interface_run.h"
+#include "polaris/assets/textures/texture_pack.h"
 #endif
 
 namespace fs = std::filesystem;

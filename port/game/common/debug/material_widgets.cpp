@@ -10,8 +10,8 @@
 
 #include "debug/material_presets.h"
 #include "debug/menu_ui.h"
-#include "enhanced/renderer/material_runtime.h"
 #include "frontend.h"
+#include "polaris/enhanced/renderer/material_runtime.h"
 
 namespace openrac::frontend::debug_overlay {
 namespace {

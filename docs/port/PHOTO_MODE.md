@@ -183,14 +183,14 @@ touch target sizes of 44 pt (Apple) and 48 dp (Material).
 
 - `port/game/common/debug/photo_mode.cpp`: state, panel, input.
 - `port/game/common/debug/photo_gallery.cpp`: last photo and gallery.
-- `port/renderer/ui/photo_look.cpp`: lens, look and light.
-- `port/renderer/ui/photo_projection.h`: the Panorama projection.
-- `port/renderer/effects/photo_dof.cpp`: depth blur.
+- `port/polaris/features/ui/photo_look.cpp`: lens, look and light.
+- `port/polaris/features/ui/photo_projection.h`: the Panorama projection.
+- `port/polaris/features/effects/photo_dof.cpp`: depth blur.
 - `port/game/common/frontend/photo_hide.cpp`: which effects go with what is hidden.
 - `port/game/common/include/openrac/hero_mobys.h`: every object that is part of Ratchet.
 - `port/game/common/frontend/photo_capture.cpp`: sized photos.
 - `port/game/common/frontend/photo_output.cpp`: sizes, shapes, file types and the pixels they make.
-- `port/scene/screenshot.cpp`: writing PNG, JPG, BMP and TGA.
+- `port/polaris/features/scene/screenshot.cpp`: writing PNG, JPG, BMP and TGA.
 - `port/common/jpeg_text.cpp`: text in a JPG.
 - `port/game/common/frontend/photo_pose.cpp`: poses.
 - `port/game/common/frontend/step_glide.h`: the step glide.

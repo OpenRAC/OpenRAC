@@ -12,8 +12,6 @@
 #define RAC3_ADDR_0x0013DBECu 0x0013DBECu
 /* D_00141850 (names.tsv, the same address) */
 #define RAC3_ADDR_0x00141850u 0x00141850u
-/* D_00142120 (names.tsv, the same address) */
-#define RAC3_ADDR_0x00142120u 0x00142120u
 /* D_00142430 (names.tsv, the same address) */
 #define RAC3_ADDR_0x00142430u 0x00142430u
 /* D_001425C0 (names.tsv, the same address) */
@@ -170,8 +168,6 @@
 #define RAC3_ADDR_0x001D9C00u 0x001D9C80u
 /* D_001D9D04 (names.tsv) */
 #define RAC3_ADDR_0x001D9D04u 0x001D9D84u
-/* D_001D9E94 (names.tsv) */
-#define RAC3_ADDR_0x001D9E94u 0x001D9F14u
 /* D_001D9EA8 (names.tsv) */
 #define RAC3_ADDR_0x001D9EA8u 0x001D9F28u
 /* D_001D9EAC (names.tsv) */
@@ -336,8 +332,6 @@
 #define RAC3_MADDR_0x00243AA4u 0x00243C24u
 /* the same instruction of the same code: func 0x00297978 (NTSC-U 0x00297958) +0x60, 1 of 1 places agree */
 #define RAC3_MADDR_0x00243AA8u 0x00243C28u
-/* the same instruction of the same code: func 0x00285318 (NTSC-U 0x00285358) +0x1D8, 4 of 4 places agree */
-#define RAC3_MADDR_0x00244414u 0x00244614u
 /* the same instruction of the same code: func 0x00284D30 (NTSC-U 0x00284D70) +0x4, 2 of 2 places agree */
 #define RAC3_MADDR_0x00244428u 0x00244628u
 /* the same instruction of the same code: func 0x00284D30 (NTSC-U 0x00284D70) +0x20, 2 of 2 places agree */
@@ -398,8 +392,6 @@
 #define RAC3_LADDR_1_0x001DF97Cu 0x001DF9FCu
 /* between the same code's 0x001DF97C and 0x001DF984, both moved by +0x80 (NTSC-U 0x001DF9FC, 0x001DFA04) */
 #define RAC3_LADDR_1_0x001DF980u 0x001DFA00u
-/* the same instruction of the same code: func_L01_004208E0 (NTSC-U func_L01_0041E1B0) +0x160, 6 of 6 places agree */
-#define RAC3_LADDR_1_0x001DFD0Cu 0x001DFD8Cu
 /* the same instruction of the same code: func_L01_004208E0 (NTSC-U func_L01_0041E1B0) +0x8, 1 of 1 places agree */
 #define RAC3_LADDR_1_0x001DFD20u 0x001DFDA0u
 /* the same instruction of the same code: func_L01_0041C4A0 (NTSC-U func_L01_00419D98) +0x34, 4 of 4 places agree */
@@ -548,8 +540,6 @@
 #define RAC3_LADDR_39_0x0024BA00u 0x0024BB00u
 /* between the same code's 0x0024BA00 and 0x0024BA08, both moved by +0x100 (NTSC-U 0x0024BB00, 0x0024BB08) */
 #define RAC3_LADDR_39_0x0024BA04u 0x0024BB04u
-/* between the same code's 0x0024BCE4 and 0x0024BCF8, both moved by +0x100 (NTSC-U 0x0024BDE4, 0x0024BDF8) */
-#define RAC3_LADDR_39_0x0024BCECu 0x0024BDECu
 /* the same instruction of the same code: func_L39_0059C910 (NTSC-U func_L39_0059B580) +0x4, 2 of 2 places agree */
 #define RAC3_LADDR_39_0x0024BD00u 0x0024BE00u
 /* the same instruction of the same code: func_L39_00589538 (NTSC-U func_L39_005883C8) +0x9C, 5 of 5 places agree */

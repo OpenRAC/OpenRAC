@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Tests scene::sequence_frame (scene/moby_pose.h): a Going Commando packed frame unpacked as the
+// Tests scene::sequence_frame (polaris/features/scene/moby_pose.h): a Going Commando packed frame unpacked as the
 // game's func_002A1130 does, from a small hand-made sequence of two joints.
 
 #include <algorithm>
@@ -10,7 +10,7 @@
 #include <cstring>
 #include <vector>
 
-#include "scene/moby_pose.h"
+#include "polaris/features/scene/moby_pose.h"
 #include "tests/check.h"
 
 namespace {

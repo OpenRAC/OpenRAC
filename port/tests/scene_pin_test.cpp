@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Characterisation tests for scene/, written before the refactor that splits its long functions
+// Characterisation tests for polaris/features/scene/, written before the refactor that splits its long functions
 // into named steps: the level loader's atmosphere and directional light files (read_atmosphere,
 // read_directional_light), its materials and pictures (material_index, image_index, load_model, the
 // own texture pack and the PCSX2 pack through read_pack_pictures_ahead and pcsx2_picture), its
@@ -42,18 +42,18 @@
 #include <xxhash.h>
 
 #include "common/png_text.h"
-#include "renderer/settings/atmosphere_settings.h"
-#include "renderer/textures/pcsx2_pack.h"
-#include "renderer/textures/texture.h"
-#include "renderer/textures/texture_pack.h"
-#include "scene/camera_walls.h"
-#include "scene/level.h"
-#include "scene/mesh_winding.h"
-#include "scene/moby_pose.h"
-#include "scene/moby_shadow.h"
-#include "scene/object_preview.h"
-#include "scene/screenshot.h"
-#include "scene/vendor_preview.h"
+#include "polaris/assets/textures/pcsx2_pack.h"
+#include "polaris/assets/textures/texture.h"
+#include "polaris/assets/textures/texture_pack.h"
+#include "polaris/core/settings/atmosphere_settings.h"
+#include "polaris/features/scene/camera_walls.h"
+#include "polaris/features/scene/level.h"
+#include "polaris/features/scene/mesh_winding.h"
+#include "polaris/features/scene/moby_pose.h"
+#include "polaris/features/scene/moby_shadow.h"
+#include "polaris/features/scene/object_preview.h"
+#include "polaris/features/scene/screenshot.h"
+#include "polaris/features/scene/vendor_preview.h"
 #include "tests/check.h"
 
 namespace {
@@ -330,6 +330,7 @@ std::string atmosphere_text(const scene::LevelData& level) {
 // The directional light defaults a level loaded with, as text.
 std::string lights_text(const scene::LevelData& level) {
     std::string text = std::format("fill_light {}", level.fill_light);
+
     if (const auto& cascades = level.directional_shadow_cascades) {
         text += std::format(" cascades {}+{}", cascades->main, cascades->fill);
     }

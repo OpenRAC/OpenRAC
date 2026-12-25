@@ -13,11 +13,11 @@
 #include <span>
 #include <vector>
 
-#include "renderer/vulkan/pipelines/shader_backend.h"
-#include "renderer/vulkan/pipelines/shader_package.h"
+#include "polaris/backends/vulkan/pipelines/shader_backend.h"
+#include "polaris/backends/vulkan/pipelines/shader_package.h"
 #include "tests/check.h"
 
-using namespace openrac::vkgl;
+using namespace openrac::vk;
 
 namespace {
 // Reads a little-endian archive word from a valid encoder-produced test fixture.
@@ -40,11 +40,11 @@ void overwrite_archive_word(std::span<char> bytes, std::size_t at, std::uint64_t
     }
 }
 
-// Synthetic SPIR-V-shaped streams exercise chunk storage without asserting instruction semantics.
-CompiledProgram chunking_program() {
+// Synthetic SPIR-V-shaped streams exercise block storage without asserting instruction semantics.
+CompiledProgram block_program() {
     // A five-word SPIR-V 1.0 header; the remaining fixture words are opaque test data.
     constexpr std::array<std::uint32_t, 5> kHeader{0x07230203, 0x00010000, 0, 1, 0};
-    // The encoded count makes this fragment occupy three full 16 KiB blocks and one partial block.
+    // Large enough for a block that is not the dictionary's alone.
     constexpr std::size_t kFragmentBytes = std::size_t{48} * 1024;
     CompiledProgram program;
 
@@ -66,9 +66,9 @@ CompiledProgram chunking_program() {
     return program;
 }
 
-// Different vertex lengths share all fragment blocks and still reconstruct the original programs.
+// Different vertex lengths share the fragment block and still reconstruct the original programs.
 void test_stage_block_sharing() {
-    const auto first = chunking_program();
+    const auto first = block_program();
     auto second = first;
 
     second.vertex.push_back(0);
@@ -77,32 +77,32 @@ void test_stage_block_sharing() {
     const auto ka = shader_key("test", {"vertex a"});
     const auto kb = shader_key("test", {"vertex b"});
     const ShaderPackageEntry entries[] = {{ka, a}, {kb, b}};
-    const auto bytes = encode_shader_package("chunks", entries);
+    const auto bytes = encode_shader_package("blocks", entries);
     const auto fingerprint_size = archive_word(bytes, sizeof(std::uint64_t));
-    // Magic, fingerprint length and entry count precede the chunk count.
-    constexpr std::size_t kChunkCountWord = 3;
-    // Two vertices, four shared fragment blocks, shared empty compute and shared reflection.
-    constexpr std::uint64_t kExpectedChunks = 2 + 4 + 1 + 1;
+    // Magic, fingerprint length and entry count precede the block count.
+    constexpr std::size_t kBlockCountWord = 3;
+    // Two vertices, the shared fragment, the shared empty compute and the shared reflection.
+    constexpr std::uint64_t kExpectedBlocks = 2 + 1 + 1 + 1;
 
     CHECK(
-        archive_word(bytes, kChunkCountWord * sizeof(std::uint64_t) + fingerprint_size)
-        == kExpectedChunks
+        archive_word(bytes, kBlockCountWord * sizeof(std::uint64_t) + fingerprint_size)
+        == kExpectedBlocks
     );
     ShaderPackage package;
     std::string error;
 
-    CHECK(package.load(bytes, "chunks", error));
+    CHECK(package.load(bytes, "blocks", error));
     CHECK(package.find(ka) == a);
     CHECK(package.find(kb) == b);
 }
 
-// Partial section blocks do not relax entry-size, reference-count or archive-version validation.
+// Blocks do not relax entry-size, reference-count or archive-version validation.
 void test_stage_block_validation() {
-    const auto program = chunking_program();
+    const auto program = block_program();
     const auto value = encode_program(program);
-    const auto key = shader_key("test", {"chunk bounds"});
+    const auto key = shader_key("test", {"block bounds"});
     const ShaderPackageEntry entry{key, value};
-    const auto bytes = encode_shader_package("chunks", {&entry, 1});
+    const auto bytes = encode_shader_package("blocks", {&entry, 1});
     // Four header words surround the fingerprint; each index starts with three key words.
     constexpr std::size_t kHeaderWords = 4;
     constexpr std::size_t kSizeWord = 3;
@@ -115,25 +115,25 @@ void test_stage_block_validation() {
     ShaderPackage package;
     std::string error;
 
-    // The fixture uses the maximum permitted partial blocks, so one more reference is invalid.
+    // The fixture uses every section, the most an entry may have, so one more is invalid.
     for (const auto invalid : {std::uint64_t{0}, parts + 1}) {
         auto corrupt = bytes;
 
         overwrite_archive_word(corrupt, parts_at, invalid);
-        CHECK(!package.load(corrupt, "chunks", error));
+        CHECK(!package.load(corrupt, "blocks", error));
         CHECK(package.find(key).empty());
     }
 
     auto corrupt = bytes;
 
     overwrite_archive_word(corrupt, index + kSizeWord * sizeof(std::uint64_t), value.size() + 1);
-    CHECK(!package.load(corrupt, "chunks", error));
+    CHECK(!package.load(corrupt, "blocks", error));
     corrupt = bytes;
     // The last of eight magic bytes selects the layout version.
     constexpr std::size_t kFormatByte = 7;
 
     corrupt[kFormatByte] = '1';
-    CHECK(!package.load(corrupt, "chunks", error));
+    CHECK(!package.load(corrupt, "blocks", error));
 }
 
 // Opaque markers and impossible vector prefixes retain their original bytes without stage parsing.
@@ -252,7 +252,18 @@ void test_archive() {
 
     auto corrupt = bytes;
 
+    // The last block's own bytes are checked when it is read.
     corrupt.back() ^= 1;
+    CHECK(package.load(corrupt, "test compiler", error));
+    CHECK(package.find(key).empty());
+    corrupt = bytes;
+    // The dictionary starts after four header words, the fingerprint, this entry's five index words
+    // and block ids, and its own size and checksum.
+    constexpr std::size_t kWord = sizeof(std::uint64_t);
+    const std::size_t entry_at = 4 * kWord + archive_word(bytes, kWord);
+    const std::size_t parts = archive_word(bytes, entry_at + 4 * kWord);
+
+    corrupt[entry_at + (5 + parts + 2) * kWord] ^= 1;
     CHECK(!package.load(corrupt, "test compiler", error));
 
     // An archive cut short anywhere, from empty to one byte short, is rejected.

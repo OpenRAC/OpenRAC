@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Where the mobys a game draws with a camera of its own go (frontend/frame.cpp's pose_mobys), and
+// Where the mobys a game draws with a camera of its own go (frontend/moby_reader.h), and
 // where a tick's 2D path is split for its world. A moby the game drew with a wider tangent than the
 // frame's went into a texture (the vendor's screens, the page menus' widgets); the others were the
 // frame's, drawn in the world with the frame's camera (a menu's frame objects over the picture it
@@ -76,8 +76,8 @@ struct FrameZoom {
     return world_under_menu ? OwnCameraLayer::Screen : OwnCameraLayer::World;
 }
 
-// The bytes of the 2D path drawn before the world: those before its split (the world's marker, the
-// first VU1 program or the first render to a texture), or none under a menu, whose 2D (its picture
+// The bytes of the 2D path drawn before the world: those before its split (the world's place or
+// the first panel), or none under a menu, whose 2D (its picture
 // of the frame, its panels, wherever the level's terrain put its marker among them) all goes over
 // the world drawn under it.
 [[nodiscard]] inline std::size_t bytes_before_world(

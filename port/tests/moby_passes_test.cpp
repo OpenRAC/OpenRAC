@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Tests scene::kMobyPassSteps (scene/moby_passes.h): the mobys' colour passes write depth as the
+// Tests scene::kMobyPassSteps (polaris/features/scene/moby_passes.h): the mobys' colour passes write depth as the
 // GS's TEST 0x5360b does, so a near glow face hides the far ones (the parked ship's thrusters).
 
 #include <cstddef>
 #include <utility>
 
-#include "renderer/world/gs_pass.h"
-#include "scene/moby_passes.h"
+#include "polaris/features/scene/moby_passes.h"
+#include "polaris/features/world/gs_pass.h"
 #include "tests/check.h"
 
 namespace {
@@ -119,5 +119,6 @@ int main() {
     test_the_reference_is_the_moby_test();
     test_opaque_fragments_precede_blended_fragments();
     test_effect_alpha_split_bounds();
+
     return openrac::test::result();
 }

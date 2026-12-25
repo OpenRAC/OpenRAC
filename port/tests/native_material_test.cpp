@@ -4,7 +4,7 @@
 // A world quad's native material, from the C call to the renderer's state for it: the contract's
 // layout and enumerations (openrac/material.h), the checks and the native state the game thread
 // makes of it, the image read once into the tick's capture (game/common/frontend/
-// effect_material.h), and what EffectRenderer sets for that capture (renderer/effects/
+// effect_material.h), and what EffectRenderer sets for that capture (polaris/features/effects/
 // effect_state.h, translate_blend, TexturePool::ui_image). Expected values are the GS blend
 // formula (A - B) C + D written out, and arithmetic. older_passes and older_state are
 // characterisations of what EffectRenderer read from a quad's GS words before native materials
@@ -18,22 +18,25 @@
 
 #include "game/common/frontend/effect_material.h"
 #include "game/common/frontend/ui_images.h"
+#include "gs_tests.h"
+#include "gs_words.h"
 #include "openrac/game_host.h"
-#include "renderer/direct/direct.h"
-#include "renderer/effects/effect_state.h"
-#include "renderer/gl/gl.h"
-#include "renderer/textures/texture.h"
-#include "renderer/textures/texture_pool.h"
-#include "renderer_gif_builder.h"
+#include "polaris/assets/textures/texture.h"
+#include "polaris/assets/textures/texture_pool.h"
+#include "polaris/features/direct/direct.h"
+#include "polaris/features/effects/effect_state.h"
 #include "tests/check.h"
+#include "tests/gl_calls/gl_calls.h"
 
 namespace {
 
 using namespace openrac::renderer;
-using openrac::frontend::capture_material_quad;
+using openrac::frontend::capture_quad;
 using openrac::frontend::effect_state;
 using openrac::frontend::UiImageCache;
 using openrac::test::alpha_reg;
+using openrac::test::alpha_test_from_gs;
+using openrac::test::translate_blend;
 
 // The GS blend's operands (ALPHA's A, B and D, then C).
 constexpr std::uint8_t kCs = 0, kCd = 1, kZero = 2;
@@ -79,12 +82,6 @@ Blend blend_of(const openrac_material& material) {
     return state ? state->blend : Blend{};
 }
 
-// Whether two GL blends set the same factors, equation, constant and shader weight.
-bool same_gl(const GlBlend& a, const GlBlend& b) {
-    return a.src == b.src && a.dst == b.dst && a.equation == b.equation && a.constant == b.constant
-           && a.source_scale == b.source_scale && a.fix == b.fix && a.exact == b.exact;
-}
-
 // The game memory of the tests: an 8-bit 2 x 2 image at kPixels with a 256-colour palette at
 // kPalette, entry i the colour (i, 2i, 3i, 0x80) in the game's stored order.
 std::vector<std::uint8_t> synthetic_ram() {
@@ -111,10 +108,11 @@ std::vector<std::uint8_t> synthetic_ram() {
 }
 
 // A textured quad over the synthetic image, with `material`.
-openrac_game_material_quad image_quad(const openrac_material& material) {
-    openrac_game_material_quad quad{};
+openrac_game_quad image_quad(const openrac_material& material) {
+    openrac_game_quad quad{};
 
     quad.material = material;
+    quad.flags = OPENRAC_QUAD_IMAGE;
     quad.image.pixels = kPixels;
     quad.image.palette = kPalette;
     quad.image.width = 2;
@@ -145,7 +143,6 @@ std::array<std::uint8_t, 4> texel(const Rgba8Image& image, std::size_t index) {
 // The contract's sizes, and its enumerations as the renderer's (no translation table between).
 void test_the_contract_matches_the_renderer_values() {
     static_assert(sizeof(openrac_material) == 16);
-    static_assert(sizeof(openrac_game_material_quad) == 156);
     CHECK(OPENRAC_MATERIAL_WEIGHT_DEST_ALPHA == static_cast<int>(BlendWeight::DestinationAlpha));
     CHECK(OPENRAC_MATERIAL_WEIGHT_CONSTANT == static_cast<int>(BlendWeight::Constant));
     CHECK(OPENRAC_MATERIAL_TEST_GREATER_EQUAL == static_cast<int>(Compare::GreaterEqual));
@@ -201,15 +198,18 @@ void test_destination_alpha_layers_keep_their_weight() {
         const Blend gs = blend_from_gs(gs::Alpha::decode(layer.alpha));
 
         CHECK(native == gs);
-        CHECK(same_gl(translate_blend(native), translate_blend(gs)));
+        CHECK(translate_blend(native) == translate_blend(gs));
     }
 
-    const GlBlend over = translate_blend(blend_of(blended({1, 0, -1, 1}, kDest)));
+    const GpuBlend over = translate_blend(blend_of(blended({1, 0, -1, 1}, kDest)));
 
-    CHECK(over.src == openrac::gl::GL_DST_ALPHA && over.dst == openrac::gl::GL_ONE_MINUS_DST_ALPHA);
-    const GlBlend added = translate_blend(blend_of(blended({1, 0, 0, 1}, kDest)));
+    CHECK(
+        over.mix.source == gpu::Factor::TargetAlpha
+        && over.mix.target == gpu::Factor::OneMinusTargetAlpha
+    );
+    const GpuBlend added = translate_blend(blend_of(blended({1, 0, 0, 1}, kDest)));
 
-    CHECK(added.src == openrac::gl::GL_DST_ALPHA && added.dst == openrac::gl::GL_ONE);
+    CHECK(added.mix.source == gpu::Factor::TargetAlpha && added.mix.target == gpu::Factor::One);
     // Cd (Ad + 1) - Cs Ad has a term past GL's factors: drawn approximately, and said so.
     CHECK(!translate_blend(blend_of(blended({-1, 0, 1, 1}, kDest))).exact);
     // A blend by the source alpha's weight takes the medium's in-scattering; one by Ad does too.
@@ -312,18 +312,21 @@ void test_tests_writes_and_sampling_become_native_state() {
     CHECK((s->depth == DepthTest{true, DepthCompare::Greater}) && s->depth_write);
     CHECK(s->colour_writes == kWriteAlpha && s->combine == TextureCombine::Decal);
     CHECK(!s->texture_alpha && s->linear_mag && !s->linear_min && !s->repeat_s && s->repeat_t);
-    const EffectGlState gl = effect_gl_state(*s);
+    const EffectGpuState gl = effect_gpu_state(*s);
 
     CHECK(gl.blend && gl.inscatter && gl.tcc == 0 && gl.tfx == 1);
-    CHECK(gl.mag_filter == openrac::gl::GL_LINEAR && gl.min_filter == openrac::gl::GL_NEAREST);
-    CHECK(gl.depth_function == openrac::gl::GL_GREATER && !gl.repeat_s && gl.repeat_t);
+    CHECK(
+        gl.mag_filter == openrac::renderer::gpu::Filter::Linear
+        && gl.min_filter == openrac::renderer::gpu::Filter::Nearest
+    );
+    CHECK(gl.depth == openrac::renderer::gpu::Compare::Greater && !gl.repeat_s && gl.repeat_t);
     // ALWAYS is no test at all; a depth not tested still writes, through GL's ALWAYS.
     m.alpha_test = OPENRAC_MATERIAL_TEST_ALWAYS;
     m.depth_test = OPENRAC_MATERIAL_DEPTH_ALWAYS;
     const std::optional<EffectState> plain = effect_state(m);
 
     CHECK(plain && plain->alpha_test == AlphaTest{} && !plain->depth.enabled);
-    CHECK(plain && effect_gl_state(*plain).depth_function == openrac::gl::GL_ALWAYS);
+    CHECK(plain && effect_gpu_state(*plain).depth == openrac::renderer::gpu::Compare::Always);
 }
 
 // Every field past its range is refused, and its quad is left to the caller with nothing added
@@ -355,7 +358,7 @@ void test_out_of_range_materials_are_refused() {
     // Each refused material leaves no quad and reads no image.
     for (const openrac_material& material : bad) {
         CHECK(!effect_state(material).has_value());
-        CHECK(!capture_material_quad(image_quad(material), lookup, quads, images));
+        capture_quad(image_quad(material), lookup, quads, images);
     }
 
     CHECK(quads.empty() && images.empty() && looked == 0);
@@ -424,10 +427,10 @@ void test_the_image_is_kept_as_it_was_at_the_call() {
     };
     std::vector<EffectQuad> quads;
     std::vector<UiImage> images;
-    const openrac_game_material_quad quad = image_quad(blended({1, 0, -1, 1}, 0));
+    const openrac_game_quad quad = image_quad(blended({1, 0, -1, 1}, 0));
 
-    CHECK(capture_material_quad(quad, lookup, quads, images));
-    CHECK(capture_material_quad(quad, lookup, quads, images));
+    capture_quad(quad, lookup, quads, images);
+    capture_quad(quad, lookup, quads, images);
     // Two quads of one image share it.
     CHECK(quads.size() == 2 && images.size() == 1);
 
@@ -436,8 +439,7 @@ void test_the_image_is_kept_as_it_was_at_the_call() {
         return;
     }
 
-    CHECK(quads[0].native && quads[0].image == 1 && quads[1].image == 1 && quads[0].id == 7);
-    CHECK(quads[0].tex0 == 0 && quads[0].uploads < 0 && !quads[0].registers);
+    CHECK(quads[0].image == 1 && quads[1].image == 1 && quads[0].id == 7);
     const UiImage first = images[0];
     const std::array<std::uint8_t, 4> one{1, 2, 3, 0x80};  // index 1's colour (synthetic_ram)
 
@@ -447,7 +449,7 @@ void test_the_image_is_kept_as_it_was_at_the_call() {
     std::vector<EffectQuad> next_quads;
     std::vector<UiImage> next_images;
 
-    CHECK(capture_material_quad(quad, lookup, next_quads, next_images));
+    capture_quad(quad, lookup, next_quads, next_images);
     CHECK(next_images.size() == 1 && next_images[0].hash != first.hash);
     const std::array<std::uint8_t, 4> nine{9, 18, 27, 0x80};
 
@@ -469,28 +471,30 @@ void test_an_untextured_quad_reads_no_image() {
     std::vector<EffectQuad> quads;
     std::vector<UiImage> images;
 
-    CHECK(capture_material_quad(image_quad(m), lookup, quads, images));
+    capture_quad(image_quad(m), lookup, quads, images);
     CHECK(looked == 0 && images.empty() && quads.size() == 1);
-    CHECK(!quads.empty() && quads[0].native && quads[0].untextured && quads[0].image == 0);
+    CHECK(!quads.empty() && quads[0].untextured && quads[0].image == 0);
     CHECK(!quads.empty() && quads[0].state.blend == Blend::of(BlendMode::Add));
 }
 
-// An image the cache cannot read (past game memory) leaves the quad to the caller's older way.
-void test_an_unreadable_image_leaves_the_quad_to_the_caller() {
+// An image the cache cannot read (past game memory) leaves the quad to what its texture word names.
+void test_an_unreadable_image_leaves_the_texture_word() {
     const std::vector<std::uint8_t> ram = synthetic_ram();
     UiImageCache cache;
 
     const openrac::frontend::EffectImageLookup lookup = [&](const openrac_game_ui_image& image) {
         return cache.find(ram, image);
     };
-    openrac_game_material_quad quad = image_quad(blended({1, 0, -1, 1}, 0));
+    openrac_game_quad quad = image_quad(blended({1, 0, -1, 1}, 0));
 
     quad.image.pixels = static_cast<std::uint32_t>(kRamBytes) * 2;
+    quad.texture = 0x1234;
     std::vector<EffectQuad> quads;
     std::vector<UiImage> images;
 
-    CHECK(!capture_material_quad(quad, lookup, quads, images));
-    CHECK(quads.empty() && images.empty());
+    capture_quad(quad, lookup, quads, images);
+    CHECK(images.empty() && quads.size() == 1);
+    CHECK(!quads.empty() && quads[0].image == 0 && quads[0].texture == 0x1234);
 }
 
 // A captured quad reaches EffectRenderer's state: the pool's texture holds the capture's pixels,
@@ -512,7 +516,7 @@ void test_a_captured_quad_draws_as_its_gs_twin() {
     std::vector<EffectQuad> quads;
     std::vector<UiImage> images;
 
-    CHECK(capture_material_quad(image_quad(m), lookup, quads, images));
+    capture_quad(image_quad(m), lookup, quads, images);
 
     // The checks below read the capture.
     if (quads.size() != 1 || images.size() != 1 || !images[0].image) {
@@ -539,11 +543,11 @@ void test_a_captured_quad_draws_as_its_gs_twin() {
     const EffectState& state = quads[0].state;
 
     CHECK(state == twin);
-    CHECK(same_gl(translate_blend(state.blend), translate_blend(gs::Alpha::decode(alpha))));
-    const EffectGlState gl = effect_gl_state(state);
+    CHECK(translate_blend(state.blend) == translate_blend(gs::Alpha::decode(alpha)));
+    const EffectGpuState gl = effect_gpu_state(state);
 
     CHECK(gl.blend && gl.inscatter && gl.tcc == 1 && gl.tfx == 0 && !gl.repeat_s && !gl.repeat_t);
-    CHECK(gl.depth_function == openrac::gl::GL_GEQUAL);
+    CHECK(gl.depth == openrac::renderer::gpu::Compare::GreaterEqual);
     const EffectPasses passes =
         effect_passes(state.alpha_test, state.depth_write, state.colour_writes, true);
     const EffectPasses before = older_passes(gs::Test::decode(test), true, true);
@@ -565,7 +569,7 @@ int main() {
     test_a_write_mask_limits_every_pass();
     test_the_image_is_kept_as_it_was_at_the_call();
     test_an_untextured_quad_reads_no_image();
-    test_an_unreadable_image_leaves_the_quad_to_the_caller();
+    test_an_unreadable_image_leaves_the_texture_word();
     test_a_captured_quad_draws_as_its_gs_twin();
 
     return openrac::test::result();

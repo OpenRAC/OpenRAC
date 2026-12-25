@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Tests the Vulkan backend's SPIR-V cache (renderer/vulkan/cache/spirv_cache_file.h, R-12): a
+// Tests the Vulkan backend's SPIR-V cache (polaris/backends/vulkan/cache/spirv_cache_file.h, R-12): a
 // program taken from the cache is the program glslang makes, word for word and field for field; the
 // cache's file reads back its entries; and a file cut short, with a byte changed, made by another
 // compiler, or an entry whose key matches but whose text does not, gives nothing, so the program is
@@ -23,17 +23,17 @@
 #include <system_error>
 #include <vector>
 
-#include "renderer/vulkan/cache/spirv_cache_file.h"
-#include "renderer/vulkan/pipelines/shader_compiler.h"
+#include "polaris/backends/vulkan/cache/spirv_cache_file.h"
+#include "polaris/backends/vulkan/pipelines/shader_compiler.h"
 #include "tests/check.h"
 
 namespace {
 
 namespace fs = std::filesystem;
-using openrac::vkgl::CacheFileState;
-using openrac::vkgl::CompiledProgram;
-using openrac::vkgl::SpirvCache;
-using openrac::vkgl::SpirvCacheEntry;
+using openrac::CacheFileState;
+using openrac::vk::CompiledProgram;
+using openrac::vk::SpirvCache;
+using openrac::vk::SpirvCacheEntry;
 
 // A vertex stage that feeds a colour and a position.
 constexpr std::string_view kVertex = R"(#version 410 core
@@ -102,7 +102,7 @@ bool same_program(const CompiledProgram& a, const CompiledProgram& b) {
         const auto& x = a.uniforms[n];
         const auto& y = b.uniforms[n];
 
-        same = x.name == y.name && x.gl_type == y.gl_type && x.offset == y.offset
+        same = x.name == y.name && x.type == y.type && x.offset == y.offset
                && x.array_size == y.array_size && x.array_stride == y.array_stride
                && x.sampler == y.sampler && x.binding == y.binding && x.kind == y.kind;
     }
@@ -125,7 +125,7 @@ bool same_program(const CompiledProgram& a, const CompiledProgram& b) {
     for (std::size_t n = 0; same && n < a.attributes.size(); ++n) {
         same = a.attributes[n].name == b.attributes[n].name
                && a.attributes[n].location == b.attributes[n].location
-               && a.attributes[n].gl_type == b.attributes[n].gl_type;
+               && a.attributes[n].type == b.attributes[n].type;
     }
 
     return same;
@@ -148,10 +148,10 @@ void test_a_program_from_the_cache_is_the_program_compiled() {
         CompiledProgram decoded;
         std::string log;
 
-        CHECK(openrac::vkgl::compile_program(kVertex, fragment, fresh, log));
-        CHECK(openrac::vkgl::compile_program(kVertex, fragment, again, log));
+        CHECK(openrac::vk::compile_program(kVertex, fragment, fresh, log));
+        CHECK(openrac::vk::compile_program(kVertex, fragment, again, log));
         CHECK(!fresh.vertex.empty() && !fresh.fragment.empty() && !fresh.uniforms.empty());
-        CHECK(openrac::vkgl::decode_program(openrac::vkgl::encode_program(fresh), decoded));
+        CHECK(openrac::vk::decode_program(openrac::vk::encode_program(fresh), decoded));
         CHECK(same_program(fresh, again));
         CHECK(same_program(fresh, decoded));
     }
@@ -160,7 +160,7 @@ void test_a_program_from_the_cache_is_the_program_compiled() {
     CompiledProgram decoded;
     std::string log;
 
-    CHECK(openrac::vkgl::compile_program({}, {}, compute, log, kCompute));
+    CHECK(openrac::vk::compile_program({}, {}, compute, log, kCompute));
     CHECK(!compute.compute.empty() && !compute.storage.empty());
     CHECK(compute.storage.size() == 2);
 
@@ -169,7 +169,7 @@ void test_a_program_from_the_cache_is_the_program_compiled() {
         CHECK(block.read_only == (block.name == "Steps"));
     }
 
-    CHECK(openrac::vkgl::decode_program(openrac::vkgl::encode_program(compute), decoded));
+    CHECK(openrac::vk::decode_program(openrac::vk::encode_program(compute), decoded));
     CHECK(same_program(compute, decoded));
 }
 
@@ -178,14 +178,14 @@ void test_a_damaged_encoding_is_not_a_program() {
     CompiledProgram program;
     std::string log;
 
-    CHECK(openrac::vkgl::compile_program({}, {}, program, log, kCompute));
-    std::vector<char> bytes = openrac::vkgl::encode_program(program);
+    CHECK(openrac::vk::compile_program({}, {}, program, log, kCompute));
+    std::vector<char> bytes = openrac::vk::encode_program(program);
     CompiledProgram decoded;
     std::vector<char> shorter(bytes.begin(), bytes.end() - 1);
 
-    CHECK(!openrac::vkgl::decode_program(shorter, decoded));
+    CHECK(!openrac::vk::decode_program(shorter, decoded));
     bytes.push_back('\0');
-    CHECK(!openrac::vkgl::decode_program(bytes, decoded));
+    CHECK(!openrac::vk::decode_program(bytes, decoded));
 }
 
 // Returns entry `n` of the file tests: its key, check, length and value derived from `n`.

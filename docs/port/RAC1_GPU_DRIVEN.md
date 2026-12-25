@@ -1,13 +1,12 @@
 # Vulkan GPU rendering
 
 Vulkan uses compute instance culling, shared geometry/materials and indirect
-batching for terrain, ties, shrubs, mobys and modern shadows. OpenGL/ES keep
-CPU visibility and direct draws. Sky, sprites, particles and stencil shadows
-keep their existing renderers.
+batching for terrain, ties, shrubs, mobys and modern shadows. Sky, sprites, particles and stencil
+shadows keep their existing renderers.
 
-See the [lighting guide](../../port/enhanced/lighting/README.md) for setup,
-[probe GI](../../port/enhanced/docs/RAC1_PROBE_GI.md) for light sampling and
-[sun shadows](../../port/enhanced/docs/RAC1_SUN_SHADOW.md) for map generation.
+See the [lighting guide](../../port/polaris/enhanced/lighting/README.md) for setup,
+[probe GI](../../port/polaris/enhanced/docs/RAC1_PROBE_GI.md) for light sampling and
+[sun shadows](../../port/polaris/enhanced/docs/RAC1_SUN_SHADOW.md) for map generation.
 
 ## Submission and lifetime
 
@@ -131,7 +130,6 @@ need startup or scene reload.
 | `OPENRAC_SHADOW_LAYER_REFERENCE=1` | Per-layer shadow buckets |
 | `OPENRAC_OPAQUE_COLOUR_BATCH_OFF=1` | Per-layer opaque colour |
 | `OPENRAC_OPAQUE_SPECIALISE_OFF=1` | Combined/general colour shaders |
-| `OPENRAC_VK_EFFECT_UPLOAD_REUSE_OFF=1` | Uncached effect uploads |
 | `OPENRAC_VK_PARTICLE_TEXTURE_REUSE_OFF=1` | Per-particle texture resolution |
 | `OPENRAC_SHADOW_GATHER_OFF=1` | Scalar shadow texel fetches |
 | `OPENRAC_SUN_RECEIVER_CULL_OFF=1` | Square cascade culling |
@@ -217,9 +215,9 @@ See [debugging](DEBUGGING.md) for frame dumps, GPU labels and profiling tools.
 
 | System | Main source |
 | --- | --- |
-| Scene passes, batching and geometry | [level_renderer.cpp](../../port/scene/level_renderer.cpp) |
-| GPU instance pages and indirect commands | [gpu_draw.inc](../../port/renderer/vulkan/draw/gpu_draw.inc) |
-| Material tables and texture descriptors | [gpu_materials.inc](../../port/renderer/vulkan/draw/gpu_materials.inc) |
-| Vulkan state and submission | [vkgl_internal.h](../../port/renderer/vulkan/vkgl_internal.h), [vkgl_commands.cpp](../../port/renderer/vulkan/commands/vkgl_commands.cpp) |
-| Early lighting and surface reconstruction | [early_lighting.cpp](../../port/enhanced/viewer/early_lighting.cpp), [shaders](../../port/enhanced/viewer/shaders/early_lighting.comp) |
-| GTAO evaluation and depth ownership | [gtao.cpp](../../port/enhanced/renderer/gtao.cpp), [compute shader](../../port/enhanced/renderer/shaders/gtao_evaluate.comp) |
+| Scene passes, batching and geometry | [level_layer_draw.cpp](../../port/polaris/features/scene/level_layer_draw.cpp), [level_group_draw.cpp](../../port/polaris/features/scene/level_group_draw.cpp) |
+| GPU instance pages and indirect commands | [gpu_draw.inc](../../port/polaris/backends/vulkan/draw/gpu_draw.inc) |
+| Material tables and texture descriptors | [gpu_materials.inc](../../port/polaris/backends/vulkan/draw/gpu_materials.inc) |
+| Vulkan state and submission | [vk_internal.h](../../port/polaris/backends/vulkan/vk_internal.h), [vk_submit.cpp](../../port/polaris/backends/vulkan/commands/vk_submit.cpp) |
+| Early lighting and surface reconstruction | [early_lighting.cpp](../../port/polaris/enhanced/viewer/early_lighting.cpp), [shaders](../../port/polaris/enhanced/viewer/shaders/early_lighting.comp) |
+| GTAO evaluation and depth ownership | [gtao.cpp](../../port/polaris/enhanced/renderer/gtao.cpp), [compute shader](../../port/polaris/enhanced/renderer/shaders/gtao_evaluate.comp) |

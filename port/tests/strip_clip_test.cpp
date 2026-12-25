@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Checks clip_strip_triangle (renderer/effects/strip_clip.h) against the rules of rac1's strip
+// Checks clip_strip_triangle (polaris/features/effects/strip_clip.h) against the rules of rac1's strip
 // program: drawn whole, dropped, or cut at the planes, with the colour cut to whole numbers. Also
 // checks clip_quad_near, the port's near cut of effect quads.
 
@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "check.h"
-#include "renderer/effects/strip_clip.h"
+#include "polaris/features/effects/strip_clip.h"
 
 namespace {
 

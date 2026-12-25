@@ -2,7 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Tests that the Vulkan backend opens and presents with each presentation extension of R-09
-// switched off (vkgl::Config's present_id, present_wait and fifo_latest_ready; docs/port/
+// switched off (vk::Config's present_id, present_wait and fifo_latest_ready; docs/port/
 // RENDER_PERF.md "R-09"), and that what it says of the presents' timing follows: no present is
 // known without a swapchain, and the calls that ask never block. With present-timing on, as the
 // registry's tests switch it.
@@ -18,14 +18,14 @@
 #include <string>
 
 #include "common/log.h"
-#include "renderer/settings/render_opt.h"
-#include "renderer/vulkan/vkgl.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/settings/render_opt.h"
 #include "tests/check.h"
 #include "tests/renderer_gl_context.h"
 
 namespace {
 
-namespace vkgl = openrac::vkgl;
+namespace vk = openrac::vk;
 namespace render_opt = openrac::renderer::render_opt;
 
 // The default framebuffer's size without a window, and the frames each opening presents.
@@ -56,7 +56,7 @@ constexpr std::array<Allowed, 5> kOpenings = {{
 // Tests that the backend opens as `allowed` says, presents kFrames frames, and reports no present
 // time it cannot know; returns false when Vulkan does not open at all.
 bool test_opens_and_presents(const Allowed& allowed) {
-    vkgl::Config config;
+    vk::Config config;
 
     config.width = kSide;
     config.height = kSide;
@@ -66,26 +66,26 @@ bool test_opens_and_presents(const Allowed& allowed) {
     std::string error;
 
     // No Vulkan here: nothing to open, for this way or any other.
-    if (!vkgl::open(config, error)) {
+    if (!vk::open(config, error)) {
         std::printf("%s: Vulkan unavailable: %s\n", allowed.name, error.c_str());
         return false;
     }
 
-    const std::uint64_t before = vkgl::submission_counters().frames_presented;
+    const std::uint64_t before = vk::submission_counters().frames_presented;
 
     // Each frame shown, and the timing asked after it, as the frontend's pacer would.
     for (int frame = 0; frame < kFrames; ++frame) {
-        vkgl::present();
-        const vkgl::PresentTiming timing = vkgl::present_timing();
+        vk::present();
+        const vk::PresentTiming timing = vk::present_timing();
 
         CHECK(!timing.supported);
         CHECK(!timing.known);
     }
 
-    CHECK(vkgl::submission_counters().frames_presented - before == kFrames);
-    CHECK(!vkgl::wait_for_present(std::chrono::milliseconds(1)));
-    CHECK(vkgl::submission_counters().validation_errors == 0);
-    vkgl::close();
+    CHECK(vk::submission_counters().frames_presented - before == kFrames);
+    CHECK(!vk::wait_for_present(std::chrono::milliseconds(1)));
+    CHECK(vk::submission_counters().validation_errors == 0);
+    vk::close();
     std::printf("%s: opened and presented %d frames\n", allowed.name, kFrames);
 
     return true;

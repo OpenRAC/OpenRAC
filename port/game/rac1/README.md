@@ -128,7 +128,7 @@ is logged through the mod interface's `log` and left out.
 
 ## Configuration
 
-Trace and debug switches read through `openrac/host_env.h`: `OPENRAC_UI_LOG`, `OPENRAC_UI_SKIP`,
+Trace and debug switches read through `openrac/host_env.h`: `OPENRAC_UI_LOG`,
 `OPENRAC_DIRECT`, `OPENRAC_CAMERA`, `OPENRAC_COLL_CHECK`, `OPENRAC_COLL_CHECK_PRINT`,
 `OPENRAC_COLL_TRACE`, `OPENRAC_HIT_LOG`, `OPENRAC_ITEMS_DEBUG`, `OPENRAC_SOUND_LOG`,
 `OPENRAC_ANIM_TRACE` and `OPENRAC_TRACE_WAD`; see [DEBUGGING.md](../../../docs/port/DEBUGGING.md).

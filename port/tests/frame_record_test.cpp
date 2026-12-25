@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The frame recorder's data (renderer/frame/frame_record.h, docs/port/FRAME_RECORDER.md): a
+// The frame recorder's data (polaris/core/frame/frame_record.h, docs/port/FRAME_RECORDER.md): a
 // recorded frame keeps its call order with no DMA data at all; anchors find their place among a
 // display list's tags; the recording a list was built with is found again when the list is drawn a
 // tick late or sent again, and a place the list never reached drops its commands.
@@ -14,7 +14,8 @@
 #include <vector>
 
 #include "check.h"
-#include "renderer/frame/frame_record.h"
+#include "polaris/core/frame/frame_record.h"
+#include "standalone_recording.h"
 
 using namespace openrac::renderer;
 
@@ -40,7 +41,7 @@ void order_without_dma() {
     recorder.push(op(FrameOp::UiItem, 0));
     recorder.push(op(FrameOp::Fill));
     recorder.close();
-    const FrameRecording* r = recorder.latest_unanchored();
+    const FrameRecording* r = openrac::test::standalone_recording(recorder);
 
     CHECK(r != nullptr);
 
@@ -171,7 +172,7 @@ void screen_effects_kept() {
     soften.strength = 0x80;
     recorder.push_screen_effect(soften);
     recorder.close();
-    const FrameRecording* r = recorder.latest_unanchored();
+    const FrameRecording* r = openrac::test::standalone_recording(recorder);
 
     CHECK(r != nullptr);
 
@@ -497,21 +498,21 @@ void test_owned_empty_build_blocks_standalone_fallback() {
 
     recorder.push(op(FrameOp::Fill));
     recorder.close();
-    CHECK(recorder.latest_unanchored() != nullptr);
+    CHECK(openrac::test::standalone_recording(recorder) != nullptr);
     recorder.begin_list(kRoot);
     recorder.close();
     const std::uint32_t tags[]{kRoot};
 
-    CHECK(recorder.latest_unanchored() == nullptr);
+    CHECK(openrac::test::standalone_recording(recorder) == nullptr);
     CHECK(recorder.match(kRoot, tags) == nullptr);
     recorder.push(op(FrameOp::Fill));
     recorder.close();
     CHECK(recorder.match(kRoot, tags) != nullptr);
-    CHECK(recorder.latest_unanchored() == nullptr);
+    CHECK(openrac::test::standalone_recording(recorder) == nullptr);
     recorder.reset();
     recorder.push(op(FrameOp::Clear));
     recorder.close();
-    CHECK(recorder.latest_unanchored() != nullptr);
+    CHECK(openrac::test::standalone_recording(recorder) != nullptr);
 }
 
 // The depth fills' values: the letterbox bars' 24-bit depth, and the 24 bits of a Z24 buffer.
@@ -621,7 +622,7 @@ void screen_size() {
     recorder.close();
     recorder.push(op(FrameOp::Fill));
     recorder.close();
-    const FrameRecording* r = recorder.latest_unanchored();
+    const FrameRecording* r = openrac::test::standalone_recording(recorder);
 
     CHECK(r != nullptr && r->commands.size() == 1 && r->commands[0].screen_height == 416.0f);
     recorder.reset();
@@ -674,7 +675,7 @@ void views() {
     recorder.push(op(FrameOp::World, 0x0F));
     recorder.view_begin(2, {0.0f, 0.0f, 256.0f, 224.0f});
     recorder.close();
-    const FrameRecording* r = recorder.latest_unanchored();
+    const FrameRecording* r = openrac::test::standalone_recording(recorder);
 
     CHECK(r != nullptr);
 
@@ -700,7 +701,7 @@ void views() {
     // The next recording has none: a full-screen frame.
     recorder.push(op(FrameOp::World, 0x0F));
     recorder.close();
-    r = recorder.latest_unanchored();
+    r = openrac::test::standalone_recording(recorder);
     CHECK(r != nullptr && r->views.empty());
 }
 
@@ -872,7 +873,7 @@ void test_screen_effect_rollover() {
 
     CHECK(recorder.open().commands.front().index == 0);
     CHECK(recorder.open().screen_effects.front() == glow);
-    const FrameRecording* previous = recorder.latest_unanchored();
+    const FrameRecording* previous = openrac::test::standalone_recording(recorder);
 
     CHECK(previous != nullptr);
 
@@ -924,7 +925,6 @@ void test_submitted_views_exclude_unreachable_worlds() {
     CHECK(recording.views[2].has_world && recording.views[2].layers == 8);
     // A fully cut list keeps old pictures, not a new full-screen world.
     CHECK(recording.resolve_views({}));
-    CHECK(recording.has_split_world());
     CHECK(!recording.views[0].has_world && !recording.views[2].has_world);
 }
 
@@ -1098,14 +1098,13 @@ void test_view_effect_context_contract() {
     FrameRecording recording = recorder.open();
 
     CHECK(recording.resolve_views(submitted_commands(recording, {})));
-    CHECK(recording.validate_view_effect_context({true, false, false}));
-    CHECK(!recording.validate_view_effect_context({false, false, false}));
-    CHECK(!recording.validate_view_effect_context({true, true, false}));
-    CHECK(!recording.validate_view_effect_context({true, false, true}));
+    CHECK(recording.validate_view_effect_context({true, false}));
+    CHECK(!recording.validate_view_effect_context({false, false}));
+    CHECK(!recording.validate_view_effect_context({true, true}));
     recorder.reset();
     // An unscoped effect remains valid with the legacy 2D stream.
     recorder.push_screen_effect(glow);
-    CHECK(recorder.open().validate_view_effect_context({false, true, true}));
+    CHECK(recorder.open().validate_view_effect_context({false, true}));
 }
 
 // Checks that a capture taken early matches the open recording and keeps the recorder's serials.

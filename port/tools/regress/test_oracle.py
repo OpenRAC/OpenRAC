@@ -98,11 +98,18 @@ class Compare(unittest.TestCase):
         self.assertEqual([p["found"] for p in parts], [True, False])
         self.assertEqual(parts[0]["moved"], -52)
 
+    def route(self, run: Path) -> Path:
+        """The folder of a route in RUN, with the lists of its second play."""
+        route = run / "route"
+        route.mkdir()
+        oracle.lists_dir(route).mkdir(parents=True)
+        (oracle.lists_dir(route) / oracle.STREAM).write_bytes(b"ORLSTRM1")
+        return route
+
     def test_a_route_without_a_model_picture_says_so(self):
         with tempfile.TemporaryDirectory() as d:
-            route = Path(d)
+            route = self.route(Path(d))
             self.pictures(route, (8, 8, 39, 39), (4, 4, 19, 19))
-            (route / oracle.STREAM).write_bytes(b"ORLSTRM1")
             (route / "gs").mkdir()
             # The port's shot 10 goes with the model's tick 10 or 11.
             model_tick = 11
@@ -119,9 +126,8 @@ class Compare(unittest.TestCase):
 
     def test_a_tick_that_drew_nothing_is_black(self):
         with tempfile.TemporaryDirectory() as d:
-            route = Path(d)
+            route = self.route(Path(d))
             Image.new("RGB", (64, 48)).save(route / "port_10.png")
-            (route / oracle.STREAM).write_bytes(b"ORLSTRM1")
             (route / "gs").mkdir()
             Image.new("RGB", (64, 48), (90, 90, 90)).save(route / "gs" / "gs_11.ppm")
             (route / "gs" / "ticks.jsonl").write_text(
@@ -129,29 +135,6 @@ class Compare(unittest.TestCase):
                 + json.dumps({"tick": 11, "level": 1, "primitives": 3, "ms": 1.0, "picture": "gs_11.ppm"}) + "\n")
             result = oracle.compare_route(route, None)[0]
             self.assertEqual((result["lag"], result["overlap"]), (0, 1.0))
-
-
-@unittest.skipIf(Image is None, "needs Pillow")
-class Native(unittest.TestCase):
-    def test_a_moved_panel_is_found_and_sharper_text_is_not(self):
-        with tempfile.TemporaryDirectory() as d:
-            native, replay = Path(d) / "n", Path(d) / "r"
-            native.mkdir(), replay.mkdir()
-            for folder, x, text in ((native, 60, (255, 255, 255)), (replay, 40, (230, 230, 230))):
-                for tick in (10, 20):
-                    im = Image.new("RGB", (160, 96))
-                    ImageDraw.Draw(im).rectangle((10, 10, 30, 14), fill=text)  # the same text
-                    ImageDraw.Draw(im).rectangle((x if tick == 20 else 40, 50, (x if tick == 20 else 40) + 30, 80),
-                                                 fill=(40, 80, 200))
-                    im.save(folder / f"port_{tick}.png")
-            results = oracle.compare_native(native, replay)
-        self.assertEqual([r["tick"] for r in results], [10, 20])
-        self.assertEqual(results[0]["parts"], [])
-        self.assertTrue(results[1]["parts"])
-        boxes = [p["box"] for p in results[1]["parts"]]  # where it was and where it is
-        self.assertLess(min(b[0] for b in boxes), 45)
-        self.assertGreater(max(b[2] for b in boxes), 85)
-        self.assertIn("1 of 2 shots", oracle.native_table("r", results))
 
 
 class Run(unittest.TestCase):
@@ -172,7 +155,10 @@ class Run(unittest.TestCase):
         self.assertEqual(env["OPENRAC_SHOT_FROM"], "1800")
         self.assertIn("terrain", env["OPENRAC_HIDE_PASSES"])
         self.assertNotIn("effects", env["OPENRAC_HIDE_PASSES"])
-        self.assertEqual(env["OPENRAC_UI_REPLAY"], "1")  # the model needs the game's 2D packets
+        self.assertNotIn("OPENRAC_LIST_STREAM", env)
+        lists = oracle.lists_env(env)
+        self.assertEqual(lists["OPENRAC_SHOT"], "50:port_")
+        self.assertEqual(lists["OPENRAC_LIST_STREAM"], oracle.STREAM)
 
     def test_quads_are_left_out_only_where_the_model_cannot_draw_them(self):
         self.assertEqual(oracle.run_env(50, 0, game="rac2-ntsc")["OPENRAC_EFFECT_QUADS_OFF"], "1")
@@ -189,12 +175,6 @@ class Run(unittest.TestCase):
             (run / "route").mkdir()
             self.assertEqual(oracle.program(run / "route"), disc / "SCUS_123.45")
             self.assertIsNone(oracle.program(Path(d) / "nowhere" / "route"))
-
-    def test_a_native_run_takes_shots_only(self):
-        env = oracle.run_env(50, 1800, native_2d=True)
-        self.assertNotIn("OPENRAC_UI_REPLAY", env)
-        self.assertNotIn("OPENRAC_LIST_STREAM", env)
-        self.assertEqual(env["OPENRAC_SHOT"], "50:port_")
 
     def test_shots_by_tick(self):
         with tempfile.TemporaryDirectory() as d:

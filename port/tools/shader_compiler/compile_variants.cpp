@@ -6,19 +6,31 @@
 #include <system_error>
 #include <utility>
 
-#include "renderer/gl/shader_precision.h"
-#include "renderer/vulkan/pipelines/shader_backend.h"
+#include "polaris/backends/vulkan/pipelines/shader_backend.h"
+#include "polaris/core/shader_precision.h"
 #include "tools/shader_compiler/compiler.h"
 #include "tools/shader_compiler/file_io.h"
+#include "tools/shader_compiler/shader_lint.h"
 
 namespace openrac::shader_compiler {
-using namespace vkgl;
+using namespace vk;
 
 namespace {
 // A glslang error; each request adds its own name, as a one-thread run would.
 struct CompileError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
+
+// Fails the build on undefined behaviour nobody has looked at, in one stage's `code`.
+void check_behaviour(std::span<const std::uint32_t> code) {
+    // The first one is enough to stop.
+    for (const auto& fault : lint_shader(code)) {
+        // Someone looked at the others.
+        if (!is_reviewed(fault)) {
+            throw CompileError("undefined behaviour: " + describe(fault));
+        }
+    }
+}
 }  // namespace
 
 bool Compiler::contains(ShaderKey key) const {
@@ -41,6 +53,7 @@ std::shared_ptr<const Compiler::Built> Compiler::build_once(
     std::promise<std::shared_ptr<const Built>> promise;
     std::shared_future<std::shared_ptr<const Built>> result;
     bool first = false;
+
     {
         const std::lock_guard lock(m_mutex);
         auto [found, inserted] = m_built.try_emplace(key.key);
@@ -81,6 +94,7 @@ std::vector<char> Compiler::read_cache(ShaderKey key) {
         const std::lock_guard lock(m_mutex);
         m_cache_used.insert(cache_name(key));
     }
+
     return read_cached_program(m_output, key);
 }
 
@@ -111,6 +125,7 @@ void Compiler::stage(Job& job, std::string_view kind, const std::string& source)
 void Compiler::keep_stage(ShaderKey key) {
     if (!contains(key)) {
         const char valid = 1;
+
         m_results.emplace(key.key, CompiledVariant{key, {}, compress_shader_blob({&valid, 1}), 1});
         ++m_report.stage_records;
     }
@@ -128,6 +143,7 @@ CompiledProgram Compiler::program(
     compute = renderer::shader_precision_source(compute, half);
     const auto key = shader_key("program", {vertex, fragment, compute});
     const auto label = std::string(name) + " / " + job.variant;
+
     const auto built = build_once(key, label, [&] {
         CompiledProgram compiled;
         std::string error;
@@ -137,7 +153,7 @@ CompiledProgram Compiler::program(
 
         if (!cache_hit
             && !compiler_detail::compile_program_fresh(
-                vertex, fragment, compiled, error, compute
+                vertex, fragment, compiled, error, compute, check_behaviour
             )) {
             throw CompileError(error);
         }
@@ -188,6 +204,7 @@ CompiledProgram Compiler::program(
 
 void Compiler::native(Job& job, const renderer::ShaderRecipe& recipe) {
     const auto key = shader_key("native", {recipe.compute, recipe.definitions});
+
     const auto built = build_once(key, recipe.name, [&] {
         NativeComputeShader compiled;
         std::string error;
@@ -234,6 +251,7 @@ void Compiler::replay(const std::string& family, const Job& job) {
         }
 
         const auto& built = *request.built;
+
         m_results.emplace(
             request.key.key,
             CompiledVariant{request.key, request.name, built.bytes, built.raw.size()}

@@ -39,9 +39,6 @@
 /* A font's kerning list ends well before this many pairs. */
 #define KERNING_MOST 64
 
-/* The marker that lets 2D drawing past the game's 4:3 picture, and takes it back (its lowest bit). */
-#define UNCLIPPED_MARKER 0x5543000000000000ull
-
 /* Returns the game's code of the Unicode character `code`, 0 when its fonts do not have it. */
 static unsigned game_code(uint32_t code) {
     static uint16_t latin[256];
@@ -139,10 +136,8 @@ static float front_kerning(int font, uint32_t code, uint32_t next) {
 /* ---- Its place in the frame ---- */
 
 void rac3_front_spread(int on) {
-    const gaddr cursor = rac3_ui2d_mp_level().cursor;
-
-    rac3_ui2d_marker(cursor, UNCLIPPED_MARKER | (on ? 1u : 0u));
-    openrac_frame_anchor_at(cursor);
+    openrac_frame_anchor_at(rac3_ui2d_mp_level().cursor);
+    openrac_frame_unclipped(on);
 }
 
 static const openrac_front_host FRONT_HOST = {

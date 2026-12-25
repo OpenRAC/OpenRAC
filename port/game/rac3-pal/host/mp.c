@@ -572,22 +572,22 @@ void mp_func_L39_005FCD78__game(void);
 
 /* Initializes the core's two list buffers. */
 void mp_func_00298F08(void) {
-    rac3_frame_list_rebuilt(mp_func_00298F08__game, MP_CORE_LIST_CURSOR);
+    rac3_frame_list_rebuilt(mp_func_00298F08__game, MP_CORE_LIST_CURSOR, 0);
 }
 
 /* Swaps the core's list buffers. */
 void mp_func_00298F50(void) {
-    rac3_frame_list_rebuilt(mp_func_00298F50__game, MP_CORE_LIST_CURSOR);
+    rac3_frame_list_rebuilt(mp_func_00298F50__game, MP_CORE_LIST_CURSOR, 1);
 }
 
 /* Initializes level 39's two list buffers. */
 void mp_func_L39_005FCD30(void) {
-    rac3_frame_list_rebuilt(mp_func_L39_005FCD30__game, MP_MENUS_LIST_CURSOR);
+    rac3_frame_list_rebuilt(mp_func_L39_005FCD30__game, MP_MENUS_LIST_CURSOR, 0);
 }
 
 /* Swaps level 39's list buffers. */
 void mp_func_L39_005FCD78(void) {
-    rac3_frame_list_rebuilt(mp_func_L39_005FCD78__game, MP_MENUS_LIST_CURSOR);
+    rac3_frame_list_rebuilt(mp_func_L39_005FCD78__game, MP_MENUS_LIST_CURSOR, 1);
 }
 
 /* The game's own level 39 coll_line (the catalogue's row func_003D3CB0, at 39:00580220). */

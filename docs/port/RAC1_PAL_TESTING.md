@@ -185,16 +185,16 @@ in ReRAC's `docs/plan/class_census.md` and the planet pages.
   the frame number on each) shows a whole menu walk at once; take shots
   every 25 or 50 frames and pick the ones after each press.
 - Mobys the game renders into a texture (the vendor's screens, the pause
-  pages' 3D Ratchet and item previews) are drawn at moby markers in the 2D
-  list (`GifInterpreter::kMobyMarker`); a panel that stays empty while its
+  pages' 3D Ratchet and item previews) are drawn at their place in the 2D
+  list (`FrameOp::Mobys`); a panel that stays empty while its
   text shows is that path.
 - `OPENRAC_HIDE_PASSES=sky,terrain,ties,shrubs,mobys,effects,hud` hides
   renderer passes: the fastest way to learn which one draws a wrong thing.
 - `OPENRAC_SHOW_MISSING=1` draws textures the 2D path cannot find in magenta;
   `OPENRAC_DUMP_DRAWS=N[-M]` logs the 2D path's draws; `OPENRAC_FRAME_LOG`
   logs each tick's draw bits and 2D bytes; `OPENRAC_DUMP_TEXTURE=BLOCK`
-  writes a GS block's converted texture; `OPENRAC_DUMP_VIF=FILE` writes a
-  frame's VIF data.
+  writes a GS block's converted texture; `OPENRAC_LIST_STREAM=FILE` writes
+  every tick's display list.
 - **The player's own window**: `screencapture -x -o -l<window id>` takes the
   running game's window even behind others; the id comes from
   `CGWindowListCopyWindowInfo` (a five-line Swift script; the window is
@@ -204,7 +204,7 @@ in ReRAC's `docs/plan/class_census.md` and the planet pages.
 
 A change to what `extractor/port.py` writes that the port relies on bumps the
 export format: the `rac1` entry in `GAME_FORMATS` there, `kRac1ManifestFormat`
-and `kManifestFormatNewest` in `port/scene/level.h`,
+and `kManifestFormatNewest` in `port/polaris/features/scene/level.h`,
 the stamps `levels-<format>.json` (written by `extractor/extract.py port` once
 every level is whole) and `verified-<format>.json` in `launcher/actions.json`
 and `tools/bundle_standalone.py`, and the test fixtures. The launcher then

@@ -5,7 +5,7 @@
 // sdk/api/members.tsv puts in this area, and what only they use.
 
 #include "mod_api/internal.h"
-#include "renderer/textures/sharp_cells.h"
+#include "polaris/assets/textures/sharp_cells.h"
 
 using namespace openrac;
 
@@ -1483,6 +1483,7 @@ int api_moby_visual_register(openrac_mod* mod, const openrac_visual_definition* 
             return OPENRAC_HOOK_UNKNOWN;
         }
         const std::lock_guard<std::mutex> lock(g_props_lock);
+
         // Each mod has a bounded number of immutable definitions, and ids never wrap.
         if (mod->visual_definitions.size() >= OPENRAC_VISUAL_DEFINITIONS_MAX
             || g_visual_generation > static_cast<unsigned>(INT32_MAX - OPENRAC_VISUAL_ID_FIRST)) {

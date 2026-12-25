@@ -121,7 +121,7 @@ std::string fog_json(const renderer::EffectStrip& strip) {
 }
 
 // Returns the strips near Ratchet as JSON array entries: each one's bounds, nearest vertex and
-// colour range, with its GS state.
+// colour range, with how it is drawn.
 std::string strips_json(const renderer::FrameInput& input, const renderer::Vec3& hero) {
     std::string out;
     bool first = true;
@@ -138,18 +138,17 @@ std::string strips_json(const renderer::FrameInput& input, const renderer::Vec3&
         }
 
         out += std::format(
-            "{}{{\"i\":{},\"surface\":{},\"count\":{},\"tex0\":\"{:x}\",\"alpha\":\"{:x}\","
-            "\"clamp\":\"{:x}\",\"test\":\"{:x}\",\"fog\":{},\"fog_colour\":\"{:06x}\","
+            "{}{{\"i\":{},\"surface\":{},\"count\":{},\"image\":{},"
+            "\"before_mobys\":{},\"depth_write\":{},\"fog\":{},\"fog_colour\":\"{:06x}\","
             "\"uv_motion\":{},\"min\":{},\"max\":{},\"nearest\":{},\"rgba\":[\"{:08x}\",\"{:08x}\"]"
             "}}",
             first ? "" : ",",
             i,
             strip.surface,
             strip.count,
-            strip.tex0,
-            strip.alpha,
-            strip.clamp,
-            strip.test,
+            strip.image,
+            strip.before_mobys ? 1 : 0,
+            strip.state.depth_write ? 1 : 0,
             fog_json(strip),
             strip.fog_colour,
             strip.uv_motion.enabled ? 1 : 0,
@@ -219,15 +218,10 @@ std::string quads_json(const renderer::FrameInput& input, const renderer::Vec3& 
         }
 
         out += std::format(
-            "{}{{\"i\":{},\"tex0\":\"{:x}\",\"alpha\":\"{:x}\",\"clamp\":\"{:x}\",\"tbp\":{},"
-            "\"nearest\":{},"
-            "\"corners\":[",
+            "{}{{\"i\":{},\"look\":\"{}\",\"nearest\":{},\"corners\":[",
             first ? "" : ",",
             i,
-            q.tex0,
-            q.alpha,
-            q.clamp,
-            q.tbp,
+            look(q),
             number(nearest)
         );
         out += corners_json(q);
@@ -275,6 +269,27 @@ std::string snapshot(
 }
 
 }  // namespace
+
+std::string look(const renderer::EffectQuad& quad) {
+    const renderer::EffectState& state = quad.state;
+    const renderer::Blend& blend = state.blend;
+
+    return std::format(
+        "texture {:x} image {} key {:x} blend {} {} {} {} by {} {} test {} {} depth {}",
+        quad.texture,
+        quad.image,
+        quad.key,
+        blend.source_k,
+        blend.source_m,
+        blend.dest_k,
+        blend.dest_m,
+        static_cast<int>(blend.weight),
+        blend.constant,
+        static_cast<int>(state.alpha_test.compare),
+        state.alpha_test.reference,
+        state.depth_write ? 1 : 0
+    );
+}
 
 void arm(bool on) {
     g_armed = on;

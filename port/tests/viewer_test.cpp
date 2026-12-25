@@ -3,8 +3,8 @@
 //
 // The level viewer on a synthetic level written by the test itself, in the
 // shape the editor's port export writes (manifest.json, placements.json,
-// glTF meshes, PNG textures): the JSON reader, the loader, and, where an
-// OpenGL context can be made, one frame drawn and its pixels checked.
+// glTF meshes, PNG textures): the JSON reader, the loader, and, where a
+// graphics context can be made, one frame drawn and its pixels checked.
 //
 //   viewer_test DIR    writes the level into DIR (replacing it)
 
@@ -21,16 +21,17 @@
 
 #include "check.h"
 #include "common/json.h"
-#include "enhanced/viewer/scene_lighting.h"
 #include "game/rac1/game_state.h"
 #include "game/rac1/gameplay_lighting.h"
 #include "gpu_draw_reference.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/renderer.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/renderer.h"
+#include "polaris/enhanced/viewer/scene_lighting.h"
+#include "polaris/features/scene/fly_camera.h"
+#include "polaris/features/scene/layer_renderer.h"
+#include "polaris/features/scene/level.h"
+#include "polaris/features/scene/level_renderer.h"
 #include "renderer_gl_context.h"
-#include "scene/level.h"
-#include "scene/level_renderer.h"
-#include "viewer/camera.h"
 
 namespace {
 
@@ -896,7 +897,7 @@ struct Rig {
     renderer::Renderer renderer;  // Draws the layers.
     scene::LevelScene scene;      // The level uploaded.
     renderer::FrameBuffer frame;  // The 128 x 128 picture.
-    viewer::FlyCamera camera;     // The eye.
+    scene::FlyCamera camera;      // The eye.
     renderer::FrameInput input;   // The frame's camera and clear colour.
     std::string error;            // The last failure's message.
 };
@@ -929,7 +930,7 @@ void check_first_frame(Rig& rig, const scene::LevelData& level) {
 
     CHECK(tie[2] > 150 && tie[0] < 60);
     // Terrain, tie and moby each draw once. The mobys' glow pass leaves out primitives without a
-    // glow face (moby-glow-skip, scene/moby_passes.h): this fixture has none, so it draws nothing.
+    // glow face (moby-glow-skip, polaris/features/scene/moby_passes.h): this fixture has none, so it draws nothing.
     CHECK(rig.renderer.last_stats().draw_calls == 3);
 
     // Removing the moby layer removes its solid and glow submissions.
@@ -1072,12 +1073,10 @@ void check_gpu_matches_cpu(Rig& rig) {
         CHECK(test::gpu_draw_active());
         rig.renderer.render(rig.input, {rig.frame.id(), 128, 128});
         CHECK(rig.frame.read_rgba() == cpu_reference);
-#if defined(OPENRAC_VULKAN)
-        const auto completed = vkgl::gpu_completed_draws();
+        const auto completed = vk::gpu_completed_draws();
 
         CHECK(completed.draws == static_cast<std::uint64_t>(cpu_draws));
         CHECK(completed.triangles == cpu_triangles);
-#endif
     }
 }
 
@@ -1104,15 +1103,12 @@ void check_inspected_frustums(Rig& rig) {
         CHECK(test::gpu_draw_active());
         rig.renderer.render(rig.input, {rig.frame.id(), 128, 128});
         CHECK(rig.frame.read_rgba() == expected);
-#if defined(OPENRAC_VULKAN)
         // Mesh counters exclude the two direct line-overlay draws.
-        CHECK(vkgl::gpu_completed_draws().draws == static_cast<std::uint64_t>(expected_draws - 2));
-        CHECK(vkgl::gpu_completed_draws().triangles == expected_triangles);
-#endif
+        CHECK(vk::gpu_completed_draws().draws == static_cast<std::uint64_t>(expected_draws - 2));
+        CHECK(vk::gpu_completed_draws().triangles == expected_triangles);
     }
 }
 
-#if defined(OPENRAC_VULKAN)
 // Checks that the counters of eight frames, near and far by turns, come back as the references
 // `expected_draws` and `expected_triangles` say.
 void check_counters_arrive(
@@ -1121,19 +1117,19 @@ void check_counters_arrive(
     const std::array<std::uint64_t, 2>& expected_triangles
 ) {
     test::gpu_draw_reference(false);
-    const auto baseline = vkgl::gpu_completed_draws().recording;
+    const auto baseline = vk::gpu_completed_draws().recording;
     unsigned collected = 0;
 
     // Eight frames, near and far by turns, until their counters come back.
     for (unsigned n = 0; n < 8; ++n) {
-        const auto before = vkgl::gpu_completed_draws();
+        const auto before = vk::gpu_completed_draws();
 
         rig.camera.position[0] = n % 2 ? 50000.f : 0.f;
         rig.input.camera.position = rig.camera.position;
         rig.input.camera.view = rig.camera.view();
         rig.renderer.render(rig.input, {rig.frame.id(), 128, 128});
-        vkgl::present();
-        const auto completed = vkgl::gpu_completed_draws();
+        vk::present();
+        const auto completed = vk::gpu_completed_draws();
 
         CHECK(completed.recording >= before.recording);
 
@@ -1163,41 +1159,41 @@ void check_empty_and_disabled(Rig& rig, std::uint64_t near_draws) {
     // Synchronous pixel readback completes a newer, empty recording. An
     // older in-flight slot retiring afterward must not rewind that result.
     rig.frame.read_rgba();
-    const auto empty = vkgl::gpu_completed_draws();
+    const auto empty = vk::gpu_completed_draws();
 
     CHECK(empty.draws == 0 && empty.triangles == 0 && empty.visible_instances == 0);
-    vkgl::present();
-    CHECK(vkgl::gpu_completed_draws().recording >= empty.recording);
-    CHECK(vkgl::gpu_completed_draws().draws == 0);
+    vk::present();
+    CHECK(vk::gpu_completed_draws().recording >= empty.recording);
+    CHECK(vk::gpu_completed_draws().draws == 0);
     // With no statistics client, rendering still matches but no summary
     // dispatch, copy or readback is performed. Re-enabling cannot expose
     // an old staging-buffer payload from an uncollected recording.
     stats::set_enabled(stats::Client::Overlay, false);
-    CHECK(vkgl::gpu_completed_draws().recording == 0);
-    const auto no_stats = vkgl::submission_counters();
+    CHECK(vk::gpu_completed_draws().recording == 0);
+    const auto no_stats = vk::submission_counters();
 
     rig.camera.position[0] = 0;
     rig.input.camera.position = rig.camera.position;
     rig.input.camera.view = rig.camera.view();
     rig.renderer.render(rig.input, {rig.frame.id(), 128, 128});
     const auto without_stats = rig.frame.read_rgba();
-    const auto disabled_work = vkgl::submission_counters();
+    const auto disabled_work = vk::submission_counters();
 
     CHECK(disabled_work.gpu_counter_dispatches == no_stats.gpu_counter_dispatches);
     CHECK(disabled_work.gpu_counter_copies == no_stats.gpu_counter_copies);
     stats::set_enabled(stats::Client::Overlay, true);
-    CHECK(vkgl::gpu_completed_draws().recording == 0);
+    CHECK(vk::gpu_completed_draws().recording == 0);
     // Retiring a previously collected slot cannot revive pre-disable data.
-    vkgl::present();
-    CHECK(vkgl::gpu_completed_draws().recording == 0);
+    vk::present();
+    CHECK(vk::gpu_completed_draws().recording == 0);
     rig.renderer.render(rig.input, {rig.frame.id(), 128, 128});
     CHECK(rig.frame.read_rgba() == without_stats);
-    const auto enabled_work = vkgl::submission_counters();
+    const auto enabled_work = vk::submission_counters();
 
     CHECK(enabled_work.gpu_counter_dispatches > disabled_work.gpu_counter_dispatches);
     CHECK(enabled_work.gpu_counter_copies > disabled_work.gpu_counter_copies);
-    CHECK(vkgl::gpu_completed_draws().draws == near_draws);
-    CHECK(vkgl::gpu_completed_draws().readback_bytes == 16);
+    CHECK(vk::gpu_completed_draws().draws == near_draws);
+    CHECK(vk::gpu_completed_draws().readback_bytes == 16);
 }
 
 // Checks that more groups than one page holds are all counted, across slot reuse, with copies of
@@ -1239,12 +1235,12 @@ void check_paged_counters(
     for (unsigned n = 0; n < 3; ++n) {
         rig.renderer.render(rig.input, {rig.frame.id(), 128, 128});
         CHECK(rig.frame.read_rgba() == paged_reference);
-        const auto completed = vkgl::gpu_completed_draws();
+        const auto completed = vk::gpu_completed_draws();
 
         CHECK(completed.draws == std::uint64_t(paged_draws));
         CHECK(completed.triangles == paged_triangles);
         CHECK(completed.readback_bytes == 32);
-        vkgl::present();
+        vk::present();
     }
 }
 
@@ -1359,8 +1355,8 @@ scene::LevelData many_materials() {
 // `before` and `after`; returns the native calls they took.
 std::uint64_t check_reference_materials(
     const std::vector<std::uint8_t>& pixels,
-    const vkgl::GpuMaterialCounters& before,
-    const vkgl::GpuMaterialCounters& after
+    const vk::GpuMaterialCounters& before,
+    const vk::GpuMaterialCounters& after
 ) {
     CHECK(distinct_colours(pixels) > 64);
     CHECK(after.draws == before.draws);
@@ -1384,11 +1380,11 @@ void check_bindless_materials(Rig& rig, const scene::LevelData& many) {
         rig.scene.release();
         CHECK(rig.scene.upload(many, rig.renderer.textures(), rig.error));
         rig.scene.lighting = false;
-        const auto before = vkgl::gpu_material_counters();
+        const auto before = vk::gpu_material_counters();
 
         rig.renderer.render(rig.input, {rig.frame.id(), 128, 128});
         const auto pixels = rig.frame.read_rgba();
-        const auto after = vkgl::gpu_material_counters();
+        const auto after = vk::gpu_material_counters();
 
         // The reference's pixels and colours are kept to compare the GPU's against.
         if (reference) {
@@ -1419,8 +1415,6 @@ void check_bindless_materials(Rig& rig, const scene::LevelData& many) {
     test::gpu_draw_reference(true);
 }
 
-#endif
-
 // Checks the GPU culling and its counters, Vulkan's alone, on `baked` with the culling copies
 // of `second_tie` added.
 void check_gpu_culling(Rig& rig, scene::LevelData& baked, const scene::Instance& second_tie) {
@@ -1433,9 +1427,7 @@ void check_gpu_culling(Rig& rig, scene::LevelData& baked, const scene::Instance&
     check_inspected_frustums(rig);
     rig.input.culling_inspection.reset();
     rig.input.culling_camera.reset();
-#if defined(OPENRAC_VULKAN)
     check_gpu_counters(rig, baked, second_tie);
-#endif
     test::gpu_draw_reference(true);
 }
 
@@ -1519,7 +1511,7 @@ int test_draw(scene::LevelData& level, const fs::path& dir) {
 
     // Without a graphics context there is nothing to draw; ctest counts the run as skipped.
     if (!context.open(why)) {
-        std::printf("SKIP: no OpenGL 4.1 core context: %s\n", why.c_str());
+        std::printf("SKIP: no Vulkan device: %s\n", why.c_str());
         return test::kSkip;
     }
 
@@ -1548,20 +1540,15 @@ int test_draw(scene::LevelData& level, const fs::path& dir) {
 
     check_inspection(rig);
 
-    // The GPU culling and its counters are Vulkan's alone.
-    if (gl::is_vulkan()) {
-        check_gpu_culling(rig, baked, second_tie);
-    }
+    check_gpu_culling(rig, baked, second_tie);
 
-#if defined(OPENRAC_VULKAN)
     // The bindless materials are Vulkan's, and only where the device counts them.
-    if (gl::is_vulkan() && vkgl::gpu_material_counters().supported) {
+    if (vk::gpu_material_counters().supported) {
         // More unique textures than one descriptor page, interleaved repeated
         // materials and different meshes. Compare actual legacy/bindless shaders,
         // not only two instance-culling paths using the same material shader.
         check_bindless_materials(rig, many_materials());
     }
-#endif
 
     check_glow_triangles(rig, level);
     check_draw_distance(rig, level);

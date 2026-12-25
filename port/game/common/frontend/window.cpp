@@ -21,8 +21,8 @@
 #include "frontend.h"
 #include "frontend/shortcuts.h"
 #include "game/common/frontend/state.h"
+#include "polaris/core/settings/enhanced_rendering.h"
 #include "program/program.h"
-#include "renderer/gl/gl.h"
 #include "settings.h"
 
 namespace openrac::frontend {
@@ -38,18 +38,6 @@ bool windowed() {
     return g->display_mode == settings::DisplayMode::Windowed;
 #endif
 }
-
-// Whether the window's renderer supports HDR output.
-bool renderer_has_hdr() {
-    return g->window->gl_api() == platform::GlApi::Vulkan;
-}
-
-// The renderer HDR output needs, named in the log and the HDR status line.
-#if defined(__APPLE__)
-constexpr const char* kHdrRenderer = "Metal";
-#else
-constexpr const char* kHdrRenderer = "Vulkan";
-#endif
 
 // The window's own events, which the game never sees: the window moved to another display or its
 // display changed mode (the refresh rate is read again), it was sized (the size is kept for the
@@ -163,6 +151,16 @@ void toggle_full_screen() {
     apply_settings();
 }
 
+// After a change of the display mode: the refresh rate is read again, and the swap interval, which
+// the driver may have left at its default, is asked again by apply_settings.
+void forget_swap_interval() {
+    pacing.interval_stale = true;
+    // The other interval is recorded, so apply_settings finds a change.
+    g->swap_asked = wanted_swap() == platform::SwapInterval::Immediate
+                        ? platform::SwapInterval::VSync
+                        : platform::SwapInterval::Immediate;
+}
+
 }  // namespace
 
 // The window as the player's settings want it: its display mode and display, its
@@ -177,12 +175,7 @@ void apply_settings() {
         g->window->set_display_mode(window_mode(s.display_mode), s.monitor);
         g->display_mode = s.display_mode;
         g->monitor = s.monitor;
-        pacing.interval_stale = true;
-        // A change of mode may leave the driver's swap interval at its default: asked again below.
-        // The ternary records the other interval, so the check below finds a change.
-        g->swap_asked = wanted_swap() == platform::SwapInterval::Immediate
-                            ? platform::SwapInterval::VSync
-                            : platform::SwapInterval::Immediate;
+        forget_swap_interval();
     }
 
     // A new picture shape is kept, and the window takes it.
@@ -212,11 +205,20 @@ void apply_settings() {
     if (wanted_swap() != g->swap_asked) {
         g->swap_asked = wanted_swap();
         run_graphics([] { g->swap = g->window->set_swap_interval(g->swap_asked); });
-        pacing.last_swap = {};
     }
 
     g->window->set_low_latency(s.low_latency_frames);
     apply_hdr();
+}
+
+void take_screen() {
+    // Nothing to do without a window, or for one that has the screen already.
+    if (!g || !g->window->take_screen()) {
+        return;
+    }
+
+    forget_swap_interval();
+    apply_settings();
 }
 
 void apply_hdr() {
@@ -240,11 +242,8 @@ void apply_hdr() {
 
     // HDR asked for and not said yet: why it cannot be had, if it cannot.
     if (s.hdr != hdr::Mode::Off && !said) {
-        // The renderer in use has no HDR output.
-        if (!renderer_has_hdr()) {
-            log::info("HDR output needs {}; the picture stays SDR", kHdrRenderer);
-            said = true;
-        } else if (!g->hdr_at_start) {
+        // HDR output is set up only at the start.
+        if (!g->hdr_at_start) {
             // HDR output is set up only at the start, so turning it on later waits for a restart.
             log::info("HDR output was off at start; it takes effect at the next start");
             said = true;
@@ -290,10 +289,8 @@ std::string hdr_status() {
 
     // HDR asked for: the reason it is not sent, when it is not.
     if (settings::get().hdr != hdr::Mode::Off) {
-        // The renderer in use has no HDR output.
-        if (!renderer_has_hdr()) {
-            sent += std::format(" (HDR needs {})", kHdrRenderer);
-        } else if (!g->hdr_at_start) {
+        // It is not sent for one of these reasons.
+        if (!g->hdr_at_start) {
             // HDR was off at start; it is set up only then.
             sent += " (HDR from the next start)";
         } else if (shown == hdr::Output::Sdr && !g->window->hdr_offered()) {
@@ -312,6 +309,7 @@ std::string hdr_status() {
 // True when the event was one of them.
 bool window_key(const SDL_Event& event) {
     window_event(event);
+
     if (debug_overlay::chat_captures()) {
         return false;
     }
@@ -346,7 +344,7 @@ bool window_key(const SDL_Event& event) {
     }
 
     // Enhanced graphics on or off, where the renderer has them.
-    if (hit(SId::EnhancedGraphics, event.key) && gl::enhanced_rendering_available()) {
+    if (hit(SId::EnhancedGraphics, event.key) && renderer::enhanced_rendering_available()) {
         toggle_enhanced_graphics();
         return true;
     }

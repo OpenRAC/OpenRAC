@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Runs photo mode's depth blur (renderer/effects/photo_dof.h) on a real context: on OpenGL, and on
-// Vulkan (photo_dof_vulkan), whose frame graph refuses to read a target nothing has written. The
+// Runs photo mode's depth blur (polaris/features/effects/photo_dof.h) on a real device, whose
+// frame graph refuses to read a target nothing has written. The
 // first frame's focus pull reads such a target; it must not throw. Skips without a context.
 
 #include <array>
 #include <cstdio>
 #include <string>
 
-#include "renderer/effects/photo_dof.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/math.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/math.h"
+#include "polaris/features/effects/photo_dof.h"
 #include "tests/check.h"
 #include "tests/renderer_gl_context.h"
 

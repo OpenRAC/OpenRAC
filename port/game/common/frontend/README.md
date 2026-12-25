@@ -7,6 +7,13 @@ capturing a tick; rendering consumes the captured scene and does not read live g
 
 - `../frontend.h`: window lifecycle, scene collection, interpolation and image transfers.
 - `state.h`: internal scene, presentation and lifetime state shared by the frontend files.
+- `frame.cpp`: one tick, step by step. `tick_2d.cpp` reads its 2D, `tick_scenery.cpp` its
+  scenery; `kept_tick.cpp` keeps them and `tick_log.cpp` logs them.
+- `moby_reader.h`: the tick's mobys: `moby_poses.cpp` which are drawn and in what pose,
+  `moby_models.cpp` their models and places, `moby_look.cpp` their light and shadow,
+  `moby_extras.cpp` the ones the port adds.
+- `world.cpp`: the level in use; `particles.cpp`: its particles and sky sprites.
+- `interpolation.cpp`: the frames between ticks; `motion_log.cpp`: what moved in them.
 - `render_worker.h`: persistent worker with one accepted job, including the running job.
 - `scene_frame.cpp`: world target setup, lighting and temporal reconstruction.
 - `scene_interpolation.cpp`: camera, object, joint and shadow interpolation.
@@ -48,8 +55,8 @@ A mutex and condition variable publish job completion before the window thread c
 `queue_frame()` hands the worker the scene snapshot, drawable size and prepared ImGui draw data.
 The worker records and presents eligible Vulkan frames. `finish_render()` collects the output and
 completes presentation for frames that need window-thread work, including iOS surface recovery,
-live overlay callbacks and captures. Queue submission still uses two GPU frame slots. OpenGL,
-legacy SDK views and mods declaring native Vulkan access use window-thread rendering. New view-only
+live overlay callbacks and captures. Queue submission still uses two GPU frame slots.
+Legacy SDK views and mods declaring native Vulkan access use window-thread rendering. New view-only
 mods keep their callbacks on the game thread and use the render worker.
 
 Level changes, texture uploads, image readbacks, display changes, pause redraws and shutdown
@@ -95,4 +102,4 @@ and quitting with a frame pending.
 ## Further reading
 
 [Port design](../../../../docs/port/DESIGN.md) and
-[Vulkan backend](../../../renderer/vulkan/README.md).
+[Vulkan backend](../../../polaris/backends/vulkan/README.md).

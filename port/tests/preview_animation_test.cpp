@@ -13,11 +13,11 @@
 #include <filesystem>
 #include <fstream>
 
-#include "scene/gold_case_preview.h"
-#include "scene/level.h"
-#include "scene/pickup_preview.h"
-#include "scene/preview_transform.h"
-#include "scene/vendor_preview.h"
+#include "polaris/features/scene/gold_case_preview.h"
+#include "polaris/features/scene/level.h"
+#include "polaris/features/scene/pickup_preview.h"
+#include "polaris/features/scene/preview_transform.h"
+#include "polaris/features/scene/vendor_preview.h"
 
 namespace {
 

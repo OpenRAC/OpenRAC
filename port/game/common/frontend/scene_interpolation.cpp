@@ -11,7 +11,7 @@
 #include "debug_overlay.h"
 #include "game/common/frontend/geometry.h"
 #include "game/common/frontend/scene_frame_internal.h"
-#include "scene/moby_pose.h"
+#include "polaris/features/scene/moby_pose.h"
 
 namespace openrac::frontend {
 namespace {
@@ -192,22 +192,28 @@ void hide_hero_instances(const SceneFrame& frame, std::vector<scene::Instance>& 
 // The transition's hero-light blend is drawn on the review copy of the hero and his attachments.
 void light_review_hero(assets::EnvTransitionView transition, std::span<scene::Instance> live) {
     const auto [volume, blend] = transition;
+
     if (!volume || !volume->lerps_hero_light()) {
         return;
     }
+
     for (auto& instance : live) {
         if (!instance.hero || instance.moby_light[3] != 1.f) {
             continue;
         }
+
         // The upper part of channel zero selects the local point light and stays intact.
         const float point_light = std::floor(instance.moby_light[0] / 256.f) * 256.f;
+
         instance.moby_light[0] = point_light + float(std::clamp(volume->hero_light[0], 0, 15));
         instance.moby_light[1] = float(std::clamp(volume->hero_light[1], 0, 15));
         instance.moby_light[2] = std::floor(blend * 255.f) / 256.f;
+
         for (unsigned channel = 0; channel < 3; ++channel) {
             const unsigned shift = channel * 8;
             const float first = float((volume->hero_colour[0] >> shift) & 255);
             const float last = float((volume->hero_colour[1] >> shift) & 255);
+
             instance.moby_ambient[channel] = std::lerp(first, last, blend) / 128.f;
         }
     }
@@ -378,11 +384,13 @@ void upload_instances(SceneFrame& frame) {
                                                 : std::vector<scene::ShrubDraw>{}
     );
     frame.owner.scene.move_scenery(frame.scene.scenery);
+
     if (frame.has_camera && frame.scene.live_views.empty() && !views_wanted()) {
         frame.owner.scene.choose_shrub_lods(
             frame.input.camera, frame.graphics.draw_distance_scale(), frame.output.box.height
         );
     }
+
     const std::optional<std::vector<scene::Instance>> with_scenery =
         scenery_with_mobys(frame, live);
 

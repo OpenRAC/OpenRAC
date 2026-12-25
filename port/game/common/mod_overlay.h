@@ -4,17 +4,17 @@
 // What mods draw over the game (mod interface 1.14: openrac_api.on_overlay, and 1.31's
 // on_overlay_phases over the game's menus and scenes too, docs/port/MODS.md):
 // each displayed frame, after the world and the game's own 2D and before the port's menus and
-// overlay, the mods' callbacks fill a list of triangles (renderer/ui/overlay_list.h) with the
+// overlay, the mods' callbacks fill a list of triangles (polaris/features/ui/overlay_list.h) with the
 // frame's own camera, and it is blended over the frame. With no mod asking, nothing runs. 1.41 adds
-// the mods' pictures (renderer/ui/overlay_images.h) and a call whose drawing goes under the game's
+// the mods' pictures (polaris/features/ui/overlay_images.h) and a call whose drawing goes under the game's
 // 2D (OPENRAC_OVERLAY_UNDER_HUD).
 
 #pragma once
 
 #include <cstdint>
 
-#include "renderer/renderer.h"
-#include "renderer/ui/overlay_list.h"
+#include "polaris/core/renderer.h"
+#include "polaris/features/ui/overlay_list.h"
 
 namespace openrac::frontend::mod_overlay {
 
@@ -45,7 +45,7 @@ void draw_under_hud(
     const renderer::ui::OverlayList& list, unsigned framebuffer, int width, int height
 );
 
-// GL objects, before the context goes.
+// GPU objects, before the context goes.
 void release();
 
 }  // namespace openrac::frontend::mod_overlay

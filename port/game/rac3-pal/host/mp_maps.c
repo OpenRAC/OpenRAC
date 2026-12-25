@@ -560,13 +560,13 @@ static void view_layout_after(int layout) {
     void mp_func_L##m##_##list_init##__game(void);                                                 \
     void mp_func_L##m##_##list_init(void) {                                                        \
         rac3_map_list_rebuilt(                                                                     \
-            &s_map_lists, mp_func_L##m##_##list_init##__game, L39(MAP_LIST_POINTER)                \
+            &s_map_lists, mp_func_L##m##_##list_init##__game, L39(MAP_LIST_POINTER), 0             \
         );                                                                                         \
     }                                                                                              \
     void mp_func_L##m##_##list_swap##__game(void);                                                 \
     void mp_func_L##m##_##list_swap(void) {                                                        \
         rac3_map_list_rebuilt(                                                                     \
-            &s_map_lists, mp_func_L##m##_##list_swap##__game, L39(MAP_LIST_POINTER)                \
+            &s_map_lists, mp_func_L##m##_##list_swap##__game, L39(MAP_LIST_POINTER), 1             \
         );                                                                                         \
     }
 

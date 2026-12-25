@@ -18,11 +18,10 @@
 #include "common/log.h"
 #include "frontend.h"
 #include "game/common/frontend/state.h"
-#include "renderer/direct/direct.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/textures/texture_pool.h"
-#include "scene/screenshot.h"
+#include "polaris/assets/textures/texture_pool.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/features/direct/frame_snapshot.h"
+#include "polaris/features/scene/screenshot.h"
 
 namespace openrac::frontend {
 
@@ -84,41 +83,6 @@ void upload_image(
     g->images.push_back(std::move(image));
 }
 
-void upload_picture(
-    std::uint32_t base,
-    std::uint32_t width_units,
-    std::uint32_t width,
-    std::uint32_t height,
-    std::span<const std::uint8_t> pixels
-) {
-    // The pool's pictures are read by the render thread: set with no frame being drawn. Not an
-    // upload_image: a movie frame each blank would be hashed, converted and given a new texture.
-    if (!g || !finish_render()) {
-        return;
-    }
-
-    // With no renderer yet there is no pool; the picture is lost until the game sends it again.
-    if (g->render.renderer) {
-        run_graphics([&] {
-            g->render.renderer->textures().set_picture(
-                base, width_units, static_cast<int>(width), static_cast<int>(height), pixels
-            );
-        });
-    }
-}
-
-void forget_picture(std::uint32_t base) {
-    // The pool's pictures are read by the render thread: forgotten with no frame being drawn.
-    if (!g || !finish_render()) {
-        return;
-    }
-
-    // With no renderer there is no picture to forget.
-    if (g->render.renderer) {
-        run_graphics([=] { g->render.renderer->textures().forget_picture(base); });
-    }
-}
-
 namespace {
 
 // The draw buffer as the game left it: the last frame with its world in, or null.
@@ -139,37 +103,10 @@ const renderer::FrameBuffer* world_source() {
 // the graphics thread; `rgba`, when given, its pixels too (rows top first).
 void keep_world(const renderer::FrameBuffer& source, std::vector<std::uint8_t>* rgba) {
     run_graphics([&] {
-        using namespace openrac::gl;
         renderer::FrameSnapshot& snap = renderer::g_frame_snapshot;
-        snap.answered.clear();
 
-        // The snapshot's texture is made the first time a frame is kept.
-        if (snap.texture == 0) {
-            glGenTextures(1, &snap.texture);
-        }
-        glBindTexture(GL_TEXTURE_2D, snap.texture);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, source.resolved());
-
-        // A frame of a new size needs the texture made again at that size.
-        if (snap.width != source.width() || snap.height != source.height()) {
-            snap.width = source.width();
-            snap.height = source.height();
-            glTexImage2D(
-                GL_TEXTURE_2D,
-                0,
-                GL_RGBA8,
-                snap.width,
-                snap.height,
-                0,
-                GL_RGBA,
-                GL_UNSIGNED_BYTE,
-                nullptr
-            );
-        }
-        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, snap.width, snap.height);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        snap.frame.copy_from({source.resolved(), source.width(), source.height()});
+        snap.texture = snap.frame.id();
 
         // The caller wants the pixels too, for the chip's copy.
         if (rgba != nullptr) {
@@ -294,8 +231,6 @@ bool store_image(
             }
         }
     }
-
-    renderer::g_frame_snapshot.answered.push_back(renderer::hash_bytes(out.data(), out.size()));
 
     return true;
 }

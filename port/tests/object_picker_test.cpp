@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The object picker (scene/object_picker.h): a ray from the camera through a point of the screen
+// The object picker (polaris/features/scene/object_picker.h): a ray from the camera through a point of the screen
 // hits the nearest triangle of the layers asked for, through scaled, singular and posed instances,
 // and the picker's JSON report; a chrome packet's replacement face is picked only with Enhanced on.
 // The expected values follow from the hand-made triangles and the camera's arithmetic.
@@ -9,8 +9,8 @@
 #include <cmath>
 
 #include "common/json.h"
-#include "scene/material_overrides.h"
-#include "scene/object_picker.h"
+#include "polaris/features/scene/material_overrides.h"
+#include "polaris/features/scene/object_picker.h"
 #include "tests/check.h"
 using namespace openrac;
 
@@ -127,11 +127,13 @@ void check_chrome_picks(
     // the original class and material, while keeping the actual model for triangle refresh.
     auto lod_level = level;
     auto lod = level.models[0];
+
     lod.material_source = 0;
     lod_level.models.push_back(std::move(lod));
     moby.model = static_cast<std::uint32_t>(lod_level.models.size() - 1);
     const std::array lod_live{moby};
     scene::ObjectPicker lod_picker;
+
     const auto lod_hit =
         lod_picker.cast(lod_level, lod_live, {}, camera, kMobys, ndc, true, bindings->get());
     CHECK(lod_hit && lod_hit->model == moby.model && lod_hit->class_id == 42);

@@ -19,13 +19,13 @@
 #include "debug/menu_ui.h"
 #include "debug/overlay.h"
 #include "frontend.h"
+#include "polaris/features/ui/photo_prints.h"
 #include "program/file_places.h"
-#include "renderer/ui/photo_prints.h"
 
 namespace openrac::frontend::debug_overlay {
 namespace {
 
-// The prints' drawing (renderer/ui/photo_prints.h).
+// The prints' drawing (polaris/features/ui/photo_prints.h).
 namespace prints = renderer::ui::photo_prints;
 
 constexpr int kLastSlot = 0;           // the last photo's print
@@ -37,7 +37,7 @@ constexpr int kLargestPrint = 2048;    // a print's longest side in pixels: past
 
 // A print on the screen: its texture and its size in pixels.
 struct Print {
-    unsigned texture = 0;  // its GL texture; 0 none
+    unsigned texture = 0;  // its GPU texture; 0 none
     int width = 0;         // its width in pixels
     int height = 0;        // its height in pixels
 };

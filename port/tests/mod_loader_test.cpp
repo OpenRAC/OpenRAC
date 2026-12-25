@@ -40,8 +40,8 @@
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/script_binding.h"
-#include "renderer/textures/sharp_cells.h"
-#include "renderer/ui/overlay_images.h"
+#include "polaris/assets/textures/sharp_cells.h"
+#include "polaris/features/ui/overlay_images.h"
 
 // mod_play.cpp asks the game for its play host (pickup_animation); there is no game here.
 extern "C" {

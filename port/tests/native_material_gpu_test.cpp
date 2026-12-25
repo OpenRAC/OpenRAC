@@ -5,7 +5,7 @@
 // (headless: SDL's offscreen driver): a native quad draws the same pixels as its twin drawn from
 // GS words, and a native blend weighed by the target's alpha follows that alpha. Pixels are
 // compared with each other and with the cleared target, never with captured values. Skipped
-// (exit 77) where no OpenGL 4.1 context can be made.
+// (exit 77) where no Vulkan device can be made.
 
 #include <array>
 #include <cstdint>
@@ -16,15 +16,15 @@
 #include <vector>
 
 #include "check.h"
-#include "renderer/direct/direct.h"
-#include "renderer/effects/effects.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/renderer.h"
-#include "renderer/textures/texture.h"
-#include "renderer/textures/texture_pool.h"
-#include "renderer_gif_builder.h"
+#include "gs_words.h"
+#include "polaris/assets/textures/texture.h"
+#include "polaris/assets/textures/texture_pool.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/renderer.h"
+#include "polaris/features/direct/direct.h"
+#include "polaris/features/effects/effects.h"
 #include "renderer_gl_context.h"
+#include "tests/gl_calls/gl_calls.h"
 
 namespace {
 
@@ -35,7 +35,7 @@ using namespace openrac::gl;
 constexpr int kSide = 16;
 
 // The pool block the GS-word twin samples its texture at.
-constexpr std::uint32_t kBlock = 0x100;
+constexpr std::uint32_t kKey = 0x100;
 
 // An orange texel, alpha 0x40 (0x80 = 1.0): a half-weighted source.
 constexpr std::uint32_t kTexel = 0x400040FFu;
@@ -93,48 +93,42 @@ std::vector<std::uint8_t> draw(
     return pixels;
 }
 
-// The one-texel image both quads sample: kept by content for the native quad, placed at kBlock
-// for its twin.
+// The one-texel image the quads sample: kept by content, and placed at kKey.
 UiImage texel_image(TexturePool& textures) {
     auto image = std::make_shared<Rgba8Image>(1, 1);
 
     image->set_texel(0, 0, kTexel);
-    textures.place(kBlock, textures.add(*image, AlphaScale::Gs, "native material twin"));
+    textures.place(kKey, textures.add(*image, AlphaScale::Gs, "native material twin"));
     return {0x6E617469766531ull, image, nullptr};  // any hash names the content once
 }
 
-// A native quad mixing its texel over the target by the source alpha, and its twin with ALPHA
-// (Cs - Cd) As + Cd, TEX0 TCC MODULATE at kBlock, draw the same pixels.
-void test_a_native_quad_draws_as_its_gs_twin() {
+// A quad mixing its texel over the target by the source alpha draws the same pixels from the game's
+// image as from a texture the window keeps.
+void test_an_image_draws_as_a_kept_texture() {
     TexturePool textures;
     const std::array<UiImage, 1> images{texel_image(textures)};
-    EffectQuad twin = whole_quad();
+    EffectQuad kept = whole_quad();
+    EffectQuad image = whole_quad();
 
-    twin.tex0 = openrac::test::tex0(kBlock, 1, gs::kPsmct32, 0, 0, true);
-    twin.alpha = openrac::test::alpha_reg(0, 1, 0, 1);
-    EffectQuad native = whole_quad();
-
-    native.native = true;
-    native.image = 1;
-    native.state.blend = Blend::of(BlendMode::Mix);
+    kept.key = kKey;
+    image.image = 1;
     const std::array<float, 4> grey{0.25f, 0.5f, 0.75f, 1.0f};
     const std::vector<std::uint8_t> clear = draw(textures, {}, images, grey);
-    const std::vector<std::uint8_t> from_words = draw(textures, {&twin, 1}, images, grey);
-    const std::vector<std::uint8_t> from_material = draw(textures, {&native, 1}, images, grey);
+    const std::vector<std::uint8_t> from_key = draw(textures, {&kept, 1}, images, grey);
+    const std::vector<std::uint8_t> from_image = draw(textures, {&image, 1}, images, grey);
 
-    CHECK(from_words != clear);
-    CHECK(from_material == from_words);
+    CHECK(from_key != clear);
+    CHECK(from_image == from_key);
 }
 
 // Cs Ad + Cd adds nothing where the target's alpha is 0 and adds where it is 1 (its colour alone
 // written, as the source's alpha would replace the target's); a material that keeps the colour
 // and writes only alpha changes the alpha alone.
-void test_destination_alpha_weighs_a_native_blend() {
+void test_the_targets_alpha_weighs_a_blend() {
     TexturePool textures;
     const std::array<UiImage, 1> images{texel_image(textures)};
     EffectQuad add = whole_quad();
 
-    add.native = true;
     add.image = 1;
     add.state.blend = Blend::of(BlendMode::Add);
     add.state.blend.weight = BlendWeight::DestinationAlpha;
@@ -166,19 +160,19 @@ void test_destination_alpha_weighs_a_native_blend() {
 
 }  // namespace
 
-// Runs the tests in order on an OpenGL 4.1 context; skips without one.
+// Runs the tests in order on Vulkan; skips without one.
 int main() {
     openrac::test::GlContext context;
     std::string why;
 
-    // A machine without an OpenGL 4.1 context skips the test, as CTest is told.
+    // A machine without Vulkan skips the test, as CTest is told.
     if (!context.open(why)) {
-        std::printf("SKIP: no OpenGL 4.1 core context: %s\n", why.c_str());
+        std::printf("SKIP: no Vulkan device: %s\n", why.c_str());
         return openrac::test::kSkip;
     }
 
-    test_a_native_quad_draws_as_its_gs_twin();
-    test_destination_alpha_weighs_a_native_blend();
+    test_an_image_draws_as_a_kept_texture();
+    test_the_targets_alpha_weighs_a_blend();
 
     return openrac::test::result();
 }

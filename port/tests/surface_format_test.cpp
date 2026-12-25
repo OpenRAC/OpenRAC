@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The swapchain's format (renderer/vulkan/presentation/surface_format.h): SDR picks what the
+// The swapchain's format (polaris/backends/vulkan/presentation/surface_format.h): SDR picks what the
 // backend always picked, also when the surface lists HDR colour spaces first; HDR picks the asked
 // kind, else the other one, and SDR where the encode pass cannot write either (directly or through
 // a blit). The formats are Vulkan's; the lists stand for what a desktop or Windows driver offers.
 #include <vector>
 
-#include "renderer/vulkan/presentation/surface_format.h"
+#include "polaris/backends/vulkan/presentation/surface_format.h"
 #include "tests/check.h"
 
 namespace {
 
 using openrac::hdr::Output;
-using openrac::vkgl::choose_surface_format;
-using openrac::vkgl::offers_hdr;
+using openrac::vk::choose_surface_format;
+using openrac::vk::offers_hdr;
 
 // The surface formats the lists below are made of, by their pixel format and colour space.
 constexpr VkSurfaceFormatKHR kBgra{VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};

@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <exception>
 
-#include "scene/material_overrides.h"
+#include "polaris/features/scene/material_overrides.h"
 #include "tests/check.h"
 
 namespace {

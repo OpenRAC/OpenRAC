@@ -66,8 +66,6 @@ Read with `std::getenv` throughout `port/`. The authoritative list is
 | `OPENRAC_KEYS` | `FRAME[+HELD]:KEY,...` | Scripted keyboard/mouse into the window's event queue. The only way to script the overlay itself. |
 | `OPENRAC_PAUSE_AT` | `TICK[:FRAMES]` | Pause the game at that tick; with `FRAMES`, resume after that many held pictures. |
 | `OPENRAC_TIME_SCALE` | X (1/64 … 1) | The game's speed from the start. |
-| `OPENRAC_SHADER_DIR` | folder | Where a shader reload reads its files. |
-| `OPENRAC_SHADER_RELOAD` | TICK | Reload every shader program at that tick. |
 | `OPENRAC_HIDE_PASSES` | `NAME,...` | Do not draw the renderer's passes of those names (`sky, terrain, ties, shrubs, mobys, effects, hud`). |
 | `OPENRAC_DEBUG_DUMP` | FILE | The frame dump, as `--debug-dump FILE`. |
 | `OPENRAC_SCRIPT_BUDGET_MS` | MS | The time a script mod may run per call into it. **Default 2 ms.** |
@@ -92,7 +90,6 @@ Read with `std::getenv` throughout `port/`. The authoritative list is
 | **`OPENRAC_TRACE`** | FILE | One JSON line per tick — the regress harness's trace. |
 | **`OPENRAC_DUMP_RAM`** | FRAME | Write the game's 32 MB of main memory to `ram_FRAME.bin`. |
 | `OPENRAC_DUMP_SNAPSHOT` | FILE.png | Write the frame as read back for the game's own screen capture. |
-| `OPENRAC_DUMP_VIF` | FILE | Write the VIF data of the frame's display list. |
 | `OPENRAC_DUMP_TEXTURE` | BLOCK (hex) | Write each conversion of a texture with that TBP0. |
 | `OPENRAC_DUMP_DRAWS` | `N` or `N-M` | Log the 2D path's draws for those ticks. |
 | `OPENRAC_SHOT` | `EVERY:PATH` | A PNG of each window frame whose number is a multiple of EVERY. |
@@ -118,15 +115,12 @@ Read with `std::getenv` throughout `port/`. The authoritative list is
 | **`OPENRAC_UNCAPPED`** | set | The frame loop does not wait for the next tick's time: **the game runs as fast as the machine allows.** Also forces one frame per tick and no vsync. "A measure, not a way to play." |
 | `OPENRAC_NO_BLEND` | set | One frame per tick and no vsync, whatever the frame-rate setting. The tick still waits for its 60 Hz deadline. |
 | `OPENRAC_ANIM` | `0` | Draw every moby in its bind pose. |
-| `OPENRAC_UI_REPLAY` | set | Replay the game's own GS packets for the 2D layer instead of native quads. |
-| `OPENRAC_UI_SKIP` | `NAME,...` | The listed 2D routines send the game's own packets instead of native quads. |
-| `OPENRAC_UI_RESIDUAL` | set | Log the kinds of 2D primitive still drawn from the game's packets. |
 | `OPENRAC_SHOW_MISSING` | set | Draw textured primitives whose texture is not uploaded with a magenta placeholder. |
-| `OPENRAC_GL_API` | `es` \| `desktop` \| `vulkan` | The kind of graphics context. The legacy `metal` value selects Vulkan. |
-| `OPENRAC_GL_HIDE_EXTENSIONS` | `NAME,...` | Pretend the driver lacks these GL extensions. |
+| `OPENRAC_HIDE_FORMATS` | `bc`, `astc`, `astc-hdr` | Pretend the device takes none of these compressed textures. |
 | `OPENRAC_VULKAN_VALIDATION` | `1` | Khronos validation layer messages. |
 | `OPENRAC_VULKAN_PIPELINE_CACHE` | path, or `0`/`off` | Where Vulkan pipelines are cached. |
 | `OPENRAC_VULKAN_LIBRARY` | path | macOS: the Vulkan library to open. |
+| `OPENRAC_GL_API` | `vulkan` \| `desktop` \| `es` | What the game draws with: Vulkan, OpenGL 4.1 or OpenGL ES 3.2. |
 | `OPENRAC_SOFTWARE_GL` | `1` | Allow a software rasteriser. |
 | `OPENRAC_GPU` | `integrated` | Leave the graphics-card choice to the system (Linux). |
 | `OPENRAC_NO_PUMP_FIBER` | set | Windows: run the game and the window pump in one loop. |
@@ -169,7 +163,7 @@ unknown *value* warns in the log and falls back to the default; an unknown
 | `mute_unfocused` | `0`/`1` | `0` | |
 | `skip_cutscenes` | `0`/`1` | `1` | Start also presses the game's own cutscene-skip buttons. |
 | `responsive_controls` | `0`/`1` | `0` | Reads the pad again just before each tick: presses reach the game about a tick sooner. The game's logic and its one pad read a tick are unchanged, but a trick timed by feel lands a frame earlier. Also turns the picture's camera between ticks with the right stick (the picture only). |
-| `low_latency_frames` | `0`/`1` | `0` | Frames between ticks are not held half a tick back, and fewer frames wait for the display. Changes only the picture's timing; may cost frames on a slow GPU with OpenGL. |
+| `low_latency_frames` | `0`/`1` | `0` | Frames between ticks are not held half a tick back, and fewer frames wait for the display. Changes only the picture's timing. |
 | `volume` | 0–100 | `100` | |
 | `verbose_log` | `0`/`1` | `0` | |
 | `fix_wide_moby_effects` | `0`/`1` | `1` | A port fix; `0` restores the console's behaviour. |

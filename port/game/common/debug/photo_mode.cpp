@@ -4,7 +4,7 @@
 // Photo mode: the game held still and the freecam given to the player to frame a picture, with a
 // small bar of settings at the foot of the screen in five tabs (docs/port/PHOTO_MODE.md). Nothing
 // here writes the game's memory: the game stays held (s.paused) for as long as photo mode is on,
-// and the camera, its lens, the look (renderer/ui/photo_look.h) and the hidden HUD and hero change
+// and the camera, its lens, the look (polaris/features/ui/photo_look.h) and the hidden HUD and hero change
 // only what is drawn.
 #include <algorithm>
 #include <array>
@@ -26,10 +26,10 @@
 #include "game/common/frontend/tick_picture.h"
 #include "openrac/game_host.h"
 #include "platform/input.h"
+#include "polaris/features/ui/photo_look.h"
+#include "polaris/features/ui/photo_projection.h"
+#include "polaris/gpu/device.h"
 #include "program/file_places.h"
-#include "renderer/gl/gl_stats.h"
-#include "renderer/ui/photo_look.h"
-#include "renderer/ui/photo_projection.h"
 #include "settings.h"
 
 namespace openrac::frontend::debug_overlay {
@@ -2604,7 +2604,7 @@ constexpr int kSafeSide = 8192;      // pixels: the side every GPU the port runs
 
 // What this device can draw for a photo: the GPU's largest texture side and kShotPixels.
 photo_output::Limits shot_limits() {
-    const int gpu = renderer::gl_stats::info().max_texture_size;
+    const int gpu = renderer::gpu::limits().texture_side;
 
     return {gpu > 0 ? std::min(gpu, kLargestSide) : kSafeSide, kShotPixels};
 }
@@ -3046,6 +3046,7 @@ void enter_photo_mode() {
         openrac_game_hero != nullptr && openrac_game_hero(position, rotation, &state) != 0;
     // Developer tools can inspect a world such as the title screen without a playable hero.
     const auto scene_eye = !has_hero && s.developer ? DebugCamera::drawn_game_eye() : std::nullopt;
+
     if (!has_hero && !scene_eye) {
         notify({.id = "photo", .title = "Photo mode works in a level", .seconds = 3.0});
         return;
@@ -3074,6 +3075,7 @@ void enter_photo_mode() {
     s.held_frames = 0;
     s.photo.on = true;
     s.photo.level = s.level;
+
     if (scene_eye) {
         s.photo.pivot = *scene_eye;
         value(kMode) = 1.0f;
@@ -3082,6 +3084,7 @@ void enter_photo_mode() {
         s.photo.pivot = scene::Vec3{position[0], position[1], position[2] + kChest};
         start_from_game_view();
     }
+
     s.photo.hidden = false;
     s.photo.zoom = 1.0f;
     value(kRoll) = 0.0f;
@@ -3440,6 +3443,7 @@ bool left_button_event(const SDL_Event& e, bool over_bar) {
     }
 
     s.camera_right_mouse = false;
+
     // A click that did not move, with the blur on: the sharp point goes there.
     if (choice(kBlur) != 0 && s.photo.box_size.x > 0.0f
         && std::hypot(e.button.x - s.photo.press->x, e.button.y - s.photo.press->y) < kTapSlop) {

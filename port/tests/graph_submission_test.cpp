@@ -10,8 +10,8 @@
 #include <stdexcept>
 #include <type_traits>
 
-#include "renderer/graph/recording_scope.h"
-#include "renderer/graph/submission.h"
+#include "polaris/core/graph/recording_scope.h"
+#include "polaris/core/graph/submission.h"
 #include "tests/check.h"
 
 namespace graph = openrac::renderer::graph;

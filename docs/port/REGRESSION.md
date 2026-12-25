@@ -170,12 +170,10 @@ python3 port/tools/regress/regress.py coverage latest:rac1-ntsc@wide [--top 25] 
 
 Shows what the game drew that the port did not, with no picture to compare
 against. Every run sets `OPENRAC_DRAW_COVERAGE` and writes `coverage.json` for
-each level. It counts the VU1 programs that no port renderer reads and the
+each level. It counts the VU1 programs the game still starts and the
 particles that `particle_quads` skips. `coverage` merges a run's levels into
 one list, ranked by how many routes saw each row
 ([draw_coverage.h](../../port/game/common/frontend/draw_coverage.h)).
-It also counts the GS states the game drew with (program, ALPHA, TEST and texture format) and
-how many of them the port never drew.
 
 ## Against the PS2 model
 
@@ -313,6 +311,12 @@ python3 port/tools/regress/regress.py run --game rac3-pal --set rac3-tour --buil
     --data <data> --level-data <assets/port/rac3/pal> --only 01-tour
 python3 port/tools/regress/regress.py run --game rac2-ntsc --set rac2-tour
 ```
+
+### The renderer's scorecard routes
+
+`scorecard` (rac1) and `rac2-scorecard` hold the renderer's fixed routes: the hero stands still
+and the view is held. `port/tools/scorecard` plays them to compare two builds' speed, memory
+and pictures ([its README](../../port/tools/scorecard/README.md)).
 
 ### The wide set
 

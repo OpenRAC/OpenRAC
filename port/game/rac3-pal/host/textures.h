@@ -45,6 +45,10 @@ void rac3_textures_forget(void);
  * the frame buffer's numbers). */
 int rac3_effect_image(unsigned long long handle, openrac_game_ui_image* out);
 
+/* What a world strip drawn with `handle` samples, an openrac_strip_image: an effect image, or the
+ * picture drawn so far for the game's copies of the frame. */
+int rac3_strip_image(uint64_t handle, openrac_game_ui_image* out);
+
 /* The image of effect texture `n` of the multiplayer map loaded now, by the map's own table; 0 when
  * the table names none. */
 int rac3_effect_image_of_map(int n, openrac_game_ui_image* out);

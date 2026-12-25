@@ -24,11 +24,11 @@
 #include <string_view>
 #include <vector>
 
-#include "renderer/math.h"
-#include "renderer/settings/cloud_shadow_settings.h"
-#include "scene/point_light_rules.h"
-#include "scene/shrub_draw.h"
-#include "scene/texture_swaps.h"
+#include "polaris/core/math.h"
+#include "polaris/core/settings/cloud_shadow_settings.h"
+#include "polaris/features/scene/point_light_rules.h"
+#include "polaris/features/scene/shrub_draw.h"
+#include "polaris/features/scene/texture_swaps.h"
 
 namespace openrac::scene {
 struct LevelData;
@@ -330,15 +330,6 @@ public:
     // (renderer::g_quads_sample_targets), the screen's quad of block 0x3BE0.
     [[nodiscard]] virtual bool own_mobys_into_narrow_buffers() const { return false; }
 
-    // Whether an effect strip drawn with this TEX0 samples the game's copy of the frame drawn so
-    // far (a refraction: Up Your Arsenal's heat haze), which the window draws from a native
-    // snapshot of its own picture instead of the chip's frame copy (renderer::EffectStrip::
-    // frame_copy).
-    [[nodiscard]] virtual bool frame_copy_texture(std::uint64_t tex0) const {
-        (void)tex0;
-        return false;
-    }
-
     // Whether an image the game sends outside its display list stays over what that tick's list,
     // built before it and replayed after it, puts at the same block: the game reloads a block
     // that the list was still paging into (Going Commando's flight, func_002E80B0).
@@ -386,25 +377,6 @@ public:
     // Ratchet & Clank draws its particles the same way, but its frames between ticks stay as they
     // were until its render equivalence is run with the change.
     [[nodiscard]] virtual bool interpolates_effect_quads() const { return false; }
-
-    // Whether a second-context strip is drawn before the first-context strip right before it on
-    // the same vertices. Going Commando's liquid grid (Barlow's frozen pools) sends a blend then
-    // an add per tile, and the console shows the add under the blend (measured in PCSX2, each
-    // layer turned off in turn).
-    [[nodiscard]] virtual bool second_context_strip_first() const { return false; }
-
-    // The VU1 strip program's entries, in instructions: `load` reads the view (the clip matrix at
-    // VU addresses 0x3A8 to 0x3AB) into registers, `cut` draws a strip cutting its triangles at
-    // the clip planes with the matrix last loaded (EffectStrip::vu_cut). None for a game whose
-    // program the port does not know.
-    struct StripCutProgram {
-        std::uint32_t load = 0, cut = 0;
-    };
-
-    // Returns the VU1 strip program's entries; none when the port does not know the program.
-    [[nodiscard]] virtual std::optional<StripCutProgram> strip_cut_program() const {
-        return std::nullopt;
-    }
 
     // Returns the position anchor of an active particle record, or 0 for world-space particles.
     // Attached sprites can follow it from their first frame, before their slot has any history.

@@ -213,7 +213,7 @@ What one platform ships differently from the others, and why.
 
 - **Intel Macs ship without the probe baker** (decided by the maintainers).
   The baker, `openrac-enhanced-baker`, links Embree 4 as a static library
-  ([port/enhanced/lighting](../../port/enhanced/lighting/README.md)), and
+  ([port/polaris/enhanced/lighting](../../port/polaris/enhanced/lighting/README.md)), and
   with AppleClang Embree's static library takes a single ISA, while x86-64
   needs several (SSE2, AVX, AVX2: `EMBREE_X86_ISAS` in
   `tools/build_port.py`), so it cannot be built on an Intel Mac. There,
@@ -223,7 +223,7 @@ What one platform ships differently from the others, and why.
   offering a bake (`launcher/core/src/enhanced.rs`, `NO_BAKER_HERE`). The
   enhanced graphics there keep the original lighting: the port lights a level
   without a bake the way the game does
-  (`port/enhanced/viewer/probe_lighting.cpp`).
+  (`port/polaris/enhanced/viewer/probe_lighting.cpp`).
   Apple silicon Macs, Windows and Linux build the baker. Each side reads the
   machine it runs as: `platform.machine()` for the build, the launcher's own
   target for the launcher.

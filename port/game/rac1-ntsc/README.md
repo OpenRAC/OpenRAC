@@ -25,7 +25,7 @@ card folder the game waits on its no-card warning for a button (`OPENRAC_PRESS` 
 | `split_places.tsv` | rac1-pal's, only where this catalogue folds the same places into one name |
 | `host/rac1_version.h` | this disc's table for the shared host C, checked against the map by [hostnames.py](../../tools/versionmap/README.md#the-shared-host-cs-tables) |
 | `host/catalogue.c` | the levels' copy of WadDecompress, which this catalogue lists apart |
-| `host/ship_glass.c`, `host/water.c` | C only the NTSC disc needs |
+| `host/ship_glass.c` | C only the NTSC disc needs |
 | `hand/` | C for functions the NTSC decomp has only as assembly, from rac1-pal's `hand/` |
 | `hand/functional/` | PAL's matched or functional C for functions the NTSC decomp has only as assembly (each file's header says where it came from) |
 | `hand/overrides.tsv` | the port's C in place of matched C where the port must differ |

@@ -56,7 +56,7 @@ time; the other nine give the frame's true GPU time. Nothing needs switching on.
 ### What each graphics setting costs (settings sweep)
 
 Developer tools > **Record diagnostics** > **Graphics sweep**. With Enhanced graphics on, it
-measures their parts. With them off (or on OpenGL), it measures the base game's options.
+measures their parts. With them off, it measures the base game's options.
 
 - Each step runs for 4 seconds. Stand still for the whole sweep.
   A step waits while the driver compiles its pipelines in the background (up to 90 seconds in
@@ -115,8 +115,7 @@ gameplay bug. Each one lists:
 | | Desktop | Android |
 |---|---|---|
 | CPU time per section | yes | yes |
-| GPU time (OpenGL) | yes | Adreno, most Mali |
-| GPU time (Vulkan) | yes | yes |
+| GPU time | yes | yes |
 | Counters | yes | yes |
 | CPU clock speeds | Linux | if the system allows it |
 | Thermal state | no | Android 11+ |

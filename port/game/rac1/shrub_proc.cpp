@@ -8,31 +8,14 @@
 
 #include <algorithm>
 #include <array>
-#include <cstring>
 
-#include "assets/geometry/shrub.h"
 #include "common/ps2_float.h"
-#include "openrac/guest.h"
+#include "game/common/guest_read.h"
 
 namespace openrac::game::rac1 {
 namespace {
 
 using namespace openrac::ps2;
-
-// Reads a `T` at a guest address; 0 when it lies outside `ram`.
-template <typename T>
-T at(std::span<const std::uint8_t> ram, std::uint32_t address) {
-    T value{};
-
-    address = openrac_guest_ram_address_for_size(address, static_cast<std::uint32_t>(ram.size()));
-
-    // An address past the end of memory reads as zero, never out of bounds.
-    if (address + sizeof(T) <= ram.size()) {
-        std::memcpy(&value, ram.data() + address, sizeof(T));
-    }
-
-    return value;
-}
 
 // ShrubProc's class pointer table in each program: the boot program's and levels 0..18's, found
 // as the lui/addiu pair after the prologue of each program's copy of the function (the copies
@@ -61,15 +44,10 @@ constexpr std::uint32_t kPalLevelFrames = 0x0015F4F8;
 constexpr std::uint32_t kNtscTieClasses = 0x97D0;
 constexpr std::uint32_t kPalTieClasses = 0x9740;
 
-// The tie globals TieProc starts from, past the moby table's end pointer: the class count (NTSC-U
-// boot gp - 0x5CB4, level 10 gp - 0x5C44), then 0xC on the first instance's block and 0x10 on the
-// instance count (level 10, by its memory).
+// The tie globals TieProc starts from (host::SwayAddresses), past the moby table's end pointer: the
+// class count (NTSC-U boot gp - 0x5CB4, level 10 gp - 0x5C44).
 constexpr std::uint32_t kBootTieClassCount = 0x102C;
 constexpr std::uint32_t kLevelTieClassCount = 0xFDC;
-constexpr std::uint32_t kTieBlocks = 0xC;
-constexpr std::uint32_t kTieCount = 0x10;
-// A tie's block (matrix, then its lighting and LOD state) in the game's array.
-constexpr std::uint32_t kTieBlockSize = 0x1C0;
 constexpr std::array<std::uint32_t, 19> kPalLevelClasses = {
     0x001BC3C0, 0x001BC7C0, 0x001BC940, 0x001BC440, 0x001BC4C0, 0x001BC840, 0x001BCB40,
     0x001BC3C0, 0x001BCB40, 0x001BC4C0, 0x001BC7C0, 0x001BCD40, 0x001BC7C0, 0x001BC640,
@@ -101,9 +79,9 @@ struct Globals {
 // Reads the shrub globals; none when their counts are out of range (not set up yet).
 std::optional<Globals> read_globals(std::span<const std::uint8_t> ram, const GameAddresses& a) {
     const Globals g{
-        at<s32>(ram, a.moby_end + kClassCount),
-        at<s32>(ram, a.moby_end + kClassCount + 4),
-        at<std::uint32_t>(ram, a.moby_end + kMatrices),
+        host::read_guest<s32>(ram, a.moby_end + kClassCount),
+        host::read_guest<s32>(ram, a.moby_end + kClassCount + 4),
+        host::read_guest<std::uint32_t>(ram, a.moby_end + kMatrices),
     };
 
     // At most 0x100 classes and 0x10000 instances: past that the globals are not a level's.
@@ -113,37 +91,6 @@ std::optional<Globals> read_globals(std::span<const std::uint8_t> ram, const Gam
 
     return g;
 }
-
-// The wind TieProc and ShrubProc share: the frame counter and the eye, read once a frame.
-struct Wind {
-    std::span<const std::uint8_t> ram;  // The console's main memory.
-    u32 tick = 0;                       // The frame counter.
-    std::array<float, 3> eye{};         // The camera's position.
-
-    // Reads the counter at `frame_counter` and the eye of `a`'s camera.
-    Wind(std::span<const std::uint8_t> memory, const GameAddresses& a, std::uint32_t frame_counter)
-        : ram(memory),
-          tick(at<u32>(memory, frame_counter)) {
-        // The eye's three lanes.
-        for (std::uint32_t i = 0; i < 3; ++i) {
-            eye[i] = at<float>(memory, a.camera_position + 4 * i);
-        }
-    }
-
-    // The lean of an instance whose matrix block is at `block` (origin at +0x30), with sway mode
-    // `mode` and the wind phase `phase`; none past the wind's reach.
-    [[nodiscard]] std::optional<std::array<float, 2>> lean(
-        std::uint16_t mode, std::uint32_t block, std::uint32_t phase
-    ) const {
-        const std::array<float, 3> rel = {
-            at<float>(ram, block + 0x30) - eye[0],
-            at<float>(ram, block + 0x34) - eye[1],
-            at<float>(ram, block + 0x38) - eye[2],
-        };
-
-        return assets::rac1::wind_sway(mode, phase, tick, rel);
-    }
-};
 
 // What ShrubProc loads before the classes: the eye (camera block +0x140, vf24), the view
 // matrix's rows (+0x00..+0x20, vf25..vf27) and the view context's planes (vf19..vf23).
@@ -167,26 +114,26 @@ View read_view(std::span<const std::uint8_t> ram, const GameAddresses& a) {
 
     // Three lanes each: the eye, a row of the view matrix and the radius factors.
     for (int i = 0; i < 3; ++i) {
-        v.eye[i] = at<u32>(ram, block + 0x140 + 4 * i);
+        v.eye[i] = host::read_guest<u32>(ram, block + 0x140 + 4 * i);
 
         // The row's three lanes, 4 bytes apart.
         for (int j = 0; j < 3; ++j) {
-            v.rows[i][j] = at<u32>(ram, block + 0x10 * i + 4 * j);
+            v.rows[i][j] = host::read_guest<u32>(ram, block + 0x10 * i + 4 * j);
         }
 
-        v.radius[i] = at<u32>(ram, context + 0x1E0 + 4 * i);
+        v.radius[i] = host::read_guest<u32>(ram, context + 0x1E0 + 4 * i);
     }
 
-    v.near_plane = mul(at<u32>(ram, context + 0xA0), inverse);
+    v.near_plane = mul(host::read_guest<u32>(ram, context + 0xA0), inverse);
 
     // The two-lane planes: the sides, the guard band and the depth guards.
     for (int i = 0; i < 2; ++i) {
-        v.sides[i] = at<u32>(ram, context + 0xB0 + 4 * i);
-        v.guard[i] = at<u32>(ram, context + 0x1D0 + 4 * i);
-        v.depth[i] = mul(at<u32>(ram, context + 0x1F0 + 4 * i), inverse);
+        v.sides[i] = host::read_guest<u32>(ram, context + 0xB0 + 4 * i);
+        v.guard[i] = host::read_guest<u32>(ram, context + 0x1D0 + 4 * i);
+        v.depth[i] = mul(host::read_guest<u32>(ram, context + 0x1F0 + 4 * i), inverse);
     }
 
-    v.cap = at<s32>(ram, a.moby_end + kDrawCap);
+    v.cap = host::read_guest<s32>(ram, a.moby_end + kDrawCap);
 
     return v;
 }
@@ -351,18 +298,18 @@ Verdict judge(
 renderer::Mat4 billboard_matrix(
     std::span<const std::uint8_t> ram, std::uint32_t block, std::uint32_t record, const View& v
 ) {
-    const u32 lengths = at<u32>(ram, block + 0x2C);
+    const u32 lengths = host::read_guest<u32>(ram, block + 0x2C);
     const u32 across = itof12(static_cast<s32>(lengths & 0xFFFF));
     const u32 up = itof12(static_cast<s32>(lengths >> 16));
-    const u32 scale = at<u32>(ram, block + 0x3C);
-    const u32 width = mul(mul(at<u32>(ram, record + 4), across), scale);
-    const u32 height = mul(mul(at<u32>(ram, record + 8), up), scale);
-    const u32 offset = mul(mul(at<u32>(ram, record + 12), up), scale);
+    const u32 scale = host::read_guest<u32>(ram, block + 0x3C);
+    const u32 width = mul(mul(host::read_guest<u32>(ram, record + 4), across), scale);
+    const u32 height = mul(mul(host::read_guest<u32>(ram, record + 8), up), scale);
+    const u32 offset = mul(mul(host::read_guest<u32>(ram, record + 12), up), scale);
     std::array<u32, 3> rel{};
 
     // The direction from the eye to the instance, lane by lane.
     for (int i = 0; i < 3; ++i) {
-        rel[i] = sub(at<u32>(ram, block + 0x30 + 4 * i), v.eye[i]);
+        rel[i] = sub(host::read_guest<u32>(ram, block + 0x30 + 4 * i), v.eye[i]);
     }
 
     const u32 length2 =
@@ -373,9 +320,9 @@ renderer::Mat4 billboard_matrix(
     const float w = to_float(width) / 1024.0f;
     const float h = to_float(height) / 1024.0f;
     const float o = to_float(offset) / 1024.0f;
-    const float x = at<float>(ram, block + 0x30);
-    const float y = at<float>(ram, block + 0x34);
-    const float zz = at<float>(ram, block + 0x38);
+    const float x = host::read_guest<float>(ram, block + 0x30);
+    const float y = host::read_guest<float>(ram, block + 0x34);
+    const float zz = host::read_guest<float>(ram, block + 0x38);
 
     return {dx, dy, 0, 0, w * dy, -w * dx, 0, 0, 0, 0, h, 0, x, y, zz + o, 1};
 }
@@ -394,19 +341,20 @@ std::uint32_t shrub_class_table(bool ntsc, int level) {
     return ntsc ? kNtscBootClasses : kPalBootClasses;
 }
 
-std::uint32_t tie_class_table(bool ntsc, int level) {
-    return shrub_class_table(ntsc, level) + (ntsc ? kNtscTieClasses : kPalTieClasses);
-}
-
-std::uint32_t sway_frame_counter(bool ntsc, int level) {
+host::SwayAddresses sway_addresses(bool ntsc, int level, const GameAddresses& a) {
     const bool in_level = level >= 0 && level < static_cast<int>(kNtscLevelClasses.size());
+    const std::uint32_t shrubs = shrub_class_table(ntsc, level);
+    const std::uint32_t ntsc_frames = in_level ? kNtscLevelFrames : kNtscBootFrames;
+    const std::uint32_t pal_frames = in_level ? kPalLevelFrames : kPalBootFrames;
 
-    // NTSC-U and PAL keep the counters at different addresses.
-    if (ntsc) {
-        return in_level ? kNtscLevelFrames : kNtscBootFrames;
-    }
-
-    return in_level ? kPalLevelFrames : kPalBootFrames;
+    return {
+        .tie_classes = shrubs + (ntsc ? kNtscTieClasses : kPalTieClasses),
+        .tie_globals = a.moby_end + (in_level ? kLevelTieClassCount : kBootTieClassCount),
+        .shrub_classes = shrubs,
+        .shrub_globals = a.moby_end + kClassCount,
+        .frames = ntsc ? ntsc_frames : pal_frames,
+        .eye = a.camera_position,
+    };
 }
 
 namespace {
@@ -482,10 +430,10 @@ void replay_instance(Replay& r, std::uint32_t inst, std::uint32_t record, int& o
 
     // The bounding sphere, centre and radius, as float bits.
     for (int i = 0; i < 4; ++i) {
-        sphere[i] = at<u32>(r.ram, inst + 4 * static_cast<std::uint32_t>(i));
+        sphere[i] = host::read_guest<u32>(r.ram, inst + 4 * static_cast<std::uint32_t>(i));
     }
 
-    const auto index = at<std::uint16_t>(r.ram, inst + 0x18);
+    const auto index = host::read_guest<std::uint16_t>(r.ram, inst + 0x18);
 
     // An index past the instance count has no entry to fill.
     if (index >= r.out.size()) {
@@ -493,7 +441,11 @@ void replay_instance(Replay& r, std::uint32_t inst, std::uint32_t record, int& o
     }
 
     const Verdict verdict = judge(
-        sphere, at<u32>(r.ram, inst + 0x10), at<std::uint8_t>(r.ram, inst + 0x17), record != 0, r.v
+        sphere,
+        host::read_guest<u32>(r.ram, inst + 0x10),
+        host::read_guest<std::uint8_t>(r.ram, inst + 0x17),
+        record != 0,
+        r.v
     );
 
     // A skipped or culled instance is not drawn.
@@ -507,13 +459,13 @@ void replay_instance(Replay& r, std::uint32_t inst, std::uint32_t record, int& o
 // Replays the class whose record is at `cls`, each of its instances in order.
 void replay_class(Replay& r, std::uint32_t cls) {
     // Mode bit 0 leaves the class out.
-    if ((at<std::uint16_t>(r.ram, cls + 0x14) & 1) != 0) {
+    if ((host::read_guest<std::uint16_t>(r.ram, cls + 0x14) & 1) != 0) {
         return;
     }
 
-    const std::uint16_t instances = at<std::uint16_t>(r.ram, cls + 0x16);
-    const auto first = at<std::uint32_t>(r.ram, cls + 0x18);
-    const auto record = at<std::uint32_t>(r.ram, cls + 0x1C);
+    const std::uint16_t instances = host::read_guest<std::uint16_t>(r.ram, cls + 0x16);
+    const auto first = host::read_guest<std::uint32_t>(r.ram, cls + 0x18);
+    const auto record = host::read_guest<std::uint32_t>(r.ram, cls + 0x1C);
     int opaque = 0;
 
     // Each instance of the class, 0x20 bytes apart.
@@ -548,137 +500,10 @@ std::vector<host::ShrubDraw> shrub_proc(
 
     // Each class in the table, in the order ShrubProc walks them.
     for (s32 c = 0; c < g->classes; ++c) {
-        replay_class(r, at<std::uint32_t>(ram, class_table + 4 * static_cast<std::uint32_t>(c)));
+        replay_class(
+            r, host::read_guest<std::uint32_t>(ram, class_table + 4 * static_cast<std::uint32_t>(c))
+        );
     }
-
-    return out;
-}
-
-namespace {
-
-// Where a tie or shrub class record keeps what the wind reads: its mode (whose bits 1 and 2 are the
-// sway mode), the mode bits that leave the class out, its instance count and its records.
-struct SwayClass {
-    std::uint32_t mode = 0;     // u16 mode
-    std::uint16_t skip = 0;     // mode bits that leave the class out
-    std::uint32_t count = 0;    // u16 instance count
-    std::uint32_t records = 0;  // pointer to the 0x20-byte instance records
-};
-
-// ShrubProc's class records (mode +0x14, bit 0 skips) and TieProc's (mode +0x24, bits 0 and 3).
-constexpr SwayClass kShrubClass{0x14, 1, 0x16, 0x18};
-constexpr SwayClass kTieClass{0x24, 9, 0x26, 0x28};
-
-// Calls `each(record, mode)` for each instance record of each of the first `classes` classes in
-// `table` whose mode sways them, in the order the game walks them.
-template <class Each>
-void each_swaying(
-    std::span<const std::uint8_t> ram,
-    std::uint32_t table,
-    s32 classes,
-    const SwayClass& layout,
-    Each each
-) {
-    // Each class of the table.
-    for (s32 c = 0; c < classes; ++c) {
-        const auto cls = at<std::uint32_t>(ram, table + 4 * static_cast<std::uint32_t>(c));
-        const auto mode = at<std::uint16_t>(ram, cls + layout.mode);
-        const auto sway = static_cast<std::uint16_t>((mode & 6) >> 1);
-
-        // A skipped class is not drawn; bits 1 and 2 clear do not sway it.
-        if ((mode & layout.skip) != 0 || sway == 0) {
-            continue;
-        }
-
-        const std::uint16_t instances = at<std::uint16_t>(ram, cls + layout.count);
-        const auto first = at<std::uint32_t>(ram, cls + layout.records);
-
-        // Each instance record, 0x20 bytes apart.
-        for (std::uint32_t n = 0; n < instances; ++n) {
-            each(first + 0x20 * n, sway);
-        }
-    }
-}
-
-}  // namespace
-
-std::vector<std::array<float, 2>> shrub_sway(
-    std::span<const std::uint8_t> ram,
-    const GameAddresses& a,
-    std::uint32_t class_table,
-    std::uint32_t frame_counter
-) {
-    std::vector<std::array<float, 2>> out;
-    const std::optional<Globals> g = read_globals(ram, a);
-
-    // No class table or no shrub globals: nothing sways.
-    if (class_table == 0 || !g) {
-        return out;
-    }
-
-    const Wind wind(ram, a, frame_counter);
-
-    // A shrub record names its matrix block by its index at +0x18.
-    each_swaying(ram, class_table, g->classes, kShrubClass, [&](std::uint32_t record, auto sway) {
-        const auto index = at<std::uint16_t>(ram, record + 0x18);
-        const std::uint32_t block = g->matrices + 0x40u * index;
-
-        out.resize(static_cast<std::size_t>(g->count));
-
-        // An index past the instance count has no block.
-        if (index >= g->count) {
-            return;
-        }
-
-        // Past the wind's reach the shrub stands still.
-        if (const auto lean = wind.lean(sway, block, block)) {
-            out[index] = *lean;
-        }
-    });
-
-    return out;
-}
-
-std::vector<std::array<float, 2>> tie_sway(
-    std::span<const std::uint8_t> ram,
-    const GameAddresses& a,
-    std::uint32_t class_table,
-    std::uint32_t frame_counter,
-    int level
-) {
-    std::vector<std::array<float, 2>> out;
-    const bool in_level = level >= 0 && level < static_cast<int>(kNtscLevelClasses.size());
-    const std::uint32_t globals =
-        a.moby_end + (in_level ? kLevelTieClassCount : kBootTieClassCount);
-    const s32 classes = at<s32>(ram, globals);
-    const auto blocks = at<std::uint32_t>(ram, globals + kTieBlocks);
-    const s32 count = at<s32>(ram, globals + kTieCount);
-
-    // At most 0x80 classes and 0x10000 ties: past that the globals are not a level's.
-    if (class_table == 0 || classes <= 0 || classes > 0x80 || count <= 0 || count > 0x10000) {
-        return out;
-    }
-
-    const Wind wind(ram, a, frame_counter);
-
-    // A tie record points at its block at +0x10.
-    each_swaying(ram, class_table, classes, kTieClass, [&](std::uint32_t record, auto sway) {
-        const auto block = at<std::uint32_t>(ram, record + 0x10);
-        const std::uint32_t index = (block - blocks) / kTieBlockSize;
-
-        out.resize(static_cast<std::size_t>(count));
-
-        // A block outside the array is no tie of the level.
-        if (block < blocks || index >= static_cast<std::uint32_t>(count)) {
-            return;
-        }
-
-        // TieProc's phase is bits 9 to 17 of the block's address (0x2366E8); past the wind's
-        // reach the tie stands still.
-        if (const auto lean = wind.lean(sway, block, (block >> 9) & 0x1FF)) {
-            out[index] = *lean;
-        }
-    });
 
     return out;
 }

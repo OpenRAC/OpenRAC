@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The 2D layer's sharper cells (renderer/textures/sharp_cells.h) of several owners: the built-ins'
+// The 2D layer's sharper cells (polaris/assets/textures/sharp_cells.h) of several owners: the built-ins'
 // and each mod's pages kept apart, the matching pages of one scale drawn together, the first on
 // top, and one owner's change leaving the others'.
 // The textures and pictures are made up; each expected red is a grey or texel value set below.
@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "check.h"
-#include "renderer/textures/sharp_cells.h"
+#include "polaris/assets/textures/sharp_cells.h"
 
 namespace sharp = openrac::renderer::sharp_cells;
 

@@ -4,18 +4,14 @@
 
 `port/game/rac1/host/screen_cover.{h,c}` implements cover commands for a caller
 that already owns a native 2D target, clip and blend/test policy. It packs game
-colours, clips rectangles, draws letterbox geometry (plain, or at the bars' own
-depth through `openrac_frame_fill_depth`) and issues a depth-only clear through
-the Fill/Clear C API. It carries no GS words.
+colours, clips rectangles and issues a depth-only clear through the Fill/Clear C
+API. It carries no GS words.
 
-**One retail cover entry point is bound: PAL v2.00's `draw_letterbox_bars`
-(`func_001F5148`), on level 6 only: while the bars are enabled and while they shrink in
-play** (`port/game/rac1/host/letterbox.c`,
-"The level-6 binding" below). Every other site, level and release keeps its
-packets: source inspection found state and target dependencies that the
-Fill/Clear calls do not express, and keeping those sites residual avoids silently
-losing their rendering or their state changes. The helpers are tested production
-adapter code, not evidence that another retail call satisfies their contract.
+**The letterbox bars (`draw_letterbox_bars`, `func_001F5148`) are bound on every
+release and every level** (`port/game/rac1/host/letterbox.c`, "The letterbox
+binding" below). They are 2D quads, not covers, so they draw with the state the list
+has set. The fades bound in `screen_fade.c` are in docs/port/SCREEN_EFFECTS.md. The
+helpers do not prove that another call fits their contract.
 
 ## Native helper contract
 
@@ -29,14 +25,10 @@ adapter code, not evidence that another retail call satisfies their contract.
 - Only opaque and source-over covers are supported. Arbitrary screen-effect
   blends are outside this helper, not silently changed to source over.
 - A whole-target cover may use a NULL Fill rectangle. A picture-only cover must
-  retain explicit coordinates; NULL would widen it. Letterbox bars use opaque
-  full-alpha black and an already-updated height in 0..24 game pixels.
-- Height animation, enable flags and frame timing remain the game's responsibility.
-  The helper does not run the letterbox update a second time.
-- `rac1_cover_fill_depth` and `rac1_cover_letterbox_depth` take a depth, its bit
-  count and a test (`openrac_frame_fill_depth`); the bars write every colour
-  channel and the depth. They return 0 when the window did not draw (no window,
-  `OPENRAC_UI_REPLAY`, a value out of range): the caller keeps its packet.
+  retain explicit coordinates; NULL would widen it.
+- `rac1_cover_fill_depth` takes a depth, its bit count and a test
+  (`openrac_frame_fill_depth`). It returns 0 when the window did not draw (no window,
+  a value out of range): the game's own packet is what remains.
 - Fill coordinates are normalized to the existing recorder default of 512x448.
   A 416-line game view keeps its bar height through that ratio. This boundary must
   be reconciled with P2's explicit screen/view records before those contracts are
@@ -55,11 +47,11 @@ adapter code, not evidence that another retail call satisfies their contract.
 The evidence is the pinned RAC1 PAL C under `src/game/render/draw.c` and
 `framebuf.c`, its function catalogue, and the existing per-version port tables.
 
-| Site | Proved behavior | Why it remains residual |
+| Site | Proved behavior | What a plain fill would miss |
 |---|---|---|
-| `FadeToBlack`, `func_001F4E08` | The C takes one integer count, not an extra colour argument suggested by an old symbol spelling. It waits, bumps the game clock, initializes chains, draws through both large/small buffers and sends/swaps once per fade step, then initializes another chain. | **Now native on PAL v2.00** (`screen_fade.c`, docs/port/SCREEN_EFFECTS.md 5.1): the loop runs as the game's, each sent list holding one recorded black fill at the console's total alpha, and no buffer packet. (Earlier: replacing the loop with a Fill changes timing and buffer/copy semantics. Its lower `emit_rgba_draw_packet` call is not independent of residual blend, target, mask and depth state. AA/copy targets are outside this milestone.) |
+| `FadeToBlack`, `func_001F4E08` | The C takes one integer count, not an extra colour argument suggested by an old symbol spelling. It waits, bumps the game clock, initializes chains, draws through both large/small buffers and sends/swaps once per fade step, then initializes another chain. | **Now native on PAL v2.00 and NTSC-U** (`screen_fade.c`, docs/port/SCREEN_EFFECTS.md 5.1): the loop runs as the game's, each sent list holding one recorded black fill at the console's total alpha, and no buffer packet. (Earlier: replacing the loop with a Fill changes timing and buffer/copy semantics. Its lower `emit_rgba_draw_packet` call is not independent of residual blend, target, mask and depth state. AA/copy targets are outside this milestone.) |
 | `emit_rgba_draw_packet`, `func_001F55C0` | Four integer colour channels; writes RGBAQ and references the full-screen strip packet. The owned PAL disc's packet metadata sets TEST to always pass and draws a blended sprite. | Fill does not inherit ALPHA, FRAME masks/target, ZBUF write policy or scissor. Keeping only the colour write does not preserve these effects. Byte-range colour packing alone is not an activation proof. |
-| `draw_letterbox_bars`, `func_001F5148` | Updates the height toward 24 while enabled, toward 0 otherwise; zero emits nothing. The draw sets PRIM and RGBAQ, then top/bottom geometry at the viewport edges. | The caller proof below establishes a depth-tested, depth-writing bar at Z `0xFFFFF3`, not a depth-independent Fill. Bound on PAL v2.00 level 6 (the enabled edge, and the shrinking frames in play), as two depth fills ("The level-6 binding"); the freeze dialog's shrinking frames, other levels and the other releases keep the packet. |
+| `draw_letterbox_bars`, `func_001F5148` | Updates the height toward 24 while enabled, toward 0 otherwise; zero emits nothing. The draw sets PRIM and RGBAQ, then top/bottom geometry at the viewport edges. | The caller proof below establishes a depth-tested, depth-writing bar at Z `0xFFFFF3`, not a depth-independent Fill. Bound on PAL v2.00 and NTSC-U as two 2D quads that use the list's own state ("The letterbox binding"). |
 | Audit "Z clear", `func_001FB908` | The current function is `draw_centered_capture_background(int w, int h)`, a vendor/capture-background draw. It sets destination-preserving RGB blending and TEST, uses alpha 128, and emits `w / 32` centred sprite strips. | It is not a generic depth-only clear: alpha writes, inherited write masks and ZBUF policy matter, and the centred region need not cover the current target. Whole-target Clear would widen partial coverage and can lose alpha effects. Framebuffer target conversion is a separate unit. |
 
 Do not use the audit label as a signature or replace `func_001FB908` with a
@@ -67,10 +59,7 @@ zero-argument depth clear. No other retail depth-only site has been proved by
 this milestone.
 
 PAL v2.00 has the directly inspected bodies and level catalogue placements.
-PAL v1.00 and NTSC-J release tables carry these function identities; their
-generated name tables now list `draw_letterbox_bars`' names, but both releases
-leave its wrapper out (`release.json` `omit`, `RAC1_OMIT_func_001F5148`), as
-NTSC-U's header does. The helper itself uses no game addresses. Activation
+PAL v1.00, NTSC-J and NTSC-U bind the same wrappers through their release tables. The helper itself uses no game addresses. Activation
 elsewhere requires checked signatures/state evidence and tool-generated carry,
 not hand-edited tables.
 
@@ -161,66 +150,23 @@ Every inspected following producer sets its own PRIM and RGBAQ: the bar's PRIM/R
 have no reader there (open: the memory-card handlers). Its depth has one,
 `draw_screen_effect`.
 
-### The level-6 binding
+### The letterbox binding
 
-`letterbox.c` wraps `draw_letterbox_bars` on PAL v2.00 (its `libraries.tsv` `wrap`
-row). PAL v1.00 and NTSC-J (`release.json` `omit`, `rac1_version.h`) and NTSC-U
-(`rac1_version.h`) define `RAC1_OMIT_func_001F5148` and keep their own path: the
-packet and state facts above are PAL v2.00's only, and those releases have no
-checked mapping of the enable and height words (`hostnames.py check` reports them
-missing without the omission).
+`letterbox.c` wraps `draw_letterbox_bars` on every release (their
+`libraries.tsv` `wrap` rows). PAL v1.00 and NTSC-J have the same code; no disc of them
+was here to check the picture.
 
-1. **The game's update, once.** The wrapper reads the list cursor and the enable
-   word, runs `draw_letterbox_bars`' own C (the height step and the packet; the
-   counter is never animated from the port's frame tick), and then, only when the
-   enable word was set before the step (growing or holding) or it was clear with the
-   height above 0 and the game mode (`D_L00_0015F6A8`) is play, 0 (shrinking), the
-   current level (`0x0015EE84`) is 6, the
-   game appended exactly the 128-byte packet at a reachable RAM position and
-   `OPENRAC_UI_SKIP` does not name `func_001F5148`, records the two bars at the
-   cursor the packet began at and moves the cursor back. That address then holds
-   `DoGifPaging`'s tail tag, walked after the HUD/help range, so the bars keep their
-   place. When the window does not draw them (no window, `OPENRAC_UI_REPLAY`) the
-   packet stays.
-2. **The bar's own depth.** Each bar is an `openrac_frame_fill_depth`: opaque black
-   with alpha 128, every colour channel and the depth written (FRAME's and ZBUF's
-   write masks are 0), tested GEQUAL at `0xFFFFF3` of the 24-bit buffer. The depth
-   maps as a residual vertex's (`depth_clip`: `z / (2^24 - 1)`, then `2d - 1`),
-   window depth `(2^24 - 13) / (2^24 - 1)`, about `0.9999992847442201`, so equal
-   depths compare equal. A plain Fill would not do: over an old depth of `0xFFFFEF`
-   the retail bar passes and stores `0xFFFFF3`, so `draw_screen_effect`'s rectangle
-   at `0xFFFFF0` fails there, while a Fill leaves `0xFFFFEF` and the rectangle
-   passes; an old depth of `0xFFFFF4` rejects the bar but not a Fill. The bars span
-   the target's whole width (`OPENRAC_PICTURE_WHOLE`, as the wide renderer treated
-   the full-width triangles) from the screen extent (416 lines scale into the
-   recorder's 448), on the screen with the whole scissor: the bar's own target and
-   scissor (rac1's host C records no panel or scissor).
-3. **Kept and dropped.** Kept: colour, coverage, the depth test and the depth write
-   `draw_screen_effect` reads, the place in the walk. The alpha test (GEQUAL 128)
-   passes an alpha-128 bar, as on the console. Dropped: the PRIM and RGBAQ the
-   packet leaves, which no inspected following producer reads (each sets its own).
+1. **The game's update, once.** The game's own C steps the height and appends the
+   packet, which stays in the list. `openrac_record_letterbox`
+   (`port/game/common/lib/letterbox.h`, shared with rac2) reads the bars from it when
+   it is the bars' 128 bytes.
+2. **Two quads.** Each bar is recorded as a `ui_quad` with the packet's own corners,
+   colour and depth, without a texture and not blended (`kUiOpaque`). It draws with
+   the TEST, ZBUF and FRAME set at that place, as the packet does. So
+   nothing has to be proved about the caller, and it works on every level, while the
+   bars shrink, and in the freeze dialog.
 
-Measured, not proved from the C: the shrinking frames in play (enable 0, height 23
-to 1, game mode 0). There the 13 HUD bank callbacks run before the bars through
-pointers. The in-game check of 2026-11-24 (R2-COVERS-REPORT) logged the same
-`fbp 0x70 fbmsk 0x0 test a15/80/f3 d00 z12` at the bars' vertices in shrinking
-frames as on the enabled edge, and the packet and the binding gave identical bar
-rows over 71 compared frames. That is evidence for the measured scene, not a proof
-for every callback the HUD can run.
-
-Limits, not proved here (the first two keep the packet):
-
-- The freeze dialog's shrinking frames (game mode 4): not measured. Its enabled frames are native (same argument).
-- Other levels: the enabled edge is native in every level since round 3 (the alt packet is the same bytes in all 19 level images; `letterbox.c` checks it on the list each frame). Shrinking frames stay on level 6 in play; elsewhere the HUD's callbacks (level code) were not read.
-- The memory-card handlers `Menu_RunStateHandler` runs after the bars, not
-  inspected for PRIM or RGBAQ reads.
-- What the static proof does not cover (functions still in assembly, the three
-  callbacks without C, the VU1 programs' own output) and the depth write mask,
-  which `OPENRAC_DUMP_DRAWS` does not log: the in-game comparison of the two paths
-  (`OPENRAC_UI_SKIP=func_001F5148`) matched in the measured scene, which checks the
-  port's own path there only.
-- The other releases: names and places match (below), packet data and state are
-  not checked; their enable and height mappings must come from versionmap.
+Without a window nothing is recorded.
 
 ### Chain placement and release coverage
 
@@ -245,35 +191,23 @@ frame caller:
 Both functions have checked fingerprint mappings and executable plus 19 level
 placements; the PAL v1.00 and NTSC-J release tables carry both with the same code, and
 NTSC-U's `us_map.tsv` gives the same identity. These establish names and places, not
-equal packet data: the packet and state facts above are PAL v2.00 only. The
-height-seeding actor's NTSC-U row is an unchecked aligned match. The binding is
-enabled on PAL v2.00 only; no generated table was edited by hand.
+equal packet data: the state facts above were read on PAL v2.00. The height-seeding
+actor's NTSC-U row is an unchecked aligned match. On NTSC-U the bars were compared
+with their packet on Novalis, with the enable word forced (no pixel differs); Blarg
+itself was not reached in play there. PAL v1.00 and NTSC-J were
+not run here.
 
 ## Tests
 
 `rac1_screen_cover_test` compiles the production C implementation as C and
 captures its Fill/Clear values with the real CPU FrameRecorder. Synthetic cases
 check colour/alpha limits, whole-target versus picture placement, clipping and
-empty intersections, bar geometry in 448/416-line views, depth-only masks,
-unsupported clear scope and before/after-world anchor order. They do not exercise
+empty intersections, depth-only masks, unsupported clear scope and before/after-world anchor order. They do not exercise
 the GPU.
 
 `rac1_letterbox_test` compiles the production wrapper `letterbox.c` as C over a
-synthetic original operation (it steps the height and appends a 128-byte packet,
-nothing else) and the real CPU FrameRecorder. On level 6 with the bars enabled: one
-game step (18 to 19), the cursor put back and two depth fills at `0xFFFFF3`,
-GEQUAL, colour and depth written, at the packet's anchor; at full height the step
-holds 24. Shrinking in play: one step (24 to 23), the packet taken back and the bars
-recorded at 23; the last step (1 to 0) appends and records nothing. The freeze
-dialog's shrinking frames keep the packet (its enabled frames are recorded); another
-level and `OPENRAC_UI_SKIP` (both also while shrinking), no window and a packet of
-another size keep the packet; an uncached-alias cursor is put back as the game wrote
-it; 416 lines scale into the 448-line space. `rac1_screen_cover_test` checks
-`rac1_cover_letterbox_depth`'s commands and its no-window answer, and
-`renderer_gif_test` that a depth fill at a residual vertex's Z gets that vertex's
-clip depth.
-
-Future scissor work should keep half-open native clips explicit. Movie overlays
-need P2's screen/view scope and target lifetime. Strip materials must preserve
-their own tests, blend and delayed-parent state rather than borrow this cover
-contract. None of those families is converted here.
+synthetic original operation that appends a packet of the bars' shape. It checks one
+game step, the cursor left after the packet, the two quads' corners, depth, colour and place, no
+bars at height 0, a cursor through the uncached alias, and that nothing is recorded
+without a window. `ui_painter_test` and `ui_painter_pin_test` check how such a quad and a depth
+fill draw.

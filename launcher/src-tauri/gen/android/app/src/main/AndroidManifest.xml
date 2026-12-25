@@ -16,8 +16,11 @@
     <!-- The launcher installs its own updates, the APK of a release (OpenracPlugin.installApk). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- The game draws with OpenGL ES 3.2 (docs/port/ANDROID.md). -->
-    <uses-feature android:glEsVersion="0x00030002" android:required="true" />
+    <!-- The game draws with Vulkan 1.1 or later, else with OpenGL ES 3.2 (docs/port/ANDROID.md). -->
+    <uses-feature
+        android:name="android.hardware.vulkan.version"
+        android:version="0x00401000"
+        android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />

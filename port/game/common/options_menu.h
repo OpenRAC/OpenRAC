@@ -30,7 +30,6 @@ enum Row {
     kVSync,
     kHdr,
     kFrameRate,
-    kFrameCap,
     kLowLatency,
     kShowFps,
     kMuteUnfocused,

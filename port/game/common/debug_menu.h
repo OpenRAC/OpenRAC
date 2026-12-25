@@ -39,7 +39,7 @@ bool is_open();
 // 512 x 448 picture scaled), if it is open.
 void draw(unsigned framebuffer, int width, int height);
 
-// GL objects, before the context goes.
+// GPU objects, before the context goes.
 void release();
 
 }  // namespace openrac::frontend::debug_menu

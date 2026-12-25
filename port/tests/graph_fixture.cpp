@@ -8,15 +8,13 @@
 #include <stdexcept>
 #include <utility>
 
-#include "renderer/gl/gl.h"
+#include "polaris/backends/vulkan/graph/graph_execution_internal.h"
+#include "polaris/backends/vulkan/graph/graph_immediate_work.h"
+#include "polaris/backends/vulkan/graph/graph_pipeline.h"
+#include "polaris/backends/vulkan/graph/surface_batch.h"
+#include "tests/gl_calls/gl_calls.h"
 
-#if defined(OPENRAC_VULKAN)
-#include "renderer/vulkan/graph/graph_execution_internal.h"
-#include "renderer/vulkan/graph/graph_immediate_work.h"
-#include "renderer/vulkan/graph/graph_pipeline.h"
-#include "renderer/vulkan/graph/surface_batch.h"
-
-namespace openrac::vkgl::detail {
+namespace openrac::vk::detail {
 namespace graph = renderer::graph;
 
 // The graph's friend that records a fixture's draw or dispatch as one declared pass.
@@ -189,34 +187,30 @@ void GraphFixture::dispatch(const std::function<void()>& record) {
     checked(execution.run([&](unsigned) { record(); }));
 }
 
-}  // namespace openrac::vkgl::detail
-#endif
+}  // namespace openrac::vk::detail
 
 namespace openrac::test {
 // Runs `draw` as a declared graph pass when the Vulkan layer runs outside the graph pipeline, and
 // as it is otherwise.
 void fixture_draw(const std::function<void()>& draw) {
-#if defined(OPENRAC_VULKAN)
     // Only the Vulkan layer outside the graph pipeline needs the fixture's own pass.
-    if (gl::is_vulkan() && !vkgl::detail::graph_pipeline_active()) {
-        vkgl::detail::GraphFixture::draw(draw);
+    if (!vk::detail::graph_pipeline_active()) {
+        vk::detail::GraphFixture::draw(draw);
         return;
     }
-#endif
+
     draw();
 }
 
 // Runs `dispatch` as a declared compute pass when the Vulkan layer runs outside the graph pipeline
 // and no surface chain is being collected, and as it is otherwise.
 void fixture_dispatch(const std::function<void()>& dispatch) {
-#if defined(OPENRAC_VULKAN)
     // The fixture's pass is for Vulkan outside both the graph pipeline and a surface chain.
-    if (gl::is_vulkan() && !vkgl::detail::graph_pipeline_active()
-        && !vkgl::detail::collecting_surface_chain()) {
-        vkgl::detail::GraphFixture::dispatch(dispatch);
+    if (!vk::detail::graph_pipeline_active() && !vk::detail::collecting_surface_chain()) {
+        vk::detail::GraphFixture::dispatch(dispatch);
         return;
     }
-#endif
+
     dispatch();
 }
 }  // namespace openrac::test

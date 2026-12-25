@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Texture packs' KTX2 and SVG pictures (renderer/textures/pack_pictures.h). The KTX2 files in
+// Texture packs' KTX2 and SVG pictures (polaris/assets/textures/pack_pictures.h). The KTX2 files in
 // tests/data/pack_pictures were made for this test from quadrants.png (by make.py there):
 // an 8x8 picture, red, green, blue and see-through white quarters.
 #include <array>
@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "check.h"
-#include "renderer/textures/pack_pictures.h"
+#include "polaris/assets/textures/pack_pictures.h"
 
 using namespace openrac;
 using namespace openrac::renderer;

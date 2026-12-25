@@ -12,7 +12,7 @@ program's ([docs/port/SETTINGS.md](../../docs/port/SETTINGS.md)).
 
 | Header | What it declares |
 |---|---|
-| `window.h` | `Platform` (SDL for the life of the program) and `Window`: an OpenGL 4.1 core, OpenGL ES 3.2 or Vulkan context (`GlApi`), windowed or borderless full screen on a chosen display, vsync on, off or adaptive, HDR output and low-latency frames; the fast graphics card of two asked for, a software rasteriser refused when the program says so, a message box when OpenGL is missing; the displays, the app's name and id, the macOS menus; SDL's offscreen driver for headless checks; an outside maker of the Vulkan instance and device, and the open context's handles |
+| `window.h` | `Platform` (SDL for the life of the program) and `Window`: with a Vulkan context, windowed or borderless full screen on a chosen display, vsync on, off or adaptive, HDR output and low-latency frames; the fast graphics card of two asked for, a software rasteriser refused when the program says so, a message box when Vulkan is missing; the displays, the app's name and id, the macOS menus; SDL's offscreen driver for headless checks; an outside maker of the Vulkan instance and device, and the open context's handles |
 | `launcher_session.h` | a play the launcher started ([docs/port/LAUNCHER_SESSION.md](../../docs/port/LAUNCHER_SESSION.md)): the "shown" and "leaving" lines on stderr, the focus handed back on quit, SIGPIPE ignored so a closed launcher does not end the game |
 | `pump.h` | `run_pumped` and `poll_event`: the program beside the window's event pump on one thread (a fiber on Windows), so it goes on drawing while Windows holds the pump in its own loop (the window dragged by its title bar, sized, a menu open); on iOS, the GPU drained on the way to the background |
 | `audio.h` | `AudioOutput`: one SDL audio stream, 48 kHz stereo signed 16-bit, pulled by a callback (on SDL's thread, or on a mixer thread of its own that keeps frames ready ahead of the device) or pushed by `queue()`; a silent device opened again; the health of the device's requests |
@@ -66,7 +66,7 @@ then left stick, pressures. Default keys are listed in `input.h`; gamepad button
 `openrac_common` (the log, the environment, HDR levels) and SDL3 (`openrac_sdl3`, from the system or
 fetched by CMake: [cmake/Dependencies.cmake](../cmake/Dependencies.cmake)). `bindings.cpp` reads the
 SDK's key names (`sdk/include/openrac/keys.h`). In a build with Vulkan, `window.cpp` opens the
-Vulkan renderer (`renderer/vulkan/vkgl.h`). On Android, libadrenotools when it is built, and
+Vulkan renderer (`polaris/backends/vulkan/vk.h`). On Android, libadrenotools when it is built, and
 `libandroid.so`'s performance hints, looked up at run time. On macOS, Cocoa and GameController.
 
 ## State and threads
@@ -86,18 +86,18 @@ Vulkan renderer (`renderer/vulkan/vkgl.h`). On Android, libadrenotools when it i
 ## Errors
 
 `Platform::ok()` and `error()` say whether SDL started. `Window::open` and `AudioOutput::open`
-return null with the reason in their `error` argument; a missing OpenGL or a refused software
+return null with the reason in their `error` argument; a missing Vulkan or a refused software
 rasteriser also shows a message box, unless the window is hidden. `AudioOutput::watch` returns
-false with the reason while the device cannot be opened. `set_display_mode`, `set_vsync`,
+false with the reason while the device cannot be opened. `set_display_mode`,
 `show_folder` and `raw_mouse::start` return false when they could not. The log names the graphics
 card, its driver and context, the Vulkan library, the performance hint session and the GPU driver;
-a Vulkan that cannot start, a software rasteriser and an unknown `OPENRAC_GL_API` are warnings.
+a software rasteriser is a warning.
 
 ## Configuration
 
 The variables are described in [docs/port/DEBUGGING.md](../../docs/port/DEBUGGING.md):
 
-- `OPENRAC_GL_API`: the kind of context (`es`, `desktop`, `vulkan`).
+- `OPENRAC_GL_API`: Vulkan, OpenGL or OpenGL ES, and nothing else.
 - `OPENRAC_VULKAN_LIBRARY`, `OPENRAC_VULKAN_VALIDATION`: macOS's Vulkan library, and the validation
   layers.
 - `OPENRAC_GPU=integrated`: leaves the choice of graphics card to the system.
@@ -133,9 +133,8 @@ settings ([docs/port/SETTINGS.md](../../docs/port/SETTINGS.md),
 ## Further reading
 
 - [docs/port/DESIGN.md](../../docs/port/DESIGN.md), section 2: where the platform layer sits.
-- OpenGL 4.1 core everywhere, as in OpenGOAL, so macOS gets the same context as the other
-  platforms. The renderer loads its functions through the context (`Window::gl_loader`), never
-  through SDL headers.
+- Vulkan on every platform (MoltenVK on Apple's). SDL loads the library; the renderer never sees
+  SDL's headers. A device without Vulkan 1.1 gets OpenGL (`opengl_context.h`).
 - [docs/port/CONTROLS.md](../../docs/port/CONTROLS.md): the controls files, bindings and players.
 - [docs/port/KEYBOARD_MOUSE.md](../../docs/port/KEYBOARD_MOUSE.md): the captured mouse.
 - [docs/port/ANDROID.md](../../docs/port/ANDROID.md), "GPU drivers": the player's own driver.

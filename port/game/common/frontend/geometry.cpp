@@ -203,7 +203,7 @@ bool kept_pace(const renderer::Vec3& step, float limit_squared, const renderer::
 }
 
 bool same_moby(const renderer::Mat4& from, const renderer::Mat4& to, const renderer::Vec3* pace) {
-    // Elements 12 to 14 are the translation (column-major, renderer/math.h).
+    // Elements 12 to 14 are the translation (column-major, polaris/core/math.h).
     const renderer::Vec3 step{to[12] - from[12], to[13] - from[13], to[14] - from[14]};
 
     // Moved too far in a tick, and not at the pace it kept: another moby, or a teleport.

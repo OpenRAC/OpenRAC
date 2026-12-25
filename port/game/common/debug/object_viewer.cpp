@@ -6,7 +6,8 @@
 #include <cmath>
 
 #include "debug/overlay.h"
-#include "renderer/gl/gl.h"
+#include "polaris/core/settings/enhanced_rendering.h"
+#include "polaris/gpu/target.h"
 
 namespace openrac::frontend::debug_overlay {
 namespace {
@@ -201,7 +202,7 @@ bool upload_selection(
     std::unique_ptr<enhanced::ObjectPreviewLighting> lighting;
 
     // Enhanced lights need the enhanced renderer; without it the preview is classic only.
-    if (gl::enhanced_rendering_available()) {
+    if (renderer::enhanced_rendering_available()) {
         lighting = std::make_unique<enhanced::ObjectPreviewLighting>();
     }
 
@@ -361,8 +362,7 @@ void select_object_viewer(const Shown& shown) {
     }
 
     // The private draw left its own target bound; the game's framebuffer and viewport come back.
-    gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, 0);
-    gl::glViewport(0, 0, shown.window_width, shown.window_height);
+    renderer::gpu::set_target(0, {.width = shown.window_width, .height = shown.window_height});
     write_object_viewer_report();
 }
 

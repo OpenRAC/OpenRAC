@@ -61,8 +61,8 @@ the player's preferences.
 | Field of View | `gameplay_fov` | `100` (default), `80` to `120` in steps of 5 | Under **Graphics > Picture**, adjusts the gameplay camera relative to its original field of view. Drag the slider, tap its arrows or use D-pad left and right. The world under the pause menu keeps it; cutscenes keep their original framing. The game's view tests (moby effects, liquids, fires, air traffic) open with it, sideways and up and down, as they do sideways for a wider picture. |
 | HUD | `hud_place` | `centre`, `edges` (default) | In a picture wider than 4:3: the HUD where the game put it, in the 4:3 middle, or the elements the game anchors to the left or right of the screen (the weapon, the bolts, the side meters) out at the picture's sides. Menus and text stay in the middle either way |
 | Render scale | `render_scale` | `100`, `50`, `75`, `125`, `150`, `200` (a file may hold 25 to 400) | The frame's resolution as a percentage of the picture's pixels in the window. Over 100 is supersampling; enhanced rendering caps the effective scale at 100 without changing the saved value. Under 100 is for a slow graphics card. The frame is never larger than 8192 pixels a side |
-| Anti-aliasing | `msaa` | `1` (`off`), `2`, `4`, `8`, `16` | Samples per pixel in standard graphics, up to the device limit (`GL_MAX_SAMPLES`). Enhanced Graphics always uses one sample. Default `4`; `1` on a weak GPU (below) |
-| Enhanced rendering (experimental) | `enhanced_rendering` | `0` (default), `1` | Whether the game makes the enhanced renderer at all (probe lighting, modern sun/Ratchet shadows, GTAO; [port/enhanced](../../port/enhanced/README.md)). Read at start; Vulkan only. Ratchet & Clank (PAL, NTSC-U) and Going Commando (its three discs). Off, none of it is made and the game draws exactly as a build without it. The launcher's Mods tab writes it (**Enhanced graphics**, a built-in entry with the keys below on its page) and then plays with Vulkan (`OPENRAC_GL_API=vulkan`) and the player's probe bakes (`--probes <data>/probes/<version>`), which it makes from their own extracted levels. From a shell, `OPENRAC_ENHANCED=1` does the same as the key; `OPENRAC_ENHANCED=0` keeps it off |
+| Anti-aliasing | `msaa` | `1` (`off`), `2`, `4`, `8`, `16` | Samples per pixel in standard graphics, up to the device limit. Enhanced Graphics always uses one sample. Default `4`; `1` on a weak GPU (below) |
+| Enhanced rendering (experimental) | `enhanced_rendering` | `0` (default), `1` | Whether the game makes the enhanced renderer at all (probe lighting, modern sun/Ratchet shadows, GTAO; [port/polaris/enhanced](../../port/polaris/enhanced/README.md)). Read at start. Ratchet & Clank (PAL, NTSC-U) and Going Commando (its three discs). Off, none of it is made and the game draws exactly as a build without it. The launcher's Mods tab writes it (**Enhanced graphics**, a built-in entry with the keys below on its page) and then plays with the player's probe bakes (`--probes <data>/probes/<version>`), which it makes from their own extracted levels. From a shell, `OPENRAC_ENHANCED=1` does the same as the key; `OPENRAC_ENHANCED=0` keeps it off |
 | Enhanced graphics (F4) | `enhanced_graphics` | `1` (default), `0` | With enhanced rendering on: the in-game master switch for probe lighting, modern sun/Ratchet shadows, GTAO and FSR. Turning it off restores original lighting/stencil shadows and native rendering without changing individual preferences |
 | Preset | (no key) | `Classic`, `Balanced`, `Cinematic`, `Custom` | Enhanced menu only. Sets the costly options together and saves each under its own key. Classic keeps the game's own light with modern shadows and needs no lighting bake: bounced light off, colour correction off, 100% render scale, no upscaling, Medium shadow quality, Soft shadow filtering, Low ambient occlusion (drawn over the world), modern water off, motion blur off and Normal texture upscaling and Original (1x) draw distance. Balanced, Cinematic and bounced light need the level's lighting prepared in the launcher; without it they are greyed out. Balanced uses bounced light, 100% render scale, Balanced upscaling and Medium shadow quality, with the other options as Cinematic. Cinematic uses bounced light, ambient occlusion, modern water, 100% render scale, Quality upscaling, High shadow quality, Soft shadow filtering, Performance occlusion, motion blur on, colour correction on and Edge-aware texture upscaling. A manual change to one of these options can make the preset Custom. A new settings file starts at Balanced on Android and Apple Silicon, at Cinematic elsewhere |
 | Bounced light | `bounced_light` | `1` (default), `0` | Enhanced menu, Advanced. Light from the baked probes that bounces off walls and floors. Off keeps the game's own light; a sun shadow then takes only the sun's part of it. Needs the level's lighting prepared in the launcher |
@@ -99,8 +99,8 @@ the player's preferences.
 | GTAO hierarchical depth | `gtao_hi_z` | `0` (default), `1` | Optional min/max depth hierarchy for distant taps; close contacts, refinement and discontinuities use full-resolution depth |
 | GTAO radius | `gtao_radius` | `0.05` to `8.0` (default `1.25`) | Occlusion radius in scene units |
 | GTAO strength | `gtao_strength` | `0.0` to `3.0` (default `1.0`) | Multiplies indirect-light occlusion; zero leaves the picture unchanged |
-| Texture filtering | `texture_filter` | `normal`, `edge-aware` (default with Enhanced Graphics) | In Graphics > Enhanced Settings, enabled by the Enhanced graphics master switch. Enlarged world textures (meshes, reflections, sky and world effects): original sampling or cached 2x edge-aware colour reconstruction with directional debanding (Vulkan compute only; OpenGL supports Normal only; other saved values use Normal there). The cache is limited to 64 MiB per texture pool and falls back to Normal when full. Alpha/cutout coverage, shadow/depth sampling, HUD text and distant mip/anisotropic filtering are unchanged |
-| Anisotropic filtering | `anisotropy` | `auto` (default), `1` (`off`: trilinear), `2`, `4`, `8`, `16` | Auto uses 4x with Enhanced Graphics and Off with OpenGL or original graphics. Explicit choices are preserved across modes; the menus offer Auto first. The anisotropic filter of the world's textures is held to what the driver offers |
+| Texture filtering | `texture_filter` | `normal`, `edge-aware` (default with Enhanced Graphics) | In Graphics > Enhanced Settings, enabled by the Enhanced graphics master switch. Enlarged world textures (meshes, reflections, sky and world effects): original sampling or cached 2x edge-aware colour reconstruction with directional debanding. The cache is limited to 64 MiB per texture pool and falls back to Normal when full. Alpha/cutout coverage, shadow/depth sampling, HUD text and distant mip/anisotropic filtering are unchanged |
+| Anisotropic filtering | `anisotropy` | `auto` (default), `1` (`off`: trilinear), `2`, `4`, `8`, `16` | Auto uses 4x with Enhanced Graphics and Off with original graphics. Explicit choices are preserved across modes; the menus offer Auto first. The anisotropic filter of the world's textures is held to what the driver offers |
 | Texture pack | `texture_pack` | `0`, `1` (default `1`) | Reads a texture pack from `<data>/texture_packs/<game id>/` (`rac1-pal`, `rac1-ntsc`, `rac2-ntsc`), PNGs named by the textures they replace, at any size ([TEXTURE_PACKS.md](TEXTURE_PACKS.md)). No folder, no change. Turns every texture pack on or off (the launcher's Textures switch); `--no-mods` leaves it on. Counts from the next start |
 | Own texture pack | `own_texture_pack` | `0`, `1` (default `1`) | Your own pack in that folder alone. Off leaves the PCSX2 pack and mods. Counts from the next start |
 | PCSX2 pack in background | `pcsx2_pack_background` | `0`, `1` (default `1`) | Reads a PCSX2 pack's pictures on another thread. The original picture shows until the new one is ready, so the game never waits for the disk. Off reads each picture when the texture first shows. Counts from the next start |
@@ -117,10 +117,9 @@ the player's preferences.
 | Menu size | `menu_size` | `100` (Auto, default); the menu offers `60` to `200` percent, a file may hold `50` to `250` | How large the in-game menu (desktop window and Android drawer) and its text are, in percent of the size fitted to the screen (its scale and, on a desktop, its height over 1080). Takes effect at once |
 | VSync | `vsync` | `on`, `off`, `adaptive` | Whether a frame waits for the display's refresh. `adaptive` waits, but shows a frame that comes late at once (it tears) rather than a refresh later; a driver without it gives `on` |
 | Frame rate | `frame_rate` | `display`, `original`, a number, `unlimited` | How many frames are drawn (section 2). The page offers 30, 60, 75, 90, 120, 144, 165, 240 and 360; a file may hold any number from 20 to 1000 |
-| Frame cap | `frame_rate` | | The same key from another side: turns the cap on and moves it five frames a second at a time, for a rate the list does not have |
 | Frame counter (F2) | `show_fps` | `0` (off), `1` (FPS and whole-frame time), `2` (FPS, CPU and GPU milliseconds) | F2 cycles all three modes. Whole-frame time measures completed presentation intervals, including swap and pacing waits, and agrees with FPS. CPU uses those same intervals with swap-call time removed: all intervening simulation ticks, preparation, rendering and other waits count, even when rendering is skipped. This is elapsed CPU-side time, not processor utilisation. GPU remains the sum of asynchronously measured passes; missing samples show `--`. Updates four times a second, in the game's accent colour, as the launcher and the options menu wear it |
 | Frame counter place | `fps_place` | `top_left`, `top_right`, `bottom_left`, `bottom_right` | The corner of the picture the frame counter sits in. Default `top_left` |
-| Low-latency frames | `low_latency_frames` | `0` (default), `1` | Draws the frames between game ticks sooner and keeps fewer finished frames waiting for the display, so the picture reacts faster. Only the timing of the picture changes, never the game's ticks. On OpenGL it can cost frames on a slow graphics card. Off by default. Drawer: Latency |
+| Low-latency frames | `low_latency_frames` | `0` (default), `1` | Draws the frames between game ticks sooner and keeps fewer finished frames waiting for the display, so the picture reacts faster. Only the timing of the picture changes, never the game's ticks. Off by default. Drawer: Latency |
 | Responsive controls | `responsive_controls` | `0` (default), `1` | Reads the pads again just before each tick, so a press reaches the game up to a tick sooner. Also turns the camera in the frames between ticks with the right stick as it is now, so a turn shows at once (see "The camera between ticks"; not at the `original` frame rate). The game's logic is unchanged, but a trick timed by feel lands about a frame earlier, so it is off by default. Replaces Responsive pad (`fresh_input`) and Responsive camera (`camera_latch`); those keys are ignored, so it starts off. Drawer: Latency |
 | (Controls tab, Menu) | `menu_bar_key` | `` ` ``, `Alt`, any SDL scancode name (`F4`, `M`) | The key that opens and closes the menu, by its place on the keyboard (`` ` `` is the key under Escape on any layout); the menu says it at its foot. `Alt` counts pressed by itself (Alt+Return stays fullscreen; an Alt held through Alt+Tab does not count) |
 | (none) | `texture_pack_key` | `Ctrl+F2`, any SDL scancode name, with `Ctrl+` before it when Ctrl is held | The key that shows and hides the texture pack while the controls file names no `shortcut_texture_pack`. It is changed in Controls, Hotkeys ([CONTROLS.md](CONTROLS.md#8-shortcuts)) |
@@ -334,47 +333,33 @@ setting of the port's own, not the television's. It is not offered.
 At start the log says what draws the game:
 
 ```
-graphics: Apple M5 Max (Apple), OpenGL 4.1 Metal - 91.7, GLSL 4.10
-graphics: hardware context through SDL's cocoa driver; the window's buffer 8 bits a channel, depth 32, stencil 8, 0 samples, double buffered
-graphics: up to 8 samples a pixel, anisotropy up to 16; the swap waits for the display
+graphics: AMD Radeon RX 6700 XT (radv 26.0), Vulkan 1.4
 ```
 
-- **The request** is the same on every system: OpenGL 4.1, core profile,
-  forward compatible (macOS gives a core context only so, and 4.1 is its
-  most; Mesa and Windows' drivers give 4.1 or a later version that runs it),
-  double buffered, 8 bits a channel with alpha, 24 bits of depth and 8 of
-  stencil, no multisampling and no sRGB on the window's own buffer. The game
-  is drawn into a frame of the port's own (which holds the samples and the
-  depth) and scaled to the window. sRGB conversion is asked off and
-  `GL_FRAMEBUFFER_SRGB` disabled: the renderer blends in the console's own
-  colour space, as the console did.
-- **Hardware first.** The context is first asked for with
-  `SDL_GL_ACCELERATED_VISUAL` (WGL's full acceleration, macOS's accelerated
-  pixel formats), and without the condition only if that fails.
-- **A software rasteriser is refused.** If `GL_RENDERER` or `GL_VENDOR` names
-  llvmpipe, softpipe, swrast, SwiftShader, Apple's software renderer, GDI
-  Generic or Microsoft's basic render driver, the game's window does not
-  open: the log and a message box say that OpenGL is being drawn on the CPU
-  and what to do about it. `OPENRAC_SOFTWARE_GL=1` runs anyway. The headless
-  checks, which draw through llvmpipe on purpose, are not held to it
-  (`SoftwareRenderer::Allow`).
-- **Two graphics cards.** On Windows the program exports
-  `NvOptimusEnablement` and `AmdPowerXpressRequestHighPerformance`, which
-  NVIDIA's and AMD's drivers read to run a program on the fast card. On Linux
-  `prefer_discrete_gpu()` sets `DRI_PRIME=1` (Mesa), and NVIDIA's offload
+- **The request** is the same on every system: Vulkan 1.1 or later with dynamic
+  rendering ([renderer/vulkan](../../port/polaris/backends/vulkan/README.md)). On macOS and
+  iOS it is MoltenVK, Vulkan on Metal. The game is drawn into a frame of the port's
+  own (which holds the samples and the depth) and scaled to the window. The renderer
+  blends in the console's own colour space, as the console did, so nothing is
+  converted to sRGB.
+- **No Vulkan: OpenGL.** When Vulkan cannot start, the game draws with OpenGL 4.1, or OpenGL
+  ES 3.2 on Android ([renderer/opengl](../../port/polaris/backends/opengl/README.md)). The picture is the
+  original graphics; Enhanced Graphics and HDR need Vulkan. The launcher can pick either
+  (`OPENRAC_GL_API`). When neither starts, the log and a message box say why.
+- **A software rasteriser is refused.** If the only device draws on the CPU
+  (Mesa's lavapipe, SwiftShader), the log and a message box say so.
+  `OPENRAC_SOFTWARE_GL=1` runs anyway. The headless checks, which draw on the CPU on
+  purpose, are not held to it (`SoftwareRenderer::Allow`).
+- **Two graphics cards.** The renderer picks the fast one. On Linux
+  `prefer_discrete_gpu()` also sets `DRI_PRIME=1` (Mesa), and NVIDIA's offload
   variables when its kernel driver is loaded, before SDL starts and only when
-  the player has not set them. macOS gives an OpenGL program the discrete
-  card already, and Apple silicon has one.
-
-Checked on an Apple silicon Mac only. The Windows exports, the Linux
-variables, the retry without the acceleration condition and the refusal of a
-software rasteriser were not run on a machine that needs them.
+  the player has not set them.
 
 ## 5. Where a frame's time goes
 
 `OPENRAC_FRAME_COST=N` logs, every N frames, what a frame cost and where:
 `scene` (the tick's mobys and poses moved between ticks and sent to their
-buffers, CPU), `submit` (the renderers' OpenGL calls, CPU), `gpu` (the wait
+buffers, CPU), `submit` (the renderers' calls, CPU), `gpu` (the wait
 for the card to finish them; the switch calls `glFinish` so that the card's
 time is not counted into a later call) and `show` (the scale to the window
 and the swap).
@@ -424,7 +409,7 @@ Left, with what it costs:
 | What | Cost | Why it is left |
 |---|---|---|
 | The terrain is 1,269 of the 2,010 draw calls for 28,000 triangles: one model whose primitives are a few triangles each, by material and tfrag | about 2 ms of the 3.3 ms `submit` on Apple's OpenGL (1.6 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs a call) | Joining them means ordering a model's primitives by material, which changes the order coplanar faces and translucent texels are drawn in. It wants a check of every level's picture, not a blind change |
-| No culling: every tie, shrub and terrain part of the level is drawn every frame, 1.1 million triangles | most of the 3 ms `gpu` at this size | The game's own visibility is not carried over yet; the world renderers in `renderer/world` replay it and are not the ones drawing |
+| No culling: every tie, shrub and terrain part of the level is drawn every frame, 1.1 million triangles | most of the 3 ms `gpu` at this size | The game's own visibility is not carried over yet; the world renderers in `polaris/features/world` replay it and are not the ones drawing |
 | The mobys are drawn in three passes (solid, glow, translucent) and every part is sent in the first two | 81 draw calls here | The glow faces are told apart in the shader, not on the CPU |
 | The frame is read back with `glReadPixels` when the game reads its draw buffer (a page menu opening) and scaled on the CPU | one full frame, once as a menu opens | Not per frame |
 | The direct renderer sets four texture parameters before every 2D draw | not measured apart from `submit` | A sampler object per state would do it; it is in a file another branch is changing |
@@ -526,7 +511,7 @@ so Ratchet's jump does not impose his full vertical movement on the scenery. Rea
 cutscenes use normal camera-relative blur. Both modes share the controls and keep the HUD sharp.
 The saved keys are `motion_blur` (default `1`) and `motion_blur_strength` (0â€“1,
 default `0.5`). With FSR off it uses Native AA to obtain motion vectors; this temporarily
-uses single-sample rendering. See [camera-target-relative motion blur](../../port/enhanced/fsr3/README.md#camera-target-relative-motion-blur).
+uses single-sample rendering. See [camera-target-relative motion blur](../../port/polaris/enhanced/fsr3/README.md#camera-target-relative-motion-blur).
 
 
 Motion Blur tuning is saved with the graphics settings:

@@ -34,7 +34,7 @@ class LevelsStamp(unittest.TestCase):
 
     def test_every_stamp_names_the_export_format(self):
         expected = bundle.levels_format()
-        header = (bundle.ROOT / "port" / "scene" / "level.h").read_text(encoding="utf-8")
+        header = (bundle.ROOT / "port/polaris/features/scene/level.h").read_text(encoding="utf-8")
         self.assertEqual(int(re.search(r"kRac1ManifestFormat = (\d+);", header).group(1)), expected)
         actions = (bundle.ROOT / "launcher" / "actions.json").read_text(encoding="utf-8")
         stamps = set(re.findall(r"verified-(\d+)\.json", actions))
@@ -159,7 +159,7 @@ class PlayerActions(unittest.TestCase):
 
     def test_ci_smoke_checks_use_only_packaged_native_bake_entry_points(self):
         script = (bundle.ROOT/'.crow/scripts/dev-build.sh').read_text()
-        self.assertNotIn('$copy/port/enhanced/tools/baker/',script)
+        self.assertNotIn('$copy/port/polaris/enhanced/tools/baker/',script)
         self.assertIn('"$baker" --print-water-profile',script)
         self.assertIn('"$baker" --print-interior-profile',script)
 
@@ -346,10 +346,10 @@ class Bundle(unittest.TestCase):
             for rel in ("STANDALONE", "tools/openrac.py", "tools/extractor.py", "extractor/extract.py",
                         "extractor/moby_classes.tsv", "games/rac1/game.json", "progress/summary.json",
                         "launcher/actions.json",
-                        "port/enhanced/lighting/profiles/rac1/moby-seeds.json",
-                        "port/enhanced/lighting/profiles/rac1/object-lights.json",
-                        "port/enhanced/lighting/profiles/rac1-ntsc/material-overrides.json",
-                        "port/enhanced/lighting/profiles/rac1-ntsc/level_01/probe-bake.json"):
+                        "port/polaris/enhanced/lighting/profiles/rac1/moby-seeds.json",
+                        "port/polaris/enhanced/lighting/profiles/rac1/object-lights.json",
+                        "port/polaris/enhanced/lighting/profiles/rac1-ntsc/material-overrides.json",
+                        "port/polaris/enhanced/lighting/profiles/rac1-ntsc/level_01/probe-bake.json"):
                 self.assertTrue((out / rel).is_file(), rel)
             aridia = Path(bundle.PROBE_PROFILES) / "rac1-ntsc/level_02"
             for name in ("emission-textures.json", "emission-masks/red-ring-mask.png"):
@@ -357,9 +357,9 @@ class Bundle(unittest.TestCase):
                 self.assertEqual((out / rel).read_bytes(), (bundle.ROOT / rel).read_bytes())
             self.assertFalse(list(out.rglob("test_*.py")))
             for name in ('bake_all.py', 'bake_level.py', 'seed_regions.py', 'native_coordinator.py'):
-                self.assertFalse((out / "port/enhanced/tools/baker" / name).exists())
-            self.assertFalse((out / "port/enhanced/tools/water").exists())
-            self.assertFalse((out / "port/enhanced/tools/baker").exists())
+                self.assertFalse((out / "port/polaris/enhanced/tools/baker" / name).exists())
+            self.assertFalse((out / "port/polaris/enhanced/tools/water").exists())
+            self.assertFalse((out / "port/polaris/enhanced/tools/baker").exists())
             self.assertFalse((out / "games/rac1/decomp/include/moby_pvars.h").exists())
             layouts = json.loads((out / "extractor/pvar_layouts.json").read_text())
             self.assertIn(["moveSpeed", 0xB0, "f32", 0], layouts["classes"]["726"])
@@ -394,7 +394,7 @@ class Bundle(unittest.TestCase):
             # The carried exporter resolves the carried profile without the checkout or its cwd.
             exported = Path(tmp) / "exported-level"
             exported.mkdir()
-            catalog_path = out / "port/enhanced/lighting/profiles/rac1-ntsc/material-overrides.json"
+            catalog_path = out / "port/polaris/enhanced/lighting/profiles/rac1-ntsc/material-overrides.json"
             self.assertEqual(catalog_path.read_bytes(),
                              (bundle.ROOT / catalog_path.relative_to(out)).read_bytes())
             # A synthetic material proves the isolated exporter consumes the carried catalog.
@@ -417,12 +417,12 @@ class Bundle(unittest.TestCase):
                       "write_bake_profile(SimpleNamespace(game='rac1', version='ntsc', id=1), Path(sys.argv[2]))\n")
             subprocess.run([sys.executable, "-I", "-c", script,
                             str(out / "extractor"), str(exported)], cwd=tmp, check=True)
-            profile = "port/enhanced/lighting/profiles/rac1-ntsc/level_01/probe-bake.json"
+            profile = "port/polaris/enhanced/lighting/profiles/rac1-ntsc/level_01/probe-bake.json"
             self.assertEqual((exported / "probe-bake.json").read_bytes(), (bundle.ROOT / profile).read_bytes())
-            lights = "port/enhanced/lighting/profiles/rac1/object-lights.json"
+            lights = "port/polaris/enhanced/lighting/profiles/rac1/object-lights.json"
             self.assertEqual((exported / "object-lights.json").read_bytes(),
                              (out / lights).read_bytes())
-            profiles = out / "port/enhanced/lighting/profiles"
+            profiles = out / "port/polaris/enhanced/lighting/profiles"
             for layer, source in (("shared", "rac1"), ("version", "rac1-ntsc"),
                                   ("level", "rac1-ntsc/level_01")):
                 exported_catalog = exported / "materials" / layer / "material-overrides.json"
@@ -435,11 +435,11 @@ class Bundle(unittest.TestCase):
             self.assertEqual(copied["textures/moby_0172.png"],
                              {"runtime_intensity": 1, "bake_intensity": 4, "contrast": 1.5})
             self.assertEqual(copied["static_mobys"], [1042])
-            self.assertFalse((out / "port/enhanced/tools/baker/moby_seed_whitelist.json").exists())
-            water_profile = "port/enhanced/water/profiles/rac1-ntsc/level_01/water-boundaries.json"
+            self.assertFalse((out / "port/polaris/enhanced/tools/baker/moby_seed_whitelist.json").exists())
+            water_profile = "port/polaris/enhanced/water/profiles/rac1-ntsc/level_01/water-boundaries.json"
             self.assertEqual((out / water_profile).read_bytes(), (bundle.ROOT / water_profile).read_bytes())
             self.assertEqual((exported / "water-boundaries.json").read_bytes(), (bundle.ROOT / water_profile).read_bytes())
-            ocean_profile = "port/enhanced/water/profiles/rac1-ntsc/level_11/ocean-profile.json"
+            ocean_profile = "port/polaris/enhanced/water/profiles/rac1-ntsc/level_11/ocean-profile.json"
             ocean_export = Path(tmp) / "exported-ocean"
             ocean_export.mkdir()
             subprocess.run([sys.executable, "-I", "-c", script.replace("id=1)", "id=11)"),
@@ -590,8 +590,8 @@ class Bundle(unittest.TestCase):
             # No game program (the APK's libraries); the probe baker's Python half for Enhanced
             # graphics, whose program is a library of the APK too.
             self.assertFalse((out / "port/build").exists())
-            self.assertFalse((out / "port/enhanced/tools/baker").exists())
-            self.assertTrue((out / "port/enhanced/lighting/profiles/rac1-ntsc/level_01/probe-bake.json").is_file())
+            self.assertFalse((out / "port/polaris/enhanced/tools/baker").exists())
+            self.assertTrue((out / "port/polaris/enhanced/lighting/profiles/rac1-ntsc/level_01/probe-bake.json").is_file())
             self.assertIn("Android", (out / "STANDALONE").read_text())
 
 

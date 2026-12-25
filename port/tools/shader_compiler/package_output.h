@@ -8,12 +8,12 @@
 #include <string>
 #include <vector>
 
-#include "renderer/vulkan/pipelines/shader_package.h"
+#include "polaris/backends/vulkan/pipelines/shader_package.h"
 
 namespace openrac::shader_compiler {
 // One compressed result, or an alias/validation record sharing the final archive's blocks.
 struct CompiledVariant {
-    vkgl::ShaderKey key;      // Fingerprinted identity of the final source.
+    vk::ShaderKey key;        // Fingerprinted identity of the final source.
     std::string name;         // Manifest name, empty for aliases and validation markers.
     std::vector<char> bytes;  // Owned compressed compilation result.
     std::uint64_t raw_size;   // Decoded byte count.

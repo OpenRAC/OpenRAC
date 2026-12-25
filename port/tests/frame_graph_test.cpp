@@ -9,7 +9,7 @@
 #include <limits>
 #include <string_view>
 
-#include "renderer/graph/command_buffer.h"
+#include "polaris/core/graph/command_buffer.h"
 #include "tests/check.h"
 
 namespace {

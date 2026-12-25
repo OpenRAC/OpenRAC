@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The program's side of interface texture runs (renderer/textures/interface_run.h,
+// The program's side of interface texture runs (polaris/assets/textures/interface_run.h,
 // docs/port/TEXTURE_PACKS.md, "Export without playing"):
 //
 //   --interface-run FILE   notes the interface textures the game makes while it runs; at exit,

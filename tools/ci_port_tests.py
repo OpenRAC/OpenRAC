@@ -19,8 +19,8 @@ from pathlib import Path
 REQUIRED = {
     "probe_gpu_vulkan", "early_lighting_vulkan", "hero_shadow_vulkan",
     "sun_shadow_vulkan", "gtao_vulkan", "probe_bake", "bake_liquids",
-    "object_lights", "object_preview", "object_preview_opengl",
-    "object_preview_es", "local_lights", "render_bench_smoke",
+    "object_lights", "object_preview",
+    "local_lights", "render_bench_smoke",
     "render_equivalence_prepare_vulkan", "render_equivalence_vulkan",
     "render_equivalence_vulkan_remaining", "render_equivalence_vulkan_shard_2",
     "render_equivalence_vulkan_shard_3", "render_equivalence_support",
@@ -28,6 +28,7 @@ REQUIRED = {
     "water_runtime", "effect_material", "vulkan_uniform",
     "vulkan_present", "vulkan_present_timing", "shadow_scroll_vulkan",
     "render_equivalence_seed_vulkan", "vulkan_prewarm",
+    "opengl_backend", "opengl_backend_es",
 }
 
 

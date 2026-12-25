@@ -375,18 +375,6 @@ export async function guard<T>(work: Promise<T>): Promise<T | undefined> {
   }
 }
 
-/** OpenGL was picked: HDR is turned off in every game, or in `game` alone, as HDR starts a game
- *  with Vulkan (core hdr.rs). Returns what to tell the player, or "" when no game had HDR on. */
-export async function hdrOffForOpenGl(game: string | null = null): Promise<string> {
-  const changed = (await guard(api.hdrOffForOpenGl(game))) ?? [];
-
-  if (!changed.length) return "";
-  if (game) return "HDR is off (needs Vulkan).";
-  const games = changed.length === 1 ? "1 game" : `${changed.length} games`;
-
-  return `HDR is now off in ${games}: HDR needs Vulkan.`;
-}
-
 /** As guard, for a page players share screenshots of (Mods): the toast names no folder, only its
  *  last part (lib/paths.ts). */
 export async function guardShown<T>(work: Promise<T>): Promise<T | undefined> {
@@ -1399,8 +1387,11 @@ export async function findDiscImage(game: string, title: string): Promise<boolea
   return true;
 }
 
-/** The renderer `game` starts with from its next start, or null for the default (RendererChip). */
-export async function chooseRenderer(game: string, renderer: Config["renderer"] | null) {
+/** What `game` draws with, or null to let it pick by itself (RendererChip). */
+export async function chooseRenderer(
+  game: string,
+  renderer: Config["gameRenderers"][string] | null,
+) {
   const saved = await guard(api.chooseRenderer(game, renderer));
 
   if (saved) app.config = saved;

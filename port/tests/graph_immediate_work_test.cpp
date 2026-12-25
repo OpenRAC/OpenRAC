@@ -17,19 +17,19 @@
 #include <volk.h>
 
 #include "common/stats.h"
-#include "renderer/frame/surface_chain.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/gl/shader.h"
-#include "renderer/settings/render_opt.h"
-#include "renderer/textures/texture_filter.h"
-#include "renderer/vulkan/diagnostics/frame_capture.h"
-#include "renderer/vulkan/graph/graph_barriers.h"
-#include "renderer/vulkan/graph/graph_execution.h"
-#include "renderer/vulkan/graph/graph_immediate_work.h"
-#include "renderer/vulkan/graph/graph_pipeline.h"
-#include "renderer/vulkan/vkgl.h"
+#include "polaris/assets/textures/texture_filter.h"
+#include "polaris/backends/vulkan/diagnostics/frame_capture.h"
+#include "polaris/backends/vulkan/graph/graph_barriers.h"
+#include "polaris/backends/vulkan/graph/graph_execution.h"
+#include "polaris/backends/vulkan/graph/graph_immediate_work.h"
+#include "polaris/backends/vulkan/graph/graph_pipeline.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/frame/surface_chain.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/settings/render_opt.h"
+#include "polaris/core/shader.h"
 #include "tests/check.h"
+#include "tests/gl_calls/gl_calls.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 
@@ -111,7 +111,7 @@ void check_multisample_blit(
     const renderer::FrameBuffer& source,
     const renderer::FrameBuffer& target
 ) {
-    CHECK(vkgl::capture_frame_graph());
+    CHECK(vk::capture_frame_graph());
     clear_target(source, {1, 0, 0, 1});
     clear_target(target, {0, 0, 1, 1});
     glBindFramebuffer(GL_READ_FRAMEBUFFER, source.id());
@@ -127,7 +127,7 @@ void check_multisample_blit(
     CHECK(pixels == expected);
     target.blit_to(0, 64, 64);
     context.window().swap();
-    const auto description = vkgl::frame_graph_description();
+    const auto description = vk::frame_graph_description();
 
     CHECK(
         description
@@ -142,7 +142,7 @@ void check_partial_copy_into_multisample(const renderer::FrameBuffer& source) {
     std::vector<std::uint8_t> expected;
 
     CHECK(fresh.create(4, 2, error, 4));
-    CHECK(vkgl::test_poison_discards(true));
+    CHECK(vk::test_poison_discards(true));
     const auto partial_copy = [&] {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, source.id());
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fresh.id());
@@ -153,7 +153,7 @@ void check_partial_copy_into_multisample(const renderer::FrameBuffer& source) {
     };
     expected.assign(kFirstCopyRow.begin(), kFirstCopyRow.end());
     expected.insert(expected.end(), kFirstCopyRow.begin(), kFirstCopyRow.end());
-    namespace native = vkgl::detail;
+    namespace native = vk::detail;
     const auto* attachment = native::target_of(fresh.id()).colour;
 
     CHECK(attachment && !native::image_contents_defined(*attachment, {graph::Aspect::Colour}));
@@ -166,7 +166,7 @@ void check_partial_copy_into_multisample(const renderer::FrameBuffer& source) {
     glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &colour);
     partial_copy();
     CHECK(fresh.read_rgba() == expected);
-    CHECK(vkgl::test_poison_discards(false));
+    CHECK(vk::test_poison_discards(false));
 }
 
 // Checks that a colour blit into a multisampled target is captured and gives the expected pixels.
@@ -188,7 +188,7 @@ void test_multisample_colour_blit(test::GlContext& context) {
 
 // Adds a pass `name` to `execution` that copies all of `from` into `to`.
 void add_full_copy(
-    vkgl::GraphExecution& execution,
+    vk::GraphExecution& execution,
     const char* name,
     graph::ImageHandle from,
     graph::ImageHandle to,
@@ -211,7 +211,7 @@ void run_export_and_reader(
     bool cull_reader,
     bool& read
 ) {
-    vkgl::GraphExecution producer;
+    vk::GraphExecution producer;
     const auto from = producer.import_image("source", source.colour_texture()).value();
     const auto to = producer.import_image("output", output.colour_texture()).value();
 
@@ -223,7 +223,7 @@ void run_export_and_reader(
     producer.add_pass({"export output", {sample}, {}, graph::PassKind::Export});
     CHECK(producer.run());
 
-    vkgl::GraphExecution consumer;
+    vk::GraphExecution consumer;
 
     sample.image = consumer.import_image("output", output.colour_texture()).value();
     sample.continuation = false;
@@ -270,7 +270,7 @@ void test_transfer_export_keeps_producer() {
     clear_target(output, {0, 0, 1, 1});
 
     const auto chained = renderer::run_surface_chain([&] {
-        vkgl::GraphExecution producer;
+        vk::GraphExecution producer;
         const auto from = producer.import_image("source", source.colour_texture()).value();
         const auto to = producer.import_image("output", output.colour_texture()).value();
         add_full_copy(producer, "optional producer", from, to, true);
@@ -285,7 +285,7 @@ void test_transfer_export_keeps_producer() {
         CHECK(producer.run());
     });
     CHECK(chained);
-    const auto& image = vkgl::detail::g->textures.find(output.colour_texture())->image;
+    const auto& image = vk::detail::g->textures.find(output.colour_texture())->image;
 
     CHECK(image->layout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     check_pixels(output, {255, 0, 0, 255});
@@ -345,7 +345,7 @@ void run_transient_case(
     CHECK(blue.create_colour(second_extent[0], second_extent[1], error));
     CHECK(second.create_colour(second_extent[0], second_extent[1], error));
     clear_target(blue, {0, 0, 1, 1});
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
     const auto r = execution.import_image("red", red.colour_texture()).value();
     const auto b = execution.import_image("blue", blue.colour_texture()).value();
     const auto dst1 = execution.import_image("first output", first.colour_texture()).value();
@@ -356,7 +356,7 @@ void run_transient_case(
     const auto temp1 = execution.create_transient_colour("first temporary", kReuseExtent).value();
 
     CHECK(temp1 != temp2);
-    const auto before = vkgl::submission_counters().texture_creations;
+    const auto before = vk::submission_counters().texture_creations;
 
     add_full_copy(execution, "write first temporary", r, temp1);
     add_full_copy(execution, "read first temporary", temp1, dst1);
@@ -367,11 +367,10 @@ void run_transient_case(
     auto pass = blit.declarations("read second temporary");
 
     CHECK(execution.add_pass(std::move(pass), std::move(blit)));
-    CHECK(vkgl::submission_counters().texture_creations == before);
+    CHECK(vk::submission_counters().texture_creations == before);
     CHECK(execution.run());
     CHECK(
-        vkgl::submission_counters().texture_creations - before
-        == (overlap || !same_extent ? 2u : 1u)
+        vk::submission_counters().texture_creations - before == (overlap || !same_extent ? 2u : 1u)
     );
     stats::begin_frame(stats::FrameKind::Tick, ++run.tick);
     const auto* measured = stats::history(0);
@@ -429,8 +428,8 @@ void test_transient_colour_validation() {
     CHECK(output.create_colour(kExtent[0], kExtent[1], error));
     clear_target(source, {1, 0, 0, 1});
     clear_target(output, {0, 0, 1, 1});
-    const auto before = vkgl::submission_counters().texture_creations;
-    vkgl::GraphExecution invalid;
+    const auto before = vk::submission_counters().texture_creations;
+    vk::GraphExecution invalid;
     const auto unwritten = invalid.create_transient_colour("unwritten", kExtent).value();
     const auto destination = invalid.import_image("output", output.colour_texture()).value();
 
@@ -438,7 +437,7 @@ void test_transient_colour_validation() {
     CHECK(!invalid.run());
     check_pixels(output, {0, 0, 255, 255});
 
-    vkgl::GraphExecution exported;
+    vk::GraphExecution exported;
     const auto external = exported.import_image("source", source.colour_texture()).value();
     const auto temporary = exported.create_transient_colour("graph-local", kExtent).value();
 
@@ -453,7 +452,7 @@ void test_transient_colour_validation() {
     );
     CHECK(!exported.run());
 
-    vkgl::GraphExecution dead;
+    vk::GraphExecution dead;
     const auto input = dead.import_image("source", source.colour_texture()).value();
     const auto unused = dead.create_transient_colour("unused", kExtent).value();
     graph::CommandBuffer commands;
@@ -464,7 +463,7 @@ void test_transient_colour_validation() {
     pass.cull_if_unused = true;
     CHECK(dead.add_pass(std::move(pass), std::move(commands)));
     CHECK(dead.run());
-    CHECK(vkgl::submission_counters().texture_creations == before);
+    CHECK(vk::submission_counters().texture_creations == before);
 }
 
 // Copies all of `source` into `destination`'s texture with GL, as the transfer tests record it.
@@ -478,7 +477,7 @@ void copy_whole(const renderer::FrameBuffer& source, const renderer::FrameBuffer
 void check_copy_in_an_unrelated_scope(
     const renderer::FrameBuffer& source, const renderer::FrameBuffer& destination
 ) {
-    vkgl::GraphExecution empty;
+    vk::GraphExecution empty;
     graph::Pass unrelated{"no transfer resources"};
 
     unrelated.execution = graph::Stage::ComputeShader;
@@ -499,7 +498,7 @@ void check_copy_in_an_unrelated_scope(
 void check_copy_with_no_declared_write(
     const renderer::FrameBuffer& source, const renderer::FrameBuffer& destination
 ) {
-    vkgl::GraphExecution missing_write;
+    vk::GraphExecution missing_write;
     const auto read = missing_write.import_image("source", source.colour_texture());
 
     CHECK(read);
@@ -518,7 +517,7 @@ void check_copy_with_no_declared_write(
 void check_copy_from_the_wrong_stage(
     const renderer::FrameBuffer& source, const renderer::FrameBuffer& destination
 ) {
-    vkgl::GraphExecution wrong_stage;
+    vk::GraphExecution wrong_stage;
 
     const auto sampled = wrong_stage.read_image(
         "sampled source", source.colour_texture(), graph::Stage::ComputeShader
@@ -541,11 +540,11 @@ void check_copy_from_the_wrong_stage(
 void check_declared_copy(
     const renderer::FrameBuffer& source, const renderer::FrameBuffer& destination
 ) {
-    vkgl::GraphExecution valid;
+    vk::GraphExecution valid;
     const auto from = valid.import_image("source", source.colour_texture());
 
     const auto to = valid.import_image(
-        "destination", destination.colour_texture(), vkgl::InitialContents::Discard
+        "destination", destination.colour_texture(), vk::InitialContents::Discard
     );
     CHECK(from && to);
     valid.add_pass(
@@ -589,7 +588,7 @@ void test_transfer_buffer_range() {
     const std::array<unsigned, 4> words{0xff0000ff, 0xff0000ff, 0xff0000ff, 0xff0000ff};
 
     glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(words), words.data(), GL_DYNAMIC_DRAW);
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
     auto source = execution.read_buffer("upload", buffer, graph::Stage::Transfer);
     const auto image = execution.import_image("destination", destination.colour_texture());
 
@@ -603,7 +602,7 @@ void test_transfer_buffer_range() {
          {*source}}
     );
     const auto result = execution.run([&](unsigned) {
-        CHECK(vkgl::copy_buffer_to_texture(buffer, destination.colour_texture(), 2, 2));
+        CHECK(vk::copy_buffer_to_texture(buffer, destination.colour_texture(), 2, 2));
     });
     CHECK(!result);
 
@@ -659,17 +658,17 @@ void main(){result=vec4(0,1,0,1);}
     shader.use();
     clear_target(target, {0, 0, 0, 1});
     check_requires_pass([] { glDrawArrays(GL_TRIANGLES, 0, 3); });
-    const auto before = vkgl::submission_counters();
+    const auto before = vk::submission_counters();
 
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
-    const auto first = vkgl::submission_counters();
+    const auto first = vk::submission_counters();
 
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
-    const auto second = vkgl::submission_counters();
+    const auto second = vk::submission_counters();
 
     CHECK(second.barriers == first.barriers);
     glFinish();
-    CHECK(vkgl::submission_counters().render_passes - before.render_passes == 1);
+    CHECK(vk::submission_counters().render_passes - before.render_passes == 1);
     check_pixels(target, {0, 255, 0, 255});
     glDeleteBuffers(1, &buffer);
     glDeleteVertexArrays(1, &array);
@@ -703,7 +702,7 @@ void copy_stencil_after_discard(
     }
 
     blit_stencil(source, destination);
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
 
     const auto from =
         execution.import_attachment("discarded depth", source.id(), graph::Aspect::Depth);
@@ -719,7 +718,7 @@ void copy_stencil_after_discard(
 
 // Copies or resolves the stencil of `source` into `destination` in a scope that declares it.
 void copy_stencil(const renderer::FrameBuffer& source, const renderer::FrameBuffer& destination) {
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
 
     const auto from =
         execution.import_attachment("stencil source", source.id(), graph::Aspect::Depth);
@@ -850,14 +849,14 @@ void main(){colour=packUnorm4x8(textureLod(tex_T0,vec2(.5),1.0));}
     glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(unsigned), nullptr, GL_DYNAMIC_DRAW);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 11, buffer);
     shader.use();
-    vkgl::GraphExecution capture;
+    vk::GraphExecution capture;
     graph::Pass pass{"mip-chain input"};
 
     CHECK(capture.capture_compute_reads(pass));
     CHECK(pass.images.size() == 1 && pass.images[0].range.mip_count == 2);
     check_requires_pass([] { glDispatchCompute(1, 1, 1); });
     openrac::test::graph_dispatch(glDispatchCompute, 1, 1, 1);
-    CHECK(vkgl::copy_buffer_to_texture(buffer, target.colour_texture(), 1, 1));
+    CHECK(vk::copy_buffer_to_texture(buffer, target.colour_texture(), 1, 1));
     check_pixels(target, mip);
     glDeleteBuffers(1, &buffer);
     glDeleteTextures(1, &texture);
@@ -893,7 +892,7 @@ void main(){colour=packUnorm4x8(texelFetch(tex_T0,ivec2(0),0));}
     shader.use();
     clear_target(source, {1, 0, 0, 1});
 
-    vkgl::GraphExecution graphics;
+    vk::GraphExecution graphics;
     const auto image = graphics.import_image("single-mip colour", source.colour_texture()).value();
 
     graphics.add_pass(
@@ -904,10 +903,10 @@ void main(){colour=packUnorm4x8(texelFetch(tex_T0,ivec2(0),0));}
     );
     CHECK(graphics.run());
 
-    vkgl::GraphExecution compute;
+    vk::GraphExecution compute;
 
     const auto output =
-        compute.import_buffer("colour output", buffer, vkgl::InitialContents::Discard).value();
+        compute.import_buffer("colour output", buffer, vk::InitialContents::Discard).value();
     graph::Pass pass{"sample the same colour in compute"};
 
     pass.execution = graph::Stage::ComputeShader;
@@ -919,7 +918,7 @@ void main(){colour=packUnorm4x8(texelFetch(tex_T0,ivec2(0),0));}
     CHECK(compute.capture_compute_reads(pass));
     compute.add_pass(std::move(pass));
     CHECK(compute.run([](unsigned) { glDispatchCompute(1, 1, 1); }));
-    CHECK(vkgl::copy_buffer_to_texture(buffer, target.colour_texture(), 1, 1));
+    CHECK(vk::copy_buffer_to_texture(buffer, target.colour_texture(), 1, 1));
     check_pixels(target, {255, 0, 0, 255});
     glDeleteBuffers(1, &buffer);
 }
@@ -942,10 +941,10 @@ void test_independent_image_barriers() {
     features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
     features.pNext = &features13;
     vkGetPhysicalDeviceFeatures2(
-        static_cast<VkPhysicalDevice>(vkgl::native().physical_device), &features
+        static_cast<VkPhysicalDevice>(vk::native().physical_device), &features
     );
 
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
     const auto colour = execution.import_image("sampled colour", sampled.colour_texture()).value();
     const auto source = execution.import_image("copy source", copied.colour_texture()).value();
 
@@ -958,10 +957,10 @@ void test_independent_image_barriers() {
          {},
          graph::PassKind::Export}
     );
-    const auto before = vkgl::submission_counters().barriers;
+    const auto before = vk::submission_counters().barriers;
 
     CHECK(execution.run());
-    CHECK(vkgl::submission_counters().barriers - before == (features13.synchronization2 ? 1 : 2));
+    CHECK(vk::submission_counters().barriers - before == (features13.synchronization2 ? 1 : 2));
     check_pixels(sampled, {255, 0, 0, 255});
     check_pixels(copied, {0, 255, 0, 255});
 }
@@ -981,27 +980,27 @@ constexpr graph::ImageRange kMipMissing{graph::Aspect::Colour, 1};
 
 // Checks that a mip's transfer layout carries into the next scope with no new barrier.
 void check_mip_layouts_carry_over(unsigned texture) {
-    vkgl::GraphExecution first;
+    vk::GraphExecution first;
     const auto original = first.import_image("mip chain", texture).value();
 
     first.add_pass({"transfer mip two", {{original, kMipLast, kMipCopy}}});
     CHECK(first.run([](unsigned) {}));
 
-    vkgl::GraphExecution next;
+    vk::GraphExecution next;
     const auto imported = next.import_image("mip chain", texture).value();
 
     next.add_pass(
         {"reuse both layouts", {{imported, {}, kMipSampled}, {imported, kMipLast, kMipCopy}}}
     );
-    const auto before = vkgl::submission_counters().barriers;
+    const auto before = vk::submission_counters().barriers;
 
     CHECK(next.run([](unsigned) {}));
-    CHECK(vkgl::submission_counters().barriers == before);
+    CHECK(vk::submission_counters().barriers == before);
 }
 
 // Returns whether a scope may sample mip one of `texture`.
 bool sample_mip_one(unsigned texture) {
-    vkgl::GraphExecution scope;
+    vk::GraphExecution scope;
     const auto image = scope.import_image("mip chain", texture).value();
 
     scope.add_pass({"sample mip one", {{image, kMipMissing, kMipSampled}}});
@@ -1021,12 +1020,12 @@ void check_partial_mip_uploads(unsigned texture) {
 
 // Checks that an interrupted update of mip one leaves it unwritten.
 void check_interrupted_mip_update(unsigned texture) {
-    vkgl::GraphExecution failed;
+    vk::GraphExecution failed;
     const auto target = failed.import_image("mip chain", texture).value();
 
     failed.add_pass({"interrupted mip update", {{target, kMipMissing, kMipWrite}}});
     CHECK(!failed.run([&](unsigned) {
-        namespace native = vkgl::detail;
+        namespace native = vk::detail;
         auto& image = *native::g->textures.find(texture)->image;
         native::GraphImmediateWork::clear_image(
             native::frame().main, image, {VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, 0, 1}, {}
@@ -1046,12 +1045,12 @@ void check_invalidated_base_mip(unsigned texture) {
     constexpr GLenum kColour = GL_COLOR_ATTACHMENT0;
 
     glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &kColour);
-    vkgl::GraphExecution invalidated;
+    vk::GraphExecution invalidated;
     const auto after_discard = invalidated.import_image("mip chain", texture).value();
 
     invalidated.add_pass({"sample invalidated base", {{after_discard, {}, kMipSampled}}});
     CHECK(!invalidated.run([](unsigned) {}));
-    vkgl::GraphExecution other_mip;
+    vk::GraphExecution other_mip;
     const auto preserved = other_mip.import_image("mip chain", texture).value();
 
     other_mip.add_pass({"read unaffected mip", {{preserved, kMipLast, kMipCopy}}});
@@ -1080,7 +1079,7 @@ void test_mip_state_between_scopes() {
 
 // Returns whether a pass may sample `texture`: false when its contents are not all written.
 bool can_sample_colour(unsigned texture) {
-    vkgl::GraphExecution scope;
+    vk::GraphExecution scope;
     const auto image = scope.import_image("colour texture", texture).value();
 
     scope.add_pass(
@@ -1110,15 +1109,15 @@ void check_one_texel_copy(
     const renderer::FrameBuffer& source,
     unsigned texture,
     bool partial,
-    vkgl::InitialContents contents
+    vk::InitialContents contents
 ) {
     // Contents to discard must be defined first, so the discard is what undefines them.
-    if (contents == vkgl::InitialContents::Discard) {
+    if (contents == vk::InitialContents::Discard) {
         upload_full_image();
         CHECK(can_sample_colour(texture));
     }
 
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
     const auto from = execution.import_image("source", source.colour_texture()).value();
     const auto to = execution.import_image("destination", texture, contents).value();
 
@@ -1162,9 +1161,9 @@ void test_partial_copy_contents() {
 
     // A full declaration, then partial ones that keep or discard what the copy does not cover.
     for (const auto [partial, contents] :
-         {std::pair{false, vkgl::InitialContents::Preserve},
-          std::pair{true, vkgl::InitialContents::Preserve},
-          std::pair{true, vkgl::InitialContents::Discard}}) {
+         {std::pair{false, vk::InitialContents::Preserve},
+          std::pair{true, vk::InitialContents::Preserve},
+          std::pair{true, vk::InitialContents::Discard}}) {
         check_one_texel_copy(source, texture, partial, contents);
     }
 
@@ -1181,11 +1180,11 @@ void test_unreached_discard_preserves_contents() {
     CHECK(target.create_colour(4, 4, error));
     clear_target(target, {0, 0, 1, 1});
 
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
 
     const auto image =
         execution
-            .import_image("later output", target.colour_texture(), vkgl::InitialContents::Discard)
+            .import_image("later output", target.colour_texture(), vk::InitialContents::Discard)
             .value();
     execution.add_pass({"interrupted work"});
     execution.add_pass(
@@ -1210,7 +1209,7 @@ void check_indirect_draw(
     const renderer::FrameBuffer& target, unsigned index, unsigned args, bool declare
 ) {
     clear_target(target, {0, 0, 1, 1});
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
 
     const auto colour =
         execution.import_attachment("colour", target.id(), graph::Aspect::Colour).value();
@@ -1237,8 +1236,8 @@ void check_indirect_draw(
     }
 
     execution.add_pass(std::move(pass));
-    const auto result =
-        execution.run([&](unsigned) { CHECK(vkgl::draw_indexed_indirect(args, 3)); });
+    const auto result = execution.run([&](unsigned) { CHECK(vk::draw_indexed_indirect(args, 3)); });
+
     CHECK(static_cast<bool>(result) == declare);
     check_pixels(
         target,
@@ -1305,7 +1304,7 @@ void test_attachment_validity_between_scopes() {
           std::pair{graph::Store::Preserve, true}}) {
         clear_target(target, {0, 0, 1, 1});
         CHECK(can_sample_colour(target.colour_texture()));
-        vkgl::GraphExecution write;
+        vk::GraphExecution write;
 
         const auto image =
             write.import_attachment("output", target.id(), graph::Aspect::Colour).value();
@@ -1361,8 +1360,8 @@ void test_single_mip_partial_upload() {
 
 // Checks inside a pass that declared only the `base` mip: `base` may be sampled, `mip` is refused
 // until its reads are prepared.
-void check_material_mips(const vkgl::detail::Sampled& base, const vkgl::detail::Sampled& mip) {
-    namespace native = vkgl::detail;
+void check_material_mips(const vk::detail::Sampled& base, const vk::detail::Sampled& mip) {
+    namespace native = vk::detail;
 
     native::validate_material_sampler(base);
 
@@ -1383,7 +1382,7 @@ void check_material_mips(const vkgl::detail::Sampled& base, const vkgl::detail::
 
 // Checks that a material may sample only the mips its pass declared.
 void test_bindless_material_range() {
-    namespace native = vkgl::detail;
+    namespace native = vk::detail;
     unsigned texture = 0;
 
     glGenTextures(1, &texture);
@@ -1401,7 +1400,7 @@ void test_bindless_material_range() {
         graph::Stage::FragmentShader, graph::Access::Read, graph::Layout::Sampled
     };
 
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
     const auto handle = execution.import_image("material image", texture).value();
 
     execution.add_pass({"base material mip", {{handle, base.range, kSampled}}});
@@ -1409,7 +1408,7 @@ void test_bindless_material_range() {
 
     CHECK(ran);
 
-    vkgl::GraphExecution next;
+    vk::GraphExecution next;
 
     next.add_pass({"unrelated raster"});
     CHECK(!next.run([&](unsigned) { native::validate_material_sampler(mip); }));
@@ -1478,7 +1477,7 @@ void main() {
 
 // Checks that a material read of contents discarded earlier is refused.
 void test_discarded_material_contents() {
-    namespace native = vkgl::detail;
+    namespace native = vk::detail;
     renderer::FrameBuffer source;
     std::string error;
 
@@ -1486,7 +1485,7 @@ void test_discarded_material_contents() {
     clear_target(source, {1, 0, 0, 1});
     auto& image = *native::g->textures.find(source.colour_texture())->image;
     const native::Sampled sample{.image = &image, .range = {graph::Aspect::Colour}};
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
 
     execution.add_pass({"material read across discard"});
     bool prepared = false;
@@ -1511,7 +1510,7 @@ void test_discarded_material_contents() {
 
 // Checks that a copy into an outside image sets its layout, and a copy of unwritten contents fails.
 void test_external_view_copy() {
-    namespace native = vkgl::detail;
+    namespace native = vk::detail;
 
     renderer::FrameBuffer source;
     renderer::FrameBuffer destination;
@@ -1525,7 +1524,7 @@ void test_external_view_copy() {
     constexpr auto kLayout = VK_IMAGE_LAYOUT_GENERAL;
 
     native::barrier(native::cmd_for(&external, true), external, kLayout);
-    CHECK(vkgl::copy_to_image(source.colour_texture(), external.image, kLayout, 2, 2));
+    CHECK(vk::copy_to_image(source.colour_texture(), external.image, kLayout, 2, 2));
     CHECK(external.layout == kLayout);
     check_pixels(destination, {0, 255, 0, 255});
 
@@ -1533,7 +1532,7 @@ void test_external_view_copy() {
 
     CHECK(unwritten.create_colour(2, 2, error));
     native::barrier(native::cmd_for(&external, true), external, kLayout);
-    CHECK(!vkgl::copy_to_image(unwritten.colour_texture(), external.image, kLayout, 2, 2));
+    CHECK(!vk::copy_to_image(unwritten.colour_texture(), external.image, kLayout, 2, 2));
     check_pixels(destination, {0, 255, 0, 255});
 }
 
@@ -1547,7 +1546,7 @@ constexpr graph::State kPackedDepthTest{
 
 // Returns whether a scope may read `range` of the packed `texture` as a transfer source.
 bool read_packed(unsigned texture, graph::ImageRange range) {
-    vkgl::GraphExecution scope;
+    vk::GraphExecution scope;
     const auto handle = scope.import_image("packed image", texture).value();
 
     scope.add_pass({"read packed image", {{handle, range, kPackedTransfer}}});
@@ -1558,12 +1557,12 @@ bool read_packed(unsigned texture, graph::ImageRange range) {
 // layouts, and that passes in turn move each to its own, three barriers in all.
 void check_packed_layouts(
     unsigned texture,
-    const vkgl::detail::Image& image,
+    const vk::detail::Image& image,
     const graph::ImageRange& depth,
     const graph::ImageRange& stencil
 ) {
-    namespace native = vkgl::detail;
-    vkgl::GraphExecution conflict;
+    namespace native = vk::detail;
+    vk::GraphExecution conflict;
     const auto conflicting = conflict.import_image("packed image", texture).value();
 
     conflict.add_pass(
@@ -1572,13 +1571,13 @@ void check_packed_layouts(
     );
     CHECK(!conflict.run([](unsigned) {}));
 
-    vkgl::GraphExecution scope;
+    vk::GraphExecution scope;
     const auto handle = scope.import_image("packed image", texture).value();
 
     scope.add_pass({"depth copy", {{handle, depth, kPackedTransfer}}});
     scope.add_pass({"stencil test", {{handle, stencil, kPackedDepthTest}}});
     scope.add_pass({"depth copy again", {{handle, depth, kPackedTransfer}}});
-    const auto before = vkgl::submission_counters().barriers;
+    const auto before = vk::submission_counters().barriers;
 
     const auto ran = scope.run([&](unsigned pass) {
         // The second pass is the stencil test; the others copy depth.
@@ -1588,18 +1587,24 @@ void check_packed_layouts(
     });
 
     CHECK(ran);
-    CHECK(vkgl::submission_counters().barriers == before + 3);
+    CHECK(vk::submission_counters().barriers == before + 3);
 }
 
 // Checks the depth and stencil of one layer of a packed image as separate states with `layers`.
 void test_packed_depth_stencil_state(unsigned layers) {
-    namespace native = vkgl::detail;
+    namespace native = vk::detail;
     unsigned texture = 0;
 
     glGenTextures(1, &texture);
     native::prepare_frame();
     const auto image = native::make_image(
-        native::format_of(GL_DEPTH24_STENCIL8), 4, 4, 1, VK_SAMPLE_COUNT_1_BIT, 0, layers
+        native::format_of(renderer::gpu::Format::Depth24Stencil8),
+        4,
+        4,
+        1,
+        VK_SAMPLE_COUNT_1_BIT,
+        0,
+        layers
     );
     CHECK(image);
     native::g->textures.find(texture)->image = image;
@@ -1635,12 +1640,12 @@ int main() {
         std::string error;
 
         // With no GL context or no Vulkan layer under it, the test is skipped.
-        if (!context.open(error) || !vkgl::active()) {
+        if (!context.open(error) || !vk::active()) {
             return test::kSkip;
         }
 
         check_requires_pass([] {
-            vkgl::NativeCommandEncoder{VK_NULL_HANDLE}
+            vk::NativeCommandEncoder{VK_NULL_HANDLE}
                 .copy_buffer(VK_NULL_HANDLE, VK_NULL_HANDLE, 0, nullptr);
         });
         test_multisample_colour_blit(context);
@@ -1674,7 +1679,7 @@ int main() {
         test_partial_copy_contents();
         test_unreached_discard_preserves_contents();
         test_indirect_requires_arguments();
-        CHECK(vkgl::submission_counters().validation_errors == 0);
+        CHECK(vk::submission_counters().validation_errors == 0);
         return test::result();
     } catch (const std::exception& error) {
         std::fprintf(stderr, "immediate graph work: %s\n", error.what());

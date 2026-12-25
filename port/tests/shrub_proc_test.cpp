@@ -680,9 +680,9 @@ void test_sway_reads_the_frame_counter() {
 
     build(ram, rng, {1, 1, false});
     ram.put<std::uint16_t>(kInstances + 0x18, 0);
-    const u32 counter = game::rac1::sway_frame_counter(true, -1);
+    const host::SwayAddresses words = game::rac1::sway_addresses(true, -1, ntsc());
 
-    ram.put<u32>(counter, kTick);
+    ram.put<u32>(words.frames, kTick);
 
     // The eye at the origin, the shrub's block at `origin`.
     for (int i = 0; i < 3; ++i) {
@@ -690,13 +690,11 @@ void test_sway_reads_the_frame_counter() {
         ram.put<float>(kMatrices + 0x30 + 4 * static_cast<u32>(i), origin[static_cast<u32>(i)]);
     }
 
-    const u32 table = game::rac1::shrub_class_table(true, -1);
-
     ram.put<std::uint16_t>(kClassData + 0x14, 0);
-    CHECK(game::rac1::shrub_sway(ram.bytes, ntsc(), table, counter).empty());
+    CHECK(host::scenery_sway(ram.bytes, words, game::rac1::kTieSway)[1].empty());
 
     ram.put<std::uint16_t>(kClassData + 0x14, kSwayMode2);
-    const auto got = game::rac1::shrub_sway(ram.bytes, ntsc(), table, counter);
+    const auto got = host::scenery_sway(ram.bytes, words, game::rac1::kTieSway)[1];
     const auto want = assets::rac1::wind_sway(2, kMatrices, kTick, origin);
 
     CHECK(got.size() == 1 && want.has_value());
@@ -721,13 +719,13 @@ void test_tie_sway_finds_the_tie() {
     constexpr std::uint16_t kSwayMode1 = 2;      // mode bit 1 alone: sway mode 1
     const u32 block = kTieBlocks + 2 * kBlockSize;
     const std::array<float, 3> origin = {-3.0f, 4.0f, 1.0f};
-    const u32 counter = game::rac1::sway_frame_counter(true, -1);
+    const host::SwayAddresses words = game::rac1::sway_addresses(true, -1, ntsc());
 
-    ram.put<u32>(counter, kTick);
+    ram.put<u32>(words.frames, kTick);
     ram.put<s32>(kGlobals, 1);
     ram.put<u32>(kGlobals + 0xC, kTieBlocks);
     ram.put<s32>(kGlobals + 0x10, 3);
-    ram.put<u32>(game::rac1::tie_class_table(true, -1), kTieClass);
+    ram.put<u32>(words.tie_classes, kTieClass);
     ram.put<std::uint16_t>(kTieClass + 0x24, kSwayMode1);
     ram.put<std::uint16_t>(kTieClass + 0x26, 1);
     ram.put<u32>(kTieClass + 0x28, kTieRecords);
@@ -739,8 +737,7 @@ void test_tie_sway_finds_the_tie() {
         ram.put<float>(block + 0x30 + 4 * i, origin[i]);
     }
 
-    const auto got =
-        game::rac1::tie_sway(ram.bytes, ntsc(), game::rac1::tie_class_table(true, -1), counter, -1);
+    const auto got = host::scenery_sway(ram.bytes, words, game::rac1::kTieSway)[0];
     const auto want = assets::rac1::wind_sway(1, (block >> 9) & 0x1FF, kTick, origin);
 
     CHECK(got.size() == 3 && want.has_value());
@@ -753,6 +750,53 @@ void test_tie_sway_finds_the_tie() {
         CHECK(got[0] == kStill && got[1] == kStill);
     }
 }
+
+// The later games' ties: a record has its block's number, and every tie leans together. Up Your
+// Arsenal's classes have the number of their first record.
+void test_later_tie_sway() {
+    constexpr u32 kTick = 300;            // a made-up frame count
+    constexpr u32 kTable = 0x1300000;     // the class pointers
+    constexpr u32 kTieClass = 0x1300100;  // the tie class
+    constexpr u32 kRecords = 0x1310000;   // the level's instance records
+    constexpr u32 kBlocks = 0x1400000;    // the level's matrix blocks
+    constexpr u32 kWords = 0x1500000;     // the globals
+    const host::SwayAddresses words{
+        .tie_classes = kTable, .tie_globals = kWords, .frames = kWords + 0x20, .eye = kWords + 0x30
+    };
+    const std::array<float, 3> origin = {6.0f, -8.0f, 3.0f};
+
+    // Each game's class layout.
+    for (const auto& layout : {host::kRac2TieSway, host::kRac3TieSway}) {
+        Ram ram;
+
+        ram.put<u32>(words.frames, kTick);
+        ram.put<s32>(kWords, 1);
+        ram.put<u32>(kWords + 4, kRecords);
+        ram.put<u32>(kWords + 0xC, kBlocks);
+        ram.put<s32>(kWords + 0x10, 4);
+        ram.put<u32>(kTable, kTieClass);
+        ram.put<std::uint16_t>(kTieClass + 0x3C, 4);
+        ram.put<std::uint16_t>(kTieClass + 0x3E, 1);
+        // The class's one instance is the level's record 2, whose block is the last.
+        ram.put<u32>(kTieClass + 0x20, layout.records_by_number ? 2 : kRecords + 0x40);
+        ram.put<std::uint16_t>(kRecords + 0x40 + 0x12, 3);
+
+        // The tie's origin at `origin`, the eye at the origin.
+        for (u32 i = 0; i < 3; ++i) {
+            ram.put<float>(kBlocks + 3 * 0x40 + 0x30 + 4 * i, origin[i]);
+        }
+
+        const auto got = host::scenery_sway(ram.bytes, words, layout);
+        const auto want = assets::rac1::wind_sway(2, 0, kTick, origin);
+
+        CHECK(got[1].empty() && got[0].size() == 4 && want.has_value());
+
+        // The lean is only read when every tie has a place and the wind reaches the tie.
+        if (got[0].size() == 4 && want) {
+            CHECK(got[0][3] == *want && got[0][2] == (std::array<float, 2>{}));
+        }
+    }
+}
 }  // namespace
 
 // Checks the replay against the translation, then the billboard's corners, then the wind.
@@ -761,5 +805,6 @@ int main() {
     test_billboard_corners();
     test_sway_reads_the_frame_counter();
     test_tie_sway_finds_the_tie();
+    test_later_tie_sway();
     return openrac::test::result();
 }

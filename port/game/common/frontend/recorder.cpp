@@ -15,12 +15,13 @@
 #include <span>
 #include <vector>
 
-#include "common/env.h"
 #include "frontend.h"
 #include "game/common/frontend/effect_material.h"
+#include "game/common/frontend/list_stream.h"
 #include "game/common/frontend/state.h"
 #include "openrac/game_host.h"
-#include "renderer/textures/texture.h"
+#include "polaris/assets/textures/texture.h"
+#include "polaris/assets/textures/texture_pool.h"
 
 namespace openrac::frontend::recorder {
 namespace {
@@ -67,13 +68,10 @@ std::uint32_t keep_image(const renderer::UiImage& found) {
     return static_cast<std::uint32_t>(images.size() - 1);
 }
 
-// Returns true when the recorder draws the game's 2D natively: a window is open and
-// OPENRAC_UI_REPLAY is off.
+// Returns true when the window draws what is recorded: there is one, and the lists are not being
+// written for the PS2 model (list_stream.h), which needs the game's own packets in them.
 bool native() {
-    // OPENRAC_UI_REPLAY draws the game's own packets instead, for comparing.
-    static const bool on = !env::flag(env::Var::UiReplay);
-
-    return g != nullptr && on;
+    return g != nullptr && !list_stream::armed();
 }
 
 // The strip record of `d`, drawn with `state`: its flags, fog and fog colour. Its image and its
@@ -88,7 +86,10 @@ renderer::StripRecord strip_record(
     out.liquid = (d.flags & OPENRAC_STRIP_LIQUID) != 0;
     out.fogged = (d.flags & OPENRAC_STRIP_FOG) != 0;
     out.chain_depth = (d.flags & OPENRAC_STRIP_CHAIN_DEPTH) != 0;
+    out.second_layer = (d.flags & OPENRAC_STRIP_SECOND_LAYER) != 0;
+    out.frame_copy = (d.flags & OPENRAC_STRIP_FRAME_COPY) != 0;
     out.game_cut = (d.flags & OPENRAC_STRIP_GAME_CUT) != 0;
+    std::ranges::copy(d.cut, out.cut.begin());
     std::copy(d.fog, d.fog + 4, out.fog.begin());
     // The fog colour is its low three bytes, red, green, blue.
     out.fog_colour = d.fog_colour & 0xFFFFFFu;
@@ -137,7 +138,7 @@ void set_image_resolver(ImageResolver resolver) {
     g_resolver = std::move(resolver);
 }
 
-renderer::UiImage resolve_image(
+renderer::UiImage effect_image(
     std::span<const std::uint8_t> ram, const openrac_game_ui_image& image
 ) {
     // Without the window's cache there is nothing to decode with: no image.
@@ -145,7 +146,7 @@ renderer::UiImage resolve_image(
         return {};
     }
 
-    return g_resolver(ram, image);
+    return g_resolver(ram, image, renderer::interface_run::Category::Effects);
 }
 
 void begin() {
@@ -215,7 +216,7 @@ bool mobys(std::span<const std::uint8_t> ram, gaddr list, int count) {
 }
 
 bool ui_item(std::span<const std::uint8_t> ram, const openrac_game_ui_item& item) {
-    // The game's own packets draw it instead (OPENRAC_UI_REPLAY), or no window is open.
+    // The game sends its own packets instead, or no window is open.
     if (!native()) {
         return false;
     }
@@ -239,10 +240,12 @@ bool ui_item(std::span<const std::uint8_t> ram, const openrac_game_ui_item& item
     // A host glyph page is already decoded. Keep it alive with its frame like any game page.
     if ((item.flags & OPENRAC_UI_GLYPH) && !item.image.bits) {
         const auto page = g->pictures.find(item.image.pixels);
+
         // The picture may be absent while a window is being recreated.
         if (page == g->pictures.end() || !page->second.image) {
             return false;
         }
+
         out.image = keep_image(page->second);
         // The page has colour and coverage already, so sample it as a tinted sprite.
         out.flags &= ~OPENRAC_UI_GLYPH;
@@ -252,7 +255,8 @@ bool ui_item(std::span<const std::uint8_t> ram, const openrac_game_ui_item& item
             return false;
         }
 
-        const renderer::UiImage found = g_resolver(ram, item.image);
+        const renderer::UiImage found =
+            g_resolver(ram, item.image, renderer::interface_run::Category::Interface);
 
         // An image that cannot be decoded leaves the item to the game.
         if (!found.image) {
@@ -275,7 +279,7 @@ bool ui_item(std::span<const std::uint8_t> ram, const openrac_game_ui_item& item
 }
 
 bool ui_quad(const openrac_game_ui_rect& quad) {
-    // The game's own packets draw it instead (OPENRAC_UI_REPLAY), or no window is open.
+    // The game sends its own packets instead, or no window is open.
     if (!native()) {
         return false;
     }
@@ -292,15 +296,59 @@ bool ui_quad(const openrac_game_ui_rect& quad) {
     return true;
 }
 
-void effect_quad(std::uint32_t marker) {
-    // Marker 0 names no effect; with no window there is no recording.
-    if (g && marker != 0) {
-        renderer::FrameCommand c;
+namespace {
 
-        c.op = renderer::FrameOp::EffectQuad;
-        c.index = marker;
-        g->recorder.push(c);
+// Records `bytes` of the game's memory at `address` as the image `image` describes.
+void upload(renderer::ImageUpload image, std::span<const std::uint8_t> bytes) {
+    image.data.assign(bytes.begin(), bytes.end());
+
+    auto& uploads = g->recorder.open().uploads;
+    renderer::FrameCommand c;
+
+    uploads.push_back(std::move(image));
+    c.op = renderer::FrameOp::Upload;
+    c.index = static_cast<std::uint32_t>(uploads.size() - 1);
+    g->recorder.push(c);
+}
+
+}  // namespace
+
+bool texture(std::span<const std::uint8_t> ram, const openrac_frame_texture_desc& d) {
+    constexpr std::uint32_t kPaletteSide = 16;  // A palette is 16 x 16 colours.
+    constexpr std::size_t kPaletteBytes = std::size_t{kPaletteSide} * kPaletteSide * 4;
+    constexpr unsigned kMostSide = 10;   // The console's largest texture, as a power of two.
+    constexpr unsigned kBufferSide = 6;  // A buffer's width is counted in 64 texels.
+
+    // The game sends its own packets instead, or it is no texture.
+    if (!native() || d.width_log2 > kMostSide || d.height_log2 > kMostSide) {
+        return false;
     }
+
+    const std::size_t bytes = std::size_t{1} << (d.width_log2 + d.height_log2);
+
+    // Both parts have to be whole in the game's memory.
+    if (d.palette > ram.size() || ram.size() - d.palette < kPaletteBytes || d.texels > ram.size()
+        || ram.size() - d.texels < bytes) {
+        return false;
+    }
+
+    renderer::ImageUpload palette;
+
+    palette.dbp = d.palette_block;
+    palette.width = kPaletteSide;
+    palette.height = kPaletteSide;
+    upload(std::move(palette), ram.subspan(d.palette, kPaletteBytes));
+
+    renderer::ImageUpload texels;
+
+    texels.dbp = d.texel_block;
+    texels.dbw = d.width_log2 > kBufferSide ? 1u << (d.width_log2 - kBufferSide) : 1u;
+    texels.dpsm = renderer::gs::kPsmt8;
+    texels.width = 1u << d.width_log2;
+    texels.height = 1u << d.height_log2;
+    upload(std::move(texels), ram.subspan(d.texels, bytes));
+
+    return true;
 }
 
 bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d) {
@@ -318,7 +366,7 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
     // A flag the contract does not name is refused.
     if ((d.flags
          & ~(OPENRAC_STRIP_LIQUID | OPENRAC_STRIP_FOG | OPENRAC_STRIP_CHAIN_DEPTH
-             | OPENRAC_STRIP_GAME_CUT))
+             | OPENRAC_STRIP_GAME_CUT | OPENRAC_STRIP_SECOND_LAYER | OPENRAC_STRIP_FRAME_COPY))
             != 0
         || (untextured && fogged)) {
         return false;
@@ -333,9 +381,9 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
 
     renderer::StripRecord out = strip_record(d, *state);
 
-    // A textured strip needs its image decoded.
-    if (!untextured) {
-        const renderer::UiImage found = g_resolver(ram, d.image);
+    // A textured strip needs its image decoded; a frame copy samples the picture instead.
+    if (!untextured && !out.frame_copy) {
+        const renderer::UiImage found = effect_image(ram, d.image);
 
         // An image that cannot be decoded leaves the strip to the game.
         if (!found.image) {
@@ -397,7 +445,7 @@ bool fill_depth(
     int depth_test,
     unsigned writes
 ) {
-    // OPENRAC_UI_REPLAY compares against the game's own packets, as for the 2D layer's quads.
+    // The game sends its own packets instead, as for the 2D layer's quads.
     if (!native()) {
         return false;
     }
@@ -492,7 +540,8 @@ void picture_image(
         return;
     }
 
-    const renderer::UiImage found = g_resolver(ram, image);
+    const renderer::UiImage found =
+        g_resolver(ram, image, renderer::interface_run::Category::Interface);
 
     // An image that cannot be decoded draws nothing.
     if (!found.image) {
@@ -520,14 +569,9 @@ void picture_set(std::uint32_t id, const std::uint8_t* rgba, int width, int heig
     auto pixels = std::make_shared<renderer::Rgba8Image>(width, height);
 
     std::memcpy(pixels->pixels.data(), rgba, pixels->pixels.size());
-    // The content names it, so that the pool's texture follows the pixels.
-    // FNV-1a over the pixels, from its 64-bit offset basis mixed with the id (documented: FNV).
-    std::uint64_t hash = 1469598103934665603ull ^ (static_cast<std::uint64_t>(id) << 32);
-
-    // Each byte through FNV-1a's xor and multiply by its 64-bit prime.
-    for (const std::uint8_t b : pixels->pixels) {
-        hash = (hash ^ b) * 1099511628211ull;
-    }
+    // The content and the id name it, so that the pool's texture follows the pixels.
+    const std::uint64_t hash = renderer::hash_bytes(pixels->pixels.data(), pixels->pixels.size())
+                               ^ (static_cast<std::uint64_t>(id) << 32);
 
     g->pictures[id] = {hash, std::move(pixels), {}};
 }
@@ -544,13 +588,32 @@ void snapshot(std::uint32_t id) {
     }
 }
 
-void target_begin(std::uint32_t id, int width, int height) {
+void zoom(const float part[4], std::uint32_t rgba) {
+    // With no window open there is no recording to add to.
+    if (!g) {
+        return;
+    }
+
+    snapshot(renderer::kZoomPicture);
+    renderer::FrameCommand c;
+
+    c.op = renderer::FrameOp::Picture;
+    c.index = renderer::kZoomPicture;
+    std::copy(part, part + 4, c.part.begin());
+    c.rgba = rgba;
+    c.blend = renderer::BlendMode::MixByTarget;
+    c.wide = true;
+    g->recorder.push(c);
+}
+
+void target_begin(std::uint32_t id, int width, int height, std::uint32_t block) {
     // Ids below kRecordedTargets are the renderer's own targets; with no window, no recording.
     if (g && id >= renderer::kRecordedTargets) {
         renderer::FrameCommand c;
 
         c.op = renderer::FrameOp::TargetBegin;
         c.index = id;
+        c.block = block;
         // The command holds each side in 16 bits.
         c.width = static_cast<std::uint16_t>(std::clamp(width, 1, 0xFFFF));
         c.height = static_cast<std::uint16_t>(std::clamp(height, 1, 0xFFFF));
@@ -565,6 +628,24 @@ void target_end() {
 
         c.op = renderer::FrameOp::TargetEnd;
         g->recorder.push(c);
+    }
+}
+
+void water_motion(const openrac_frame_water_motion_desc& motion) {
+    // With no window open there is no recording to add to.
+    if (g) {
+        renderer::FrameRecording& recording = g->recorder.open();
+        renderer::WaterMotion record;
+
+        record.amplitude = motion.amplitude;
+        record.phase = motion.phase;
+        std::copy(std::begin(motion.offsets), std::end(motion.offsets), record.offsets.begin());
+        recording.water_motions.push_back(record);
+        placement(
+            renderer::FrameOp::WaterMotion,
+            static_cast<std::uint32_t>(recording.water_motions.size() - 1),
+            0
+        );
     }
 }
 

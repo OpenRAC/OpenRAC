@@ -4,7 +4,7 @@
 // Photo mode's Panorama projection: the lens it asks for, and where its points come from.
 #include <cmath>
 
-#include "renderer/ui/photo_projection.h"
+#include "polaris/features/ui/photo_projection.h"
 #include "tests/check.h"
 
 namespace {

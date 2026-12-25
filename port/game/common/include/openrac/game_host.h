@@ -20,6 +20,7 @@
 #include "openrac/guest.h"
 #include "openrac/material.h"
 #include "openrac/ui_item.h"
+#include "openrac/ui_state.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -371,9 +372,11 @@ static inline int openrac_roster_row(const struct openrac_chat_member* player, i
     if (row == OPENRAC_ROSTER_CANCEL) {
         return 1;
     }
+
     if (!player || player->session == openrac_online.session) {
         return 0;
     }
+
     return row == OPENRAC_ROSTER_MUTE ? openrac_online.mute != 0
                                       : player->voice == 2 && openrac_online.voice_mute != 0;
 }
@@ -1265,7 +1268,7 @@ void openrac_game_set_video_mode(int interlace, int mode, int field_mode);
 
 /* An image the game uploads to the GS's memory (sceGsExecLoadImage): its
  * destination and the game address of its pixels. The renderer turns it
- * into a texture (port/renderer, TexturePool); nothing models GS memory. */
+ * into a texture (port/polaris, TexturePool); nothing models GS memory. */
 typedef struct openrac_game_image {
     int base, width_units,
         psm; /* destination: base (64-word blocks), width (64-pixel units), format */
@@ -1357,27 +1360,29 @@ void openrac_game_moby_local_pose(gaddr moby);
 /* The game's moby renderer was asked to draw `count` mobys from `first` (0x100 bytes each; count
  * -1: the whole list, the world's draw). A list drawn on its own (the page menu's frame objects)
  * may be drawn with a camera of its own: the window draws those mobys as that camera saw them.
- * Nonzero: the caller puts a moby marker in the 2D list where the game's packets would have gone
- * (the renderer's kMobyMarker), so that mobys drawn into a texture are drawn there in order. */
+ * Nonzero: the caller records openrac_frame_mobys where the game's packets would have gone, so that
+ * mobys drawn into a texture are drawn there in order. */
 int openrac_game_mobys_drawn(gaddr first, int count);
 
-/* A textured quad the game draws in the world (rac1: func_001F7EF8, the draw callbacks' quad
- * routine): its corners in world space (x, y, z, w), the strip 0 1 2, 1 2 3; RGBA bytes and
- * normalised ST per corner; the GS registers CLAMP_1, TEX0_1, TEX1_1 and ALPHA_1 it draws with;
- * and, for an effect texture, where its pixels are.
- * The window draws the frame's quads after the mobys (renderer/effects/effects.h). */
+/* openrac_game_quad::flags: `image` is filled in; it samples the picture drawn so far, its texture
+ * coordinates a place in it. */
+#define OPENRAC_QUAD_IMAGE 1u
+#define OPENRAC_QUAD_FRAME_COPY 2u
+
+/* A quad the game draws in the world (lib/world_quad.h): its corners in world space (x, y, z, w),
+ * the strip 0 1 2, 1 2 3; RGBA bytes and texture coordinates (parts of the image across and down)
+ * per corner; what it is drawn with. The window draws the frame's quads after the mobys
+ * (polaris/features/effects/effects.h). */
 typedef struct openrac_game_quad {
     float corner[4][4];
     uint32_t rgba[4];
     float st[4][2];
-    uint64_t clamp, tex0, tex1, alpha;
-    /* Where the texture's pixels (PSMT8) and CLUT (16 x 16 PSMCT32) are in the game's memory, as
-     * its effect texture paging sends them to TEX0's blocks; 0 when the texture is already in the
-     * GS's memory some other way. */
-    uint32_t pixels, clut;
-    /* Where those two were found: 1 this frame's paging records, 2 the sources the same TEX0 had
-     * when it was last paged in, 0 nowhere. */
-    uint32_t source;
+    openrac_material material;
+    uint32_t flags;
+    openrac_game_ui_image image;
+    /* The game's texture word. A quad without an image samples what the game drew or loaded where
+     * the word says. */
+    uint64_t texture;
     /* A stable identity for the thing the quad draws (a record or a pool slot), the same from one
      * tick to the next, or 0 for none. With GameProfile::interpolates_effect_quads, a quad drawn
      * between ticks is moved part way from the last tick's quad of the same id. */
@@ -1394,29 +1399,9 @@ typedef struct openrac_game_quad {
     uint32_t owner;
 } openrac_game_quad;
 
+/* Draws `quad` with the frame's other world quads, in call order. Its image is read now and kept
+ * with the tick; nothing reads game memory for it later. */
 void openrac_game_effect_quad(const openrac_game_quad* quad);
-
-/* A quad the game draws in the world with a native material (openrac/material.h), for host C that
- * owns every part of the quad's draw state: corners, colours and texel coordinates (fractions of
- * the image across and down) as openrac_game_quad's; the material; the image as the game keeps it
- * (openrac/ui_item.h; not read with OPENRAC_MATERIAL_UNTEXTURED); id, parent and attachment as
- * openrac_game_quad's. No marker goes with it and the display list around it gives it nothing. */
-typedef struct openrac_game_material_quad {
-    float corner[4][4];
-    uint32_t rgba[4];
-    float st[4][2];
-    openrac_material material;
-    openrac_game_ui_image image;
-    uint32_t id;
-    uint32_t parent;
-    uint32_t attachment;
-} openrac_game_material_quad;
-
-/* Draws `quad` with the frame's other effect quads, in call order. Its image is read now (or from
- * what openrac_game_image_keep kept there) and kept with the tick; nothing reads game memory for it
- * later. 1 when the window takes it; 0 when it does not (no window, a material out of range, an
- * image it cannot read): the caller then draws it its older way. */
-int openrac_game_material_effect_quad(const openrac_game_material_quad* quad);
 
 /* The game is handing over the `bytes` bytes at `data` (an image's pixels or palette) and may not
  * keep them there: an image it sends once and draws from then on without sending it again (rac3's
@@ -1444,32 +1429,6 @@ void openrac_game_images_forget(void);
  * over the old program's last world. Game thread only. */
 void openrac_game_program_replaced(void);
 
-/* The marker of the quad just given to openrac_game_effect_quad, for the display list: the game
- * puts (OPENRAC_EFFECT_QUAD_MARKER << 48 | marker) in it with an A+D write to the NOP register
- * where the console's quad packet would have gone, and the window draws that quad with the TEST
- * and ZBUF the list left in effect there. 0 when there is none (no window, or no quad). */
-#define OPENRAC_EFFECT_QUAD_MARKER 0x4551u
-uint32_t openrac_game_effect_quad_marker(void);
-
-/* A scoped attachment for strips in a display list delayed by one tick: write this tag in bits
- * 48-63 and the parent moby's address in bits 0-31 to NOP; address 0 ends the scope. The frontend
- * moves these vertices from the previous parent transform to its displayed transform; with
- * OPENRAC_PREVIOUS_EFFECT_PARENT_POSITION_ONLY set too, by the parent's move alone (its world
- * offsets kept, not turned with it: what is drawn on the hero, his weapon and his shield). */
-#define OPENRAC_PREVIOUS_EFFECT_PARENT_MARKER 0x4550u
-#define OPENRAC_PREVIOUS_EFFECT_PARENT_POSITION_ONLY (1ull << 32)
-
-/* Where the game's moby renderer draws the world's mobys, for the display list: the game puts
- * (OPENRAC_WORLD_MOBYS_MARKER << 48) in it with an A+D write to the NOP register where the world's
- * moby packets would have gone. The strips the game sent before it, after the world's marker (its
- * draw callback lists run between the ties and the mobys), are drawn before the shrubs and mobys,
- * as the console drew them (renderer::EffectStrip::before_mobys). */
-#define OPENRAC_WORLD_MOBYS_MARKER 0x4D57u
-
-/* Where the game's shrub renderer starts, for the display list. Its strips between the world
- * marker and this NOP tag belong before the shrubs, including both layers of Hoven's ice. */
-#define OPENRAC_WORLD_SHRUBS_MARKER 0x5357u
-
 /* World-space explosion; optional visual water response, with no gameplay side effects. */
 void openrac_game_water_explosion(const float position[3], float radius, float strength);
 
@@ -1481,8 +1440,7 @@ void openrac_game_sky_shell(int shell, const float* matrix);
 /* A textured quad of the 2D layer (rac1: DrawTexturedQuad, the HUD's sprite routines): four corners
  * in strip order (0-1-2, 1-2-3) in the chip's 12.4 screen coordinates as the game computes them,
  * their texel coordinates (12.4 both ways), the depth, the colour (RGBAQ's low word) and the
- * texture (TEX0). The window draws it natively: the index to put in the display list's marker, or
- * -1 to send the game's own packet (no window, or the 2D layer replayed). */
+ * texture (TEX0). Recorded with openrac_frame_ui_quad (openrac/frame.h). */
 typedef struct openrac_game_ui_rect {
     uint32_t x[4], y[4];
     uint32_t u[4], v[4];
@@ -1493,14 +1451,15 @@ typedef struct openrac_game_ui_rect {
      * (`corners`; each triangle in its last corner's, as the GS draws unshaded); 8: no texture
      * (flat colour, TEX0 left as it was); 16: the texture's wrap (CLAMP_1) set to `clamp` first;
      * 32: shaded between the corners' colours (Gouraud); 64: a glyph drawn as text's drop shadow
-     * (renderer::kUiShadow: the text drawn again in black at (+1, +1) before it). Going Commando's
-     * gradients, boxes and rings use 4 to 32; a record that leaves them 0 draws as before. */
+     * (renderer::kUiShadow: the text drawn again in black at (+1, +1) before it); 128: not
+     * blended. Going Commando's gradients, boxes and rings use 4 to 32; a record that leaves them
+     * 0 draws as before. */
     uint32_t flags;
     uint32_t corners[4];
     uint64_t clamp;
+    /* What it is drawn with: openrac_ui_record fills it (game/common/lib/ui_quad.h). */
+    openrac_ui_state state;
 } openrac_game_ui_rect;
-
-int openrac_game_ui_quad(const openrac_game_ui_rect* quad);
 
 /* How far, in the game's screen pixels (512 across its 4:3 picture), the HUD's elements anchored to
  * a side of the screen are moved out past that side: the width a wider picture gained there when
@@ -1565,7 +1524,7 @@ const unsigned char* openrac_game_fix(const char* key);
  * line or ribbon; +0x10 position, +0x1C a ribbon's half width; +0x20 a line or ribbon's other end,
  * +0x2C its width factor) and where its texture is in the game's memory (PSMT8 pixels, 1 << log2_side a
  * side, 16 x 16 PSMCT32 CLUT; 0 for none). The window draws the frame's particles after the effect quads,
- * back to front (renderer/effects/effects.h). `id`: what the particle is from one tick to the next (its slot,
+ * back to front (polaris/features/effects/effects.h). `id`: what the particle is from one tick to the next (its slot,
  * or for one the game makes anew each tick, what it is attached to), or 0 for none; with
  * GameProfile::interpolates_effect_quads a frame between ticks moves it from the last tick's. */
 void openrac_game_particle(
@@ -1585,12 +1544,12 @@ int openrac_game_play_movie(uint32_t lsn, uint32_t bytes, int channel, int start
 
 /* openrac_game_play_movie as a game whose player draws each movie frame with a display list of its
  * own: on each of the movie's vertical blanks `overlay` gets the picture (RGBA, rows top to
- * bottom), puts it where the console's decoder leaves it in the GS's memory
- * (openrac_game_load_picture) and sends the list the console's player sends then, which the window
- * draws as a tick of the game (Going Commando's: the picture, then its title's "Press START" or the
- * movie's subtitles). `blanks` is how many of the movie's blanks have passed since the last call,
- * by the sound heard: what the game's own blank count goes up by, so that the subtitles keep to the
- * sound when the window draws fewer frames. NULL shows the picture alone. */
+ * bottom), records it (openrac_frame_picture_set, openrac_frame_picture) and sends the list the
+ * console's player sends then, which the window draws as a tick of the game (Going Commando's: the
+ * picture, then its title's "Press START" or the movie's subtitles). `blanks` is how many of the
+ * movie's blanks have passed since the last call, by the sound heard: what the game's own blank
+ * count goes up by, so that the subtitles keep to the sound when the window draws fewer frames.
+ * NULL shows the picture alone. */
 int openrac_game_play_movie_over(
     uint32_t lsn,
     uint32_t bytes,
@@ -1598,16 +1557,6 @@ int openrac_game_play_movie_over(
     int start_skips,
     void (*overlay)(const uint8_t* rgba, int width, int height, int blanks)
 );
-
-/* A picture the game's decoder leaves in a frame buffer's memory (a movie's frame), PSMCT32 at
- * image's base and width (x, y, psm and pixels are not read), its RGBA rows in the port's memory
- * (the native player decodes outside the game's). The list's draws from that block read it as a
- * texture, not as the frame drawn, until openrac_game_forget_picture. */
-void openrac_game_load_picture(const openrac_game_image* image, const uint8_t* pixels);
-
-/* Forgets the pictures openrac_game_load_picture put at block `base`: the GS's memory there is
- * what the game draws again (a movie's frames in the displayed buffer, once it is over). */
-void openrac_game_forget_picture(int base);
 
 /* The buttons of a pad, in the console's bit order (active low, as the pad
  * library reports them) and its analog values; false if none is connected. */

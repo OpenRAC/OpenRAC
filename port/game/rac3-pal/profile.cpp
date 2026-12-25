@@ -24,10 +24,13 @@
 #include <string_view>
 #include <vector>
 
+#include "game/common/guest_read.h"
+#include "game/common/lib/effect_texture.h"
 #include "game/common/moby_proc.h"
+#include "game/common/scenery_sway.h"
 #include "game/rac3-pal/backdrop_water.h"
 #include "openrac/guest.h"
-#include "renderer/math.h"
+#include "polaris/core/math.h"
 
 namespace openrac::game::rac3 {
 namespace {
@@ -93,6 +96,10 @@ struct Release {
     // matrices and records, in scenery_matrices' order, and their occlusion mask.
     std::array<std::uint32_t, 4> multiplayer_scenery_matrices;
     std::uint32_t multiplayer_occlusion;
+    // The ties' and the shrubs' tables of class pointers and the frame counter (scenery_sway):
+    // Veldin's and level 39's.
+    std::array<std::uint32_t, 3> veldin_sway;
+    std::array<std::uint32_t, 3> multiplayer_sway;
     // The block the game draws its frame in (draw_buffer_block), 0 to follow the display.
     std::uint32_t draw_buffer_block;
     // The light bank MobyProc sends to the scratchpad (light_bank): the boot program's, Veldin's
@@ -180,6 +187,8 @@ constexpr Release kPal{
     {0x001E0EDC, 0x001E0DD0, 0x001E0ED4, 0x001E0DC8},
     {0x0024C9EC, 0x0024C900, 0x0024C9E4, 0x0024C8F8},
     0x0025F580,
+    {0x0023C500, 0x00238470, 0x001DF948},
+    {0x002BA440, 0x002B6A20, 0x0024B9C8},
     0x1E00,
     0x002FF200,
     0x001F1740,
@@ -190,25 +199,13 @@ constexpr Release kPal{
 };
 // clang-format on
 
-// Returns the `T` at guest `address`, mapped into `ram`'s size; a zero value when it runs past the
-// end.
-template <typename T>
-T at(std::span<const std::uint8_t> ram, std::uint32_t address) {
-    T value{};
-
-    address = openrac_guest_ram_address_for_size(address, static_cast<std::uint32_t>(ram.size()));
-
-    // An address past the end of the memory read reads as zero, not out of bounds.
-    if (address + sizeof(T) <= ram.size()) {
-        std::memcpy(&value, ram.data() + address, sizeof(T));
-    }
-
-    return value;
-}
-
 // Returns the three floats at guest `address` as a vector.
 renderer::Vec3 vec3(std::span<const std::uint8_t> ram, std::uint32_t address) {
-    return {at<float>(ram, address), at<float>(ram, address + 4), at<float>(ram, address + 8)};
+    return {
+        host::read_guest<float>(ram, address),
+        host::read_guest<float>(ram, address + 4),
+        host::read_guest<float>(ram, address + 8)
+    };
 }
 
 // The moby's fields are Going Commando's (include/structs/moby.h; MobyProc reads them at the same
@@ -273,17 +270,17 @@ int drawn_class(
         return -1;
     }
 
-    const std::uint32_t slot = at<std::uint8_t>(ram, m + kMobyClassSlot);
-    const std::uint32_t data = at<std::uint32_t>(ram, m + kMobyClassData);
+    const std::uint32_t slot = host::read_guest<std::uint8_t>(ram, m + kMobyClassSlot);
+    const std::uint32_t data = host::read_guest<std::uint32_t>(ram, m + kMobyClassData);
 
     // The data at +0x24 must be the slot's own, or the moby's class number already says how it is
     // drawn.
     if (slot >= kClassSlots || data == 0
-        || at<std::uint32_t>(ram, tables.data + 4 * slot) != data) {
+        || host::read_guest<std::uint32_t>(ram, tables.data + 4 * slot) != data) {
         return -1;
     }
 
-    const int drawn = at<std::int16_t>(ram, tables.numbers + 2 * slot);
+    const int drawn = host::read_guest<std::int16_t>(ram, tables.numbers + 2 * slot);
 
     return drawn > 0 && drawn != class_id ? drawn : -1;
 }
@@ -307,25 +304,25 @@ bool inferno_look(std::span<const std::uint8_t> ram, const ClassTables& tables) 
     }
 
     const std::uint32_t slot =
-        at<std::uint8_t>(ram, tables.data + kClassSlotsByClass + kInfernoClass);
+        host::read_guest<std::uint8_t>(ram, tables.data + kClassSlotsByClass + kInfernoClass);
 
     // A level without Infernox in its slots has no Inferno look.
     if (slot == 0 || slot >= kClassSlots
-        || at<std::int16_t>(ram, tables.numbers + 2 * slot) != kInfernoClass) {
+        || host::read_guest<std::int16_t>(ram, tables.numbers + 2 * slot) != kInfernoClass) {
         return false;
     }
 
-    const std::uint32_t hero = at<std::uint32_t>(ram, tables.data);
-    const std::uint32_t inferno = at<std::uint32_t>(ram, tables.data + 4 * slot);
+    const std::uint32_t hero = host::read_guest<std::uint32_t>(ram, tables.data);
+    const std::uint32_t inferno = host::read_guest<std::uint32_t>(ram, tables.data + 4 * slot);
 
     // With no class data in either slot, or the same in both, nothing was swapped.
     if (hero == 0 || inferno == 0 || hero == inferno) {
         return false;
     }
 
-    const std::uint32_t packets = at<std::uint32_t>(ram, inferno);
+    const std::uint32_t packets = host::read_guest<std::uint32_t>(ram, inferno);
 
-    return packets != 0 && at<std::uint32_t>(ram, hero) == packets;
+    return packets != 0 && host::read_guest<std::uint32_t>(ram, hero) == packets;
 }
 
 // The class Ratchet (class 0) is drawn as: Infernox in Inferno Mode, else his skin's or his
@@ -336,8 +333,8 @@ std::int32_t hero_class(std::span<const std::uint8_t> ram, const ClassTables& ta
         return kInfernoClass;
     }
 
-    const std::int32_t skin = at<std::uint8_t>(ram, kHeroSkin);
-    const std::int32_t look = skin != 0 ? skin : at<std::int32_t>(ram, kHeroArmour);
+    const std::int32_t skin = host::read_guest<std::uint8_t>(ram, kHeroSkin);
+    const std::int32_t look = skin != 0 ? skin : host::read_guest<std::int32_t>(ram, kHeroArmour);
 
     return look > 0 && look < kHeroLooks ? kHeroLookClasses + look : -1;
 }
@@ -358,7 +355,7 @@ constexpr std::uint32_t kMobyPalette = 0x7E;
 
 // Returns the palette moby `m` is drawn with: 0 for the class's own textures.
 [[nodiscard]] int moby_palette(std::span<const std::uint8_t> ram, std::uint32_t m) {
-    const unsigned byte = at<std::uint8_t>(ram, m + kMobyPalette);
+    const unsigned byte = host::read_guest<std::uint8_t>(ram, m + kMobyPalette);
 
     return (byte & 0x80u) != 0 ? static_cast<int>((byte >> 4) & 7u) : 0;
 }
@@ -412,7 +409,7 @@ std::optional<host::LiveMoby> read_live_moby(
     }
 
     const renderer::Vec3 pos = vec3(ram, m + 0x10);
-    const float scale = at<float>(ram, m + 0x2C);
+    const float scale = host::read_guest<float>(ram, m + 0x2C);
 
     // A position or scale that is not sane is a record not built yet.
     if (!std::isfinite(pos[0]) || !std::isfinite(scale) || scale <= 0.0f || scale > 1000.0f) {
@@ -422,7 +419,7 @@ std::optional<host::LiveMoby> read_live_moby(
     host::LiveMoby live;
 
     live.address = m;
-    live.class_id = at<std::int16_t>(ram, m + kMobyClass);
+    live.class_id = host::read_guest<std::int16_t>(ram, m + kMobyClass);
 
     // Ratchet (class 0) is drawn by his look's class; any other moby by the class its slot names.
     // Only the single-player levels have class 0. A multiplayer map has none: each player's hero,
@@ -438,7 +435,7 @@ std::optional<host::LiveMoby> read_live_moby(
         live.palette = moby_palette(ram, m);
     }
 
-    live.occlusion = at<std::uint16_t>(ram, m + 0x36);
+    live.occlusion = host::read_guest<std::uint16_t>(ram, m + 0x36);
     live.world_sphere = moby_sphere(ram, m);
 
     const auto matrix = placed_matrix(ram, m, pos, scale);
@@ -468,7 +465,7 @@ void add_drawn_parts(
     const host::LiveMoby& live,
     std::vector<host::LiveMoby>& mobys
 ) {
-    const auto word = at<std::int16_t>(ram, live.address + kMobyBangles);
+    const auto word = host::read_guest<std::int16_t>(ram, live.address + kMobyBangles);
 
     // A moby with no bangle word, or a class number that is not a real class, draws as itself.
     if (word == 0 || live.class_id <= 0) {
@@ -502,7 +499,7 @@ void add_drawn_parts(
 
 // Returns the low byte of the word at `address` as a colour channel from 0 to 1.
 float colour_byte(std::span<const std::uint8_t> ram, std::uint32_t address) {
-    return static_cast<float>(at<std::uint32_t>(ram, address) & 0xFF) / 255.0f;
+    return static_cast<float>(host::read_guest<std::uint32_t>(ram, address) & 0xFF) / 255.0f;
 }
 
 // Reads the camera's position and axes, and what MobyProc tests each moby's distance against,
@@ -522,19 +519,19 @@ void read_camera(std::span<const std::uint8_t> ram, const Addresses& a, host::Ga
         // The view matrix's third column, one row at a time.
         for (int i = 0; i < 3; ++i) {
             moby_view.depth_axis[static_cast<std::size_t>(i)] =
-                at<float>(ram, view + 0x08 + 0x10 * i);
+                host::read_guest<float>(ram, view + 0x08 + 0x10 * i);
         }
 
-        moby_view.near_plane = at<float>(ram, a.view_context + kNearPlane);
-        moby_view.draw_cap = at<std::int32_t>(ram, a.moby_cap);
+        moby_view.near_plane = host::read_guest<float>(ram, a.view_context + kNearPlane);
+        moby_view.draw_cap = host::read_guest<std::int32_t>(ram, a.moby_cap);
         s.moby_view = moby_view;
     }
 }
 
 // Reads the field of view and the focal lengths into `s`, each only when it is in a sane range.
 void read_lens(std::span<const std::uint8_t> ram, const Addresses& a, host::GameState& s) {
-    const float tx = at<float>(ram, a.view_context + kTanX);
-    const float ty = at<float>(ram, a.view_context + kTanY);
+    const float tx = host::read_guest<float>(ram, a.view_context + kTanX);
+    const float ty = host::read_guest<float>(ram, a.view_context + kTanY);
 
     // Tangents outside a sane range are a view context not set yet; the window keeps its default.
     if (tx > 0.05f && tx < 10.0f && ty > 0.05f && ty < 10.0f) {
@@ -542,8 +539,8 @@ void read_lens(std::span<const std::uint8_t> ram, const Addresses& a, host::Game
         s.tan_half_fov_y = ty;
     }
 
-    const float fx = at<float>(ram, a.view_context + kFocalX) * 32.0f;
-    const float fy = at<float>(ram, a.view_context + kFocalY) * 32.0f;
+    const float fx = host::read_guest<float>(ram, a.view_context + kFocalX) * 32.0f;
+    const float fy = host::read_guest<float>(ram, a.view_context + kFocalY) * 32.0f;
 
     // Focal lengths outside a sane range are a view context not set yet; the window keeps its
     // default.
@@ -560,10 +557,10 @@ void read_fog(std::span<const std::uint8_t> ram, const Addresses& a, host::GameS
         s.fog_colour[c] = colour_byte(ram, a.view_context + kFogColour + 4 * c);
     }
 
-    s.fog_near = at<float>(ram, a.view_context + kFogNear);
-    s.fog_far = at<float>(ram, a.view_context + kFogFar);
-    s.fog_near_f = at<float>(ram, a.view_context + kFogNearF);
-    s.fog_far_f = at<float>(ram, a.view_context + kFogFarF);
+    s.fog_near = host::read_guest<float>(ram, a.view_context + kFogNear);
+    s.fog_far = host::read_guest<float>(ram, a.view_context + kFogFar);
+    s.fog_near_f = host::read_guest<float>(ram, a.view_context + kFogNearF);
+    s.fog_far_f = host::read_guest<float>(ram, a.view_context + kFogFarF);
     std::array<float, 3> background{};
 
     // The background colour's three channels, one word each.
@@ -585,12 +582,16 @@ void read_moby_table(
     // The table starts at the word before moby_first (the mobys the level places); moby_first is
     // where the spawned ones begin, as in Going Commando.
     const auto ram_size = static_cast<std::uint32_t>(ram.size());
-    auto first = openrac_guest_ram_address_for_size(at<std::uint32_t>(ram, a.moby_first), ram_size);
+    auto first = openrac_guest_ram_address_for_size(
+        host::read_guest<std::uint32_t>(ram, a.moby_first), ram_size
+    );
 
-    const auto end =
-        openrac_guest_ram_address_for_size(at<std::uint32_t>(ram, a.moby_end), ram_size);
-    const auto start =
-        openrac_guest_ram_address_for_size(at<std::uint32_t>(ram, a.moby_first - 4), ram_size);
+    const auto end = openrac_guest_ram_address_for_size(
+        host::read_guest<std::uint32_t>(ram, a.moby_end), ram_size
+    );
+    const auto start = openrac_guest_ram_address_for_size(
+        host::read_guest<std::uint32_t>(ram, a.moby_first - 4), ram_size
+    );
 
     // The table's start is used when it lines up with moby_first on whole records.
     if (start != 0 && start < first && (first - start) % 0x100 == 0) {
@@ -605,7 +606,7 @@ void read_moby_table(
     // Each 0x100-byte record of the table.
     for (std::uint32_t m = first; m < end; m += 0x100) {
         // A state with its sign bit set is no moby any more (deleted, or the end of the used part).
-        if (at<std::uint8_t>(ram, m + 0x20) >= 0x80) {
+        if (host::read_guest<std::uint8_t>(ram, m + 0x20) >= 0x80) {
             continue;
         }
 
@@ -705,17 +706,6 @@ public:
     // opening has Sasha on the comm link, drawn into a buffer with a camera of its own. Placed in
     // the world she stood in front of the ship's exterior and in the hangar.
     [[nodiscard]] bool own_mobys_into_narrow_buffers() const override { return true; }
-
-    // GetEffectTex's frame copies (Veldin's 0x00404040 and the other levels' copies): handles -1
-    // and -2 give the frame shrunk into a 256 x 256 PSMCT16 buffer (TEX0 0x6_2021_0000 over its
-    // block), -3 and -4 into a 64 x 64 one (0x5_9820_4000), both with TCC and no CLUT. Galactic
-    // Rangers' dropship (class 6877, its draw callback 0x003C8D60) draws its thrusters' heat haze
-    // with the first. The frontend also requires that no image was sent to the block.
-    [[nodiscard]] bool frame_copy_texture(std::uint64_t tex0) const override {
-        const std::uint64_t shape = tex0 & ~std::uint64_t{0x3FFF};  // all but TBP0
-
-        return shape == 0x620210000ull || shape == 0x598204000ull;
-    }
 
     // The levels are extracted for the port (extractor/extract.py port: --levels), and drawn natively
     // from them (host/render.c). The boot program's title and menus draw no world: a picture.
@@ -894,8 +884,8 @@ public:
         std::span<const std::uint8_t> ram
     ) const override {
         return {
-            scene::known_variant(at<std::int32_t>(ram, kShipPaint), kShipPaints),
-            scene::known_variant(at<std::int32_t>(ram, kClankSkin), kClankSkins)
+            scene::known_variant(host::read_guest<std::int32_t>(ram, kShipPaint), kShipPaints),
+            scene::known_variant(host::read_guest<std::int32_t>(ram, kClankSkin), kClankSkins)
         };
     }
 
@@ -935,6 +925,33 @@ public:
     }
 
     [[nodiscard]] std::uint32_t tie_cap_after_records() const override { return 0x40; }
+
+    // TieProc (Veldin 0x004B3590, level 39 0x005F6640) and ShrubProc (0x004A5A60, 0x005EDE90) read
+    // their class tables, their counts beside the words above and the frame counter ($gp + 0x3098,
+    // level 39's $gp + 0x3A08).
+    [[nodiscard]] std::array<std::vector<std::array<float, 2>>, 2> scenery_sway(
+        std::span<const std::uint8_t> ram, int level
+    ) const override {
+        const auto word = [from = scenery_matrices_level()](std::uint32_t address) {
+            return openrac_relocate_level_data(from, address);
+        };
+        const auto& [tie_classes, shrub_classes, frames] =
+            multiplayer() ? m_release.multiplayer_sway : m_release.veldin_sway;
+        const auto [tie_blocks, shrub_blocks, tie_records, shrub_records] = scenery_matrices();
+
+        return host::scenery_sway(
+            ram,
+            {
+                .tie_classes = word(tie_classes),
+                .tie_globals = word(tie_records) - 4,
+                .shrub_classes = word(shrub_classes),
+                .shrub_globals = word(shrub_records) - 8,
+                .frames = word(frames),
+                .eye = addresses(level).camera_rows - kEyeBeforeRows,
+            },
+            host::kRac3TieSway
+        );
+    }
 
     // The pad's read (boot 0x003A31C8): |byte - 0x7F| from 0x30, over 76, as Going Commando's.
     [[nodiscard]] std::array<int, 2> stick_dead_zone() const override { return {0x30, 0x4C}; }
@@ -1036,6 +1053,8 @@ constexpr Release kUs{
     {0x001E0F5C, 0x001E0E50, 0x001E0F54, 0x001E0E48},
     {0x0024CAEC, 0x0024CA00, 0x0024CAE4, 0x0024C9F8},
     0x0025F680,
+    {0x0023C580, 0x002384F0, 0x001DF9C8},
+    {0x002BA540, 0x002B6B20, 0x0024BAC8},
     0x1E80,
     0x002FF280,
     0x001F17C0,

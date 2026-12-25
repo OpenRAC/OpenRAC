@@ -48,10 +48,8 @@ plain HDR picture, bit for bit.
 
 ## Where it works
 
-HDR needs the Vulkan renderer, which the Apple launcher labels Metal. `on` starts the game with
-Vulkan if OpenGL was picked. So picking OpenGL (or OpenGL ES on Android) in the launcher turns HDR
-off in every game. On macOS, MoltenVK uses the display's EDR for scRGB output. If Vulkan cannot
-start, the desktop game falls back to OpenGL in SDR.
+HDR works on every device that can send it, through the renderer's Vulkan output (the Apple launcher
+labels it Metal). On macOS, MoltenVK uses the display's EDR for scRGB output.
 
 `on` sends HDR whenever the screen offers an HDR format, even if the system says the display is
 not in HDR mode. A compositor can get that wrong (Steam Deck's gamescope). Only Android follows
@@ -106,11 +104,11 @@ on every display, so the game goes by what the activity says, not by the formats
   pale SDR colour turns a much stronger HDR colour only in part, since its hue swings with each
   8-bit step and would show as bands. A colour outside BT.709 moves towards grey until it fits. It never goes past the peak.
 - The HDR frame: the game's frame and the default framebuffer are RGBA16F while HDR is on.
-  `vkgl::clamp_colour_writes` makes each program use a fragment shader with a clamp at the end
+  `vk::clamp_colour_writes` makes each program use a fragment shader with a clamp at the end
   (`clamped_fragment`, built the first time it's needed). Copies into the game's 8-bit textures
   clamp as before, so the game reads back the same values.
 - Lit surfaces: the clamped shader defines `OPENRAC_FLOAT_FRAME`. The level and moby shader
-  (`viewer/shaders/mesh.frag`) then skips its cut at white on solid faces and the metal layer, and
+  (`polaris/shaders/viewer/mesh.frag`) then skips its cut at white on solid faces and the metal layer, and
   defines `OPENRAC_LIGHT_ABOVE_WHITE`, so the end clamp keeps RGB above 1. Glow, translucent and
   effect faces keep the cut. Where a mod material or the Enhanced probe lighting changes the
   colour, the cut stays too. In SDR the shader is not changed.
@@ -119,7 +117,7 @@ on every display, so the game goes by what the activity says, not by the formats
   there the layer takes most of the surface's light above white (`metal_gain` in `mesh.frag`), just
   enough for the highlight to be a little brighter than the metal around it. In light below white
   it looks almost as in the game. SDR and the Enhanced probe lighting keep the game's look.
-- `renderer/vulkan/presentation/surface_format.h` picks the swapchain format. SDR picks the same format as
+- `polaris/backends/vulkan/presentation/surface_format.h` picks the swapchain format. SDR picks the same format as
   before. HDR picks HDR10 or scRGB if the device can write it, directly or through a blit, else falls
   back to SDR.
 - The Vulkan presentation graph encodes the frame with `shaders/hdr_encode.comp` and transitions

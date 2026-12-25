@@ -148,7 +148,7 @@ def main():
                             'gtao = 1\ngtao_strength = 1\ngtao_slices = 4\ngtao_steps = 8\n'
                             'gtao_half_resolution = 1\ngtao_radius = 1.25\nshow_fps = 0\n')
         env = {k: v for k, v in os.environ.items() if not k.startswith('OPENRAC_')}
-        env.update({'OPENRAC_GL_API': 'vulkan', 'OPENRAC_VULKAN_VALIDATION': '0',
+        env.update({'OPENRAC_VULKAN_VALIDATION': '0',
                     'OPENRAC_DIRECT': '1', 'OPENRAC_UNCAPPED': '1', 'OPENRAC_NO_BLEND': '1',
                     'OPENRAC_AUDIO_TICKED': '1', 'SDL_AUDIO_DRIVER': 'dummy',
                     'SDL_AUDIODRIVER': 'dummy',

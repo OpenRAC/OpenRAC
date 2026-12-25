@@ -4386,6 +4386,27 @@ class Places(unittest.TestCase):
                 {"unit_aliases": {"src/a.c": {"func_00300000": "func_00300100"}}})
             self.assertIn("func_00300100();", (out / "a.c").read_text())
 
+    def test_a_callers_own_name_of_a_wrapped_function_is_the_wrapped_function(self):
+        # Up Your Arsenal's main loop swaps the display lists as func_L01_004C5858_003F08C8. The port
+        # wraps func_L01_004C5858, which has no C: the call ran the game's routine past the wrap.
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "libraries.tsv").write_text(
+                "func_L01_004C5858\tdraw\tSwap\twrap\tnotes\tvoid (void)\n"
+                "func_00300000\tdraw\tPrint\twrap\tnotes\tvoid (int)\n")
+            out = self.generate(Path(tmp),
+                "extern void func_L01_004C5858_003F08C8(void);\n"
+                "extern void func_L01_004C5858(void);\n"
+                "extern void func_00300000_00300200(int);\n"
+                "void func_00300000(int a) {}\n"
+                "void func_L01_003F0000(void) { func_L01_004C5858(); }\n"
+                "void func_L01_003F08C8(void) { func_L01_004C5858_003F08C8(); func_00300000_00300200(1); }\n",
+                "",
+                {"caller_aliases": True, "libraries": "libraries.tsv"})
+            text = (out / "a.c").read_text()
+            self.assertEqual(text.count("func_L01_004C5858();"), 2)
+            self.assertIn("func_00300000(", text)
+            self.assertNotIn("func_00300000_00300200(", text)
+
     def test_a_call_to_another_levels_function_follows_the_definition(self):
         # rac1/ntsc's Rilgar creature (FUN_L05_002d1688) declared level 0's vector scale as
         # (float, void *, void *) and called it through its level 0 address with that type: right

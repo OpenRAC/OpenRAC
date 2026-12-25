@@ -2,10 +2,10 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Counter intervals from arithmetic, including skipped simulation ticks and swap waits.
-// The counter is renderer/ui/fps_counter_sample.h.
+// The counter is polaris/features/ui/fps_counter_sample.h.
 #include <cmath>
 
-#include "renderer/ui/fps_counter_sample.h"
+#include "polaris/features/ui/fps_counter_sample.h"
 #include "tests/check.h"
 
 namespace {

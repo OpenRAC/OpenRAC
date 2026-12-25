@@ -2,7 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // The mods' overlay of mod_overlay.h: the table of calls each callback is handed, the top layer's
-// list and the GL drawing of both layers.
+// list and the GPU drawing of both layers.
 
 #include "mod_overlay.h"
 
@@ -16,9 +16,9 @@
 #include "frontend.h"
 #include "mods.h"
 #include "openrac/openrac_mod.h"
-#include "renderer/ui/overlay_draw.h"
-#include "renderer/ui/overlay_images.h"
-#include "renderer/ui/overlay_list.h"
+#include "polaris/features/ui/overlay_draw.h"
+#include "polaris/features/ui/overlay_images.h"
+#include "polaris/features/ui/overlay_list.h"
 
 namespace openrac::frontend::mod_overlay {
 
@@ -152,7 +152,7 @@ openrac_overlay table_for(Frame& frame, std::uint32_t phase, std::uint32_t layer
     return overlay;
 }
 
-// The module's state: the top layer's list and the GL drawers of both layers.
+// The module's state: the top layer's list and the GPU drawers of both layers.
 struct State {
     // The top layer's list, filled each frame by the mods' callbacks.
     renderer::ui::OverlayList list;
@@ -167,7 +167,7 @@ struct State {
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the overlay's free functions carry no state pointer (11.4)
 
-// The one state. draw fills `list` on the window thread; the GL members are used on the thread
+// The one state. draw fills `list` on the window thread; the GPU members are used on the thread
 // holding the graphics.
 State g_state;
 

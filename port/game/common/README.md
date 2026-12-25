@@ -17,6 +17,7 @@ control protocol), `touch/` (the on-screen pad's data) and `include/openrac/` (t
 - `profile.h`: what the host asks of the game it runs, a game version's profile.
 - `frontend.h`: the native game's window; the frame, input and image calls the host makes.
 - `frame_pacing.h`: the frame cap from the settings and the display's refresh.
+- `guest_read.h`: reads a value from a copy of the game's memory by its game address.
 - `settings.h`: the player's settings (`settings.ini`): load, save and every value.
 - `fixes.h`: the game fixes a player may switch back to the console's behaviour.
 - `controls_store.h`: the player's controls on disk, the global file and the game's own.

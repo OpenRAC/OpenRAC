@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../../common/lib/ui_textures.h"
 #include "openrac/host_env.h"
 #include "rac1.h"
 
@@ -196,7 +197,13 @@ void openrac_game_restore_overlay(int overlay) {
     loaded_level = overlay >= 0 && overlay < LEVELS ? overlay : OPENRAC_OVERLAY_EXE;
 }
 
-/* SetupGifPaging, every frame before the texture paging. The four words at 0x18A3D0 are flags the
+/* The list cursor (g_render_packet_cursor), and the game's texture list: its count and entries. */
+#define LIST_CURSOR OPENRAC_DATA(RAC1_ADDR(0x00161000u))
+#define TEXTURE_COUNT OPENRAC_DATA(RAC1_ADDR(0x0015F558u))
+#define TEXTURE_ENTRIES OPENRAC_DATA(RAC1_ADDR(0x0018D140u))
+
+/* SetupGifPaging, every frame before the texture paging: the textures named so far go to the 2D
+ * layer (ui_textures.h), and the list starts again. The four words at 0x18A3D0 are flags the
  * draw code tests (shrubs at +0, mobys at +8, the effect-texture uploads at +0xC: without that one
  * the font and the title's logo are never uploaded). Retail has all four set to 1 by its first
  * frame; no code in the game stores them by name, so they are set here, once for each program
@@ -214,7 +221,9 @@ void func_001F4630(int arg0) {
         }
     }
 
+    openrac_ui_textures_record(LIST_CURSOR);
     func_001F4630__game(arg0);
+    openrac_ui_textures_start(TEXTURE_COUNT, TEXTURE_ENTRIES);
 }
 
 /* The startup loop only displays a notice when this check returns nonzero.

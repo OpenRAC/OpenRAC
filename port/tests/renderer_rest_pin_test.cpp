@@ -1,32 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Characterisation tests for the rest of the renderer (renderer/ but direct/, textures/ and
+// Characterisation tests for the rest of the renderer (polaris/ but direct/, textures/ and
 // vulkan/), written before the refactor that splits its long functions and groups its state: the
-// world's tfrag and tie LOD records, the render graph's compiled plans, the frame's submission
+// render graph's compiled plans, the frame's submission
 // batches, the shadow sizes, the off-centre projection, the logo, the canvas's text and the
-// overlay list's pictures and text; then, with OpenGL, the targets FrameBuffer makes, a Shader's
-// moves, the texture and program counts of gl_stats and its reload's refusal. The expected values
-// were copied from a run of the code as it is today (CODING_CONVENTIONS.md 20.4 and 24.2): they
-// say what the code does, not what it should do. A value marked "pinned as found" looks wrong and
-// is kept so a refactor that changes it is noticed. Floats from libm are rounded before they are
-// hashed, so the pins hold on Linux and Windows.
+// overlay list's pictures and text; then, on a real device, the targets FrameBuffer makes, a
+// Shader's moves, and the texture and program counts of the overlay. The expected values were copied
+// from a run of the code as it is today (CODING_CONVENTIONS.md 20.4 and 24.2): they say what the
+// code does, not what it should do. A value marked "pinned as found" looks wrong and is kept so a
+// refactor that changes it is noticed. Floats from libm are rounded before they are hashed, so the
+// pins hold on Linux and Windows.
 //
-// The first part needs no GPU. The rest opens OpenGL and is skipped (77) where it cannot open, or
-// where the window opens Vulkan instead.
+// The first part needs no GPU. The rest is skipped (77) where no context can be made.
 
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <chrono>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <exception>
-#include <filesystem>
 #include <format>
 #include <initializer_list>
-#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -34,28 +29,26 @@
 #include <vector>
 
 #include "platform/window.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/gl/gl_stats.h"
-#include "renderer/gl/shader.h"
-#include "renderer/graph/frame_context.h"
-#include "renderer/graph/frame_graph.h"
-#include "renderer/graph/submission.h"
-#include "renderer/math.h"
-#include "renderer/settings/shadow_settings.h"
-#include "renderer/ui/canvas.h"
-#include "renderer/ui/logo.h"
-#include "renderer/ui/overlay_list.h"
-#include "renderer/world/tfrag_lod.h"
-#include "renderer/world/tie_lod.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/graph/frame_context.h"
+#include "polaris/core/graph/frame_graph.h"
+#include "polaris/core/graph/submission.h"
+#include "polaris/core/math.h"
+#include "polaris/core/settings/shadow_settings.h"
+#include "polaris/core/shader.h"
+#include "polaris/features/ui/canvas.h"
+#include "polaris/features/ui/logo.h"
+#include "polaris/features/ui/overlay_list.h"
+#include "polaris/gpu/stats.h"
+#include "polaris/gpu/texture.h"
 #include "tests/check.h"
+#include "tests/gl_calls/gl_calls.h"
 #include "tests/renderer_gl_context.h"
 
 namespace {
 
 using namespace openrac::gl;
 namespace graph = openrac::renderer::graph;
-namespace world = openrac::renderer::world;
 namespace ui = openrac::renderer::ui;
 using openrac::renderer::Vec3;
 
@@ -64,9 +57,6 @@ constexpr std::uint64_t kFnvOffset = 0xCBF29CE484222325ull;
 constexpr std::uint64_t kFnvPrime = 0x100000001B3ull;
 // GL's numbers for the enums the checks compare with, from the OpenGL headers.
 constexpr GLenum kGlFramebufferComplete = 0x8CD5;
-constexpr GLenum kGlRgba8 = 0x8058;
-constexpr GLenum kGlRgba = 0x1908;
-constexpr GLenum kGlUnsignedByte = 0x1401;
 constexpr GLenum kGlDeleteStatus = 0x8B80;
 
 // Returns the FNV-1a hash of `bytes`.
@@ -93,30 +83,6 @@ std::string bytes_hash(std::span<const std::uint8_t> bytes) {
     return std::format("{:016x}", fnv(bytes));
 }
 
-// A xorshift sequence, for inputs that cover many cases without a table of them.
-class Noise {
-public:
-    // Starts the sequence at `seed`, made odd so it never sticks at zero.
-    explicit Noise(std::uint32_t seed) : m_x((seed * 0x9E3779B1u) | 1u) {}
-
-    // Returns the next value, 0 to 1.
-    float unit() {
-        // The xorshift32 step with Marsaglia's 13, 17 and 5 shifts.
-        m_x ^= m_x << 13;
-        m_x ^= m_x >> 17;
-        m_x ^= m_x << 5;
-
-        return static_cast<float>(m_x >> 8) / static_cast<float>(1u << 24);
-    }
-
-    // Returns the next value, `low` to `high`.
-    float range(float low, float high) { return low + (high - low) * unit(); }
-
-private:
-    // The state of the sequence.
-    std::uint32_t m_x;
-};
-
 // Checks `got` against the pinned text; on a mismatch prints what the code gave between markers,
 // so it can be compared or pinned again.
 void pin(const char* name, const std::string& got, std::string_view expected) {
@@ -129,129 +95,6 @@ void pin(const char* name, const std::string& got, std::string_view expected) {
 }
 
 // ---- No GPU ----
-
-// Returns 400 random tfrags from `noise`: a sphere and a box about it, some always at the base
-// LOD, with random occlusion words.
-std::vector<world::TfragCull> random_tfrags(Noise& noise) {
-    std::vector<world::TfragCull> tfrags(400);
-
-    // Each tfrag a sphere and a box about it.
-    for (world::TfragCull& tfrag : tfrags) {
-        const float r = noise.range(100.0f, 20000.0f);
-
-        const std::array<float, 3> c{
-            noise.range(-150000.0f, 150000.0f),
-            noise.range(-20000.0f, 260000.0f),
-            noise.range(-60000.0f, 60000.0f),
-        };
-
-        tfrag.sphere = {c[0], c[1], c[2], r};
-
-        // The box's corners in the order of their bits.
-        for (std::size_t corner = 0; corner < 8; ++corner) {
-            tfrag.corners[corner] = {
-                c[0] + ((corner & 1u) != 0 ? r : -r) * 0.7f,
-                c[1] + ((corner & 2u) != 0 ? r : -r) * 0.7f,
-                c[2] + ((corner & 4u) != 0 ? r : -r) * 0.7f,
-            };
-        }
-
-        tfrag.base_only = noise.unit() < 0.1f;
-        tfrag.occlusion.word = static_cast<std::uint16_t>(noise.unit() * 0x400) & 0x3FFu;
-    }
-
-    return tfrags;
-}
-
-// Returns the hash of `words`' bytes as 16 hex digits.
-std::string words_hash(const std::vector<std::uint32_t>& words) {
-    return bytes_hash({reinterpret_cast<const std::uint8_t*>(words.data()), words.size() * 4});
-}
-
-// tfrag_modes over random tfrags and cameras: the modes' counts and hash, by LOD base.
-void test_tfrag_modes() {
-    std::string got;
-
-    // A few LOD bases, each with its own random level.
-    for (const float lod_base : {0.0f, 8.0f, 40.0f, 120.0f}) {
-        Noise noise(static_cast<std::uint32_t>(lod_base) + 7u);
-        const std::vector<world::TfragCull> tfrags = random_tfrags(noise);
-        world::WorldCamera camera;
-
-        camera.eye = {noise.range(-100.0f, 100.0f), noise.range(-100.0f, 100.0f), 5.0f};
-
-        std::vector<std::uint8_t> occlusion(4, 0x5A);
-        std::vector<std::uint32_t> modes(tfrags.size());
-        std::vector<std::uint32_t> unoccluded(tfrags.size());
-
-        world::tfrag_modes(tfrags, lod_base, camera, occlusion, 300000.0f, modes);
-        world::tfrag_modes(tfrags, lod_base, camera, {}, 300000.0f, unoccluded);
-
-        std::map<std::uint32_t, int> counts;
-
-        // How many of each mode.
-        for (const std::uint32_t mode : unoccluded) {
-            ++counts[mode];
-        }
-
-        got += std::format(
-            "base {} modes {} {} counts", lod_base, words_hash(modes), words_hash(unoccluded)
-        );
-
-        // Each mode seen, with its count.
-        for (const auto& [mode, count] : counts) {
-            got += std::format(" {:x}:{}", mode, count);
-        }
-
-        got += "\n";
-    }
-
-    pin("tfrag modes", got, R"(base 0 modes 7631645391f8bd23 ba7d9275c89212a5 counts 0:182 6:218
-base 8 modes 9d8b8cc6665ee0c1 07339bfdbfc41fc7 counts 0:130 2:1 6:259 8:5 a:2 e:3
-base 40 modes a8dcd947e9308cc7 9e27b223c4d27ca5 counts 0:151 6:89 8:17 a:54 e:23 10:60 14:6
-base 120 modes 3494df3a9ee92103 ddd01d6d711fe043 counts 0:311 6:7 14:82
-)");
-}
-
-// tie_record over random ties: the LOD and fog word exactly, the floats rounded.
-void test_tie_records() {
-    Noise noise(31);
-    world::WorldFog fog;
-
-    fog.near_dist = 4000.0f;
-    fog.far_dist = 90000.0f;
-    fog.near_intensity = 255.0f;
-    fog.far_intensity = 40.0f;
-
-    std::string words;
-    std::string floats;
-
-    // Ties in front, behind and to the sides, near and far.
-    for (int i = 0; i < 600; ++i) {
-        const Vec3 centre{
-            noise.range(-300.0f, 300.0f), noise.range(-200.0f, 200.0f), noise.range(-20.0f, 400.0f)
-        };
-        const float radius = noise.range(0.5f, 30.0f);
-        const float distance = noise.range(50.0f, 500.0f);
-        const Vec3 lod{
-            noise.range(10.0f, 40.0f), noise.range(40.0f, 90.0f), noise.range(90.0f, 200.0f)
-        };
-        const auto record =
-            world::tie_record(centre, radius, distance, lod, fog, 0.63f, 0.63f * 0.775f);
-
-        words += std::format("{:x} ", record[0]);
-
-        // k, w and z as floats, rounded.
-        for (std::size_t lane = 1; lane < 4; ++lane) {
-            floats += std::format("{:.3f} ", std::bit_cast<float>(record[lane]));
-        }
-    }
-
-    pin("tie records",
-        std::format("words {} floats {}\n", text_hash(words), text_hash(floats)),
-        R"(words faae87199ca89e48 floats 16ed5334520a7576
-)");
-}
 
 // The resource states the graph tests declare: compute writes and reads, sampling, colour output,
 // and buffer writes and reads.
@@ -291,6 +134,7 @@ std::string mixed_graph() {
     graph::Graph builder;
     const graph::ImageRange base{graph::Aspect::Colour, 0, 1};
     const graph::ImageRange mip1{graph::Aspect::Colour, 1, 1};
+
     const auto chain =
         builder
             .import_image(
@@ -318,6 +162,7 @@ std::string mixed_graph() {
 void record_shared_image(graph::FrameContext& frame, bool writer) {
     graph::Graph builder;
     const graph::ImageRange top{graph::Aspect::Colour, 0, 1};
+
     const auto shared = builder
                             .import_image(
                                 "shared",
@@ -434,6 +279,7 @@ void test_submission_plans() {
         const std::uint64_t present = (mix & 4u) != 0 ? 3 : 0;
         const std::uint64_t acquired = (mix & 2u) != 0 ? 10 : 0;
         const bool presents = (mix & 1u) != 0;
+
         const auto plan = graph::FrameSubmissionPlan::compile(
             upload,
             2,
@@ -610,7 +456,7 @@ void test_overlay_list() {
 )");
 }
 
-// ---- OpenGL ----
+// ---- On the device ----
 
 // The options of one FrameBuffer::create call.
 struct TargetCase {
@@ -645,7 +491,7 @@ std::string framebuffer_line(const TargetCase& c) {
         frame.float_colour(),
         frame.colour_texture() != 0,
         frame.depth_texture() != 0,
-        frame.resolve_target() != 0 || frame.resolves_itself(),
+        frame.resolve_target() != 0,
         frame.width(),
         frame.height()
     );
@@ -791,40 +637,28 @@ released: 0 true
 )");
 }
 
-// Returns how gl_stats counts three textures as they are made and freed.
+// Returns how the overlay counts three textures as they are made and freed.
 std::string texture_counts() {
-    namespace gl_stats = openrac::renderer::gl_stats;
-    const auto before = gl_stats::textures();
-    std::array<GLuint, 3> textures{};
-    const auto image = [](int width, int height) {
-        glTexImage2D(
-            GL_TEXTURE_2D,
-            0,
-            static_cast<GLint>(kGlRgba8),
-            width,
-            height,
-            0,
-            kGlRgba,
-            kGlUnsignedByte,
-            nullptr
-        );
+    namespace gpu = openrac::renderer::gpu;
+    const auto before = gpu::stats::textures();
+    std::array<gpu::Texture, 3> textures;
+    const std::vector<std::uint8_t> texels(std::size_t{64} * 32 * 4);
+    const auto image = [&texels](gpu::Texture& texture, int width, int height, gpu::Filter filter) {
+        texture.write(width, height, texels, filter);
     };
 
-    glGenTextures(3, textures.data());
-    glBindTexture(GL_TEXTURE_2D, textures[0]);
-    image(16, 8);
-    glBindTexture(GL_TEXTURE_2D, textures[1]);
-    image(32, 32);
-    glGenerateMipmap(GL_TEXTURE_2D);
-    image(64, 32);
+    image(textures[0], 16, 8, gpu::Filter::Linear);
+    image(textures[1], 32, 32, gpu::Filter::Smooth);
+    image(textures[1], 64, 32, gpu::Filter::Smooth);
 
-    // Pinned as found: the third texture, given no image, is not counted, and the second keeps
-    // its mipmaps' third after its level 0 is replaced.
-    const auto made = gl_stats::textures();
+    // The third one, given no picture, is not counted. The smaller copies take a third more.
+    const auto made = gpu::stats::textures();
 
-    glDeleteTextures(3, textures.data());
+    for (gpu::Texture& texture : textures) {
+        texture.release();
+    }
 
-    const auto freed = gl_stats::textures();
+    const auto freed = gpu::stats::textures();
 
     return std::format(
         "textures +{} +{} then +{} +{}\n",
@@ -843,20 +677,18 @@ void main() {
 }
 )";
 
-// Returns gl_stats' entry for `program` as a line, or nothing when it lists none.
+// Returns the overlay's entry for `program` as a line, or nothing when it lists none.
 std::string program_line(unsigned program) {
     std::string got;
 
     // Only the entry of `program`.
-    for (const auto& entry : openrac::renderer::gl_stats::programs()) {
-        // Its name, which may hold its number (replaced by "N" in the pin).
+    for (const auto& entry : openrac::renderer::gpu::stats::programs()) {
+        // The others are not of this test.
         if (entry.id == program) {
             got += std::format(
-                "program '{}' linked {} binds {} reloads {} files '{}' '{}'\n",
+                "program '{}' binds {} files '{}' '{}'\n",
                 entry.name,
-                entry.linked,
                 entry.binds,
-                entry.reloads,
                 entry.vertex_file,
                 entry.fragment_file
             );
@@ -866,93 +698,46 @@ std::string program_line(unsigned program) {
     return got;
 }
 
-// gl_stats: the textures counted as they are made and freed, a program's binds, and a reload
-// refused for a program with no files.
-void test_gl_stats() {
-    namespace gl_stats = openrac::renderer::gl_stats;
-    gl_stats::install(openrac::platform::Window::gl_loader());
-
+// The textures counted as they are made and freed, and a program's binds.
+void test_stats() {
     std::string got = texture_counts();
     openrac::renderer::Shader shader;
     std::string error;
 
     CHECK(shader.build("pin stats", kVertex, kStatsFragment, error));
-    // Pinned as found: three binds, with a bind of no program between, count as one.
-    gl_stats::reset_binds();
+    // One use after another counts once.
+    openrac::renderer::gpu::stats::reset_binds();
     shader.use();
-    shader.use();
-    glUseProgram(0);
     shader.use();
     got += program_line(shader.id());
-
-    std::string message;
-    const bool reloaded = gl_stats::reload(shader.id(), "/nonexistent", message);
-
-    got += std::format("reload {} '{}'\n", reloaded, message);
-
-    const std::string number = std::format("program {}", shader.id());
-
-    // The program's number is the driver's choice, so the pin has "N" for it.
-    for (std::size_t at = got.find(number); at != std::string::npos; at = got.find(number)) {
-        got.replace(at, number.size(), "program N");
-    }
-
-    glUseProgram(0);
     shader.release();
-    pin("gl stats", got, R"(textures +2 +11434 then +0 +0
-program 'program N' linked true binds 1 reloads 0 files '' ''
-reload false 'program N: its sources are not two built-in files (put together at run time)'
+    pin("stats", got, R"(textures +2 +11434 then +0 +0
+program 'pin stats' binds 1 files '' ''
 )");
 }
 
-// Sets an environment variable for this process.
-void set_variable(const char* name, const std::string& value) {
-#if defined(_WIN32)
-    _putenv_s(name, value.c_str());
-#else
-    setenv(name, value.c_str(), 1);
-#endif
-}
-
-// Runs the pins that need no GPU, then opens OpenGL with a program cache of the test's own and runs
-// the rest; stdout is unbuffered so a crash keeps what was printed.
+// Runs the pins that need no GPU, then opens a context and runs the rest; stdout is unbuffered so a
+// crash keeps what was printed.
 int run_tests() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    test_tfrag_modes();
-    test_tie_records();
     test_graph_plans();
     test_submission_plans();
     test_shadow_sizes_and_projection();
     test_logo_and_canvas();
     test_overlay_list();
 
-    // Before the context opens: a cache folder of the test's own, so every program is linked
-    // afresh and gl_stats sees each link.
-    const std::filesystem::path folder =
-        std::filesystem::temp_directory_path()
-        / ("openrac_renderer_rest_pin_"
-           + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-
-    set_variable("XDG_CACHE_HOME", folder.string());
-    set_variable("HOME", folder.string());
-    set_variable("OPENRAC_GL_PROGRAM_CACHE", (folder / "programs").string());
-
     openrac::test::GlContext context;
     std::string error;
 
-    // No OpenGL here (or the window opened Vulkan): the rest needs it.
-    if (!context.open(error, 64, 64) || is_vulkan()) {
-        std::printf("SKIP: OpenGL unavailable: %s\n", error.c_str());
+    // The rest needs a context.
+    if (!context.open(error, 64, 64)) {
+        std::printf("SKIP: no graphics context: %s\n", error.c_str());
         return openrac::test::failures() != 0 ? openrac::test::result() : openrac::test::kSkip;
     }
 
     test_framebuffers();
     test_shader_moves();
-    test_gl_stats();
-
-    std::error_code removed;
-
-    std::filesystem::remove_all(folder, removed);
+    test_stats();
 
     return openrac::test::result();
 }

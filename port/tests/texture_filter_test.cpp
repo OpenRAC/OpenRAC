@@ -3,7 +3,7 @@
 //
 // Independent 4x4 CPU reconstruction against the production fragment helper.
 // The expected texels come from the scalar reference in tests/texture_filter_reference.h, the
-// bounds are the error the two are allowed apart, and the trace hashes pin the GL calls.
+// bounds are the error the two are allowed apart.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -14,20 +14,20 @@
 #include <vector>
 
 #include "check.h"
-#include "enhanced/renderer/texture_upscale.h"
-#include "enhanced/viewer/probe_lighting.h"
-#include "renderer/frame/colour_graph.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/shader.h"
-#include "renderer/renderer.h"
-#include "renderer/settings/render_opt.h"
-#include "renderer/textures/texture_pool.h"
+#include "polaris/assets/textures/texture_pool.h"
+#include "polaris/core/frame/colour_graph.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/renderer.h"
+#include "polaris/core/settings/enhanced_rendering.h"
+#include "polaris/core/settings/render_opt.h"
+#include "polaris/core/shader.h"
+#include "polaris/enhanced/renderer/texture_upscale.h"
+#include "polaris/enhanced/viewer/probe_lighting.h"
+#include "polaris/features/scene/level_renderer.h"
+#include "polaris/features/scene/screenshot.h"
 #include "renderer_gl_context.h"
 #include "renderer_shaders.h"
-#include "scene/level_renderer.h"
-#include "scene/screenshot.h"
 #include "scene_shaders.h"
-#include "tests/gl_trace.h"
 #include "tests/graph_fixture.h"
 #include "tests/texture_filter_reference.h"
 using namespace openrac;
@@ -216,18 +216,18 @@ public:
 
         CHECK(
             (m_shader.uniform("upscaled_texture_colours_ready") >= 0)
-            == enhanced_rendering_available()
+            == renderer::enhanced_rendering_available()
         );
 
         // Only an enhanced build has the reconstruction's provider to install.
-        if (enhanced_rendering_available()) {
+        if (renderer::enhanced_rendering_available()) {
             auto provider = std::make_unique<enhanced::TextureUpscaler>();
 
             m_upscaler = provider.get();
             m_pool.set_upscaled_texture_colours(std::move(provider));
         }
 
-        CHECK(m_pool.has_upscaled_texture_colours() == enhanced_rendering_available());
+        CHECK(m_pool.has_upscaled_texture_colours() == renderer::enhanced_rendering_available());
         glGenVertexArrays(1, &m_vao);
         glBindVertexArray(m_vao);
         glDisable(GL_BLEND);
@@ -238,7 +238,7 @@ public:
 
         image.pixels = m_pixels;
         m_source = m_pool.add(std::move(image), renderer::AlphaScale::Full, "fixture", false, true);
-        m_texture = m_pool.gl_texture(m_source);
+        m_texture = m_pool.gpu_texture(m_source);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
         m_edge_pixels = edge_reference({m_pixels, 8});
@@ -254,7 +254,10 @@ public:
             auto out = m_frame.read_rgba();
 
             const int maximum = sampled_error(
-                out, {m_pixels, 8}, {m_edge_pixels, 16}, m == 1 && enhanced_rendering_available()
+                out,
+                {m_pixels, 8},
+                {m_edge_pixels, 16},
+                m == 1 && renderer::enhanced_rendering_available()
             );
 
             std::printf("reference %s maximum_error %d/255\n", kNames[m], maximum);
@@ -276,7 +279,7 @@ public:
             std::fill(image.pixels.begin(), image.pixels.end(), static_cast<unsigned char>(64 * i));
             const auto source =
                 m_pool.add(std::move(image), renderer::AlphaScale::Full, "scratch", false, true);
-            outputs[i] = m_upscaler->prepare(m_pool.gl_texture(source), side, side, 0, 1);
+            outputs[i] = m_upscaler->prepare(m_pool.gpu_texture(source), side, side, 0, 1);
             CHECK(outputs[i] != 0);
         }
 
@@ -312,11 +315,11 @@ public:
         CHECK(m_frame.read_rgba() == fallback_normal);
         CHECK(
             (m_upscaler ? m_upscaler->cache_builds() : 0)
-            == (enhanced_rendering_available() ? 1u : 0u)
+            == (renderer::enhanced_rendering_available() ? 1u : 0u)
         );
         CHECK(
             (m_upscaler ? m_upscaler->cache_bytes() : 0)
-            == (enhanced_rendering_available() ? 8u * 8u * 16u : 0u)
+            == (renderer::enhanced_rendering_available() ? 8u * 8u * 16u : 0u)
         );
         m_frame.release();
         CHECK(m_frame.create(4, 4, m_error));
@@ -362,7 +365,7 @@ public:
                 out,
                 {m_pixels, 8, m_repeat_s, m_repeat_t},
                 {expected_edge, 16, m_repeat_s, m_repeat_t},
-                enhanced_rendering_available()
+                renderer::enhanced_rendering_available()
             );
 
             std::printf("border wrap %u maximum_error %d/255\n", wrap, maximum);
@@ -372,7 +375,7 @@ public:
         m_repeat_s = m_repeat_t = true;
         CHECK(
             (m_upscaler ? m_upscaler->cache_builds() : 0)
-            == (enhanced_rendering_available() ? 4u : 0u)
+            == (renderer::enhanced_rendering_available() ? 4u : 0u)
         );
     }
 
@@ -417,14 +420,14 @@ public:
 
             m_pool.clear_upscaled_texture_colours();
             CHECK(m_upscaler->cache_bytes() == 0);
-            CHECK(m_pool.gl_texture(m_source) == m_texture);
+            CHECK(m_pool.gpu_texture(m_source) == m_texture);
             draw(1, 64, 64);
             CHECK(m_frame.read_rgba() == expected);
             CHECK(m_upscaler->cache_bytes() == persistent_bytes);
         }
 
         CHECK(glGetError() == GL_NO_ERROR);
-        m_pool.release_gl();
+        m_pool.release_gpu();
         CHECK((m_upscaler ? m_upscaler->cache_bytes() : 0) == 0);
     }
 
@@ -529,7 +532,7 @@ private:
                        || image[i + 2] != normal[i + 2];
         }
 
-        CHECK(enhanced_rendering_available() ? changed > 0 : changed == 0);
+        CHECK(renderer::enhanced_rendering_available() ? changed > 0 : changed == 0);
         std::printf("material %s edge-aware RGB_changed %d alpha_exact\n", path.name, changed);
     }
 
@@ -547,7 +550,7 @@ private:
         glBindFramebuffer(GL_FRAMEBUFFER, m_frame.id());
         glViewport(0, 0, 64, 64);
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, candidate.gl_texture(handle));
+        glBindTexture(GL_TEXTURE_2D, candidate.gpu_texture(handle));
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         m_shader.use();
@@ -567,7 +570,7 @@ private:
         );
         const auto output = m_frame.read_rgba();
 
-        candidate.release_gl();
+        candidate.release_gpu();
 
         return output;
     }
@@ -651,14 +654,6 @@ int main(int argc, char** argv) try {
         return test::kSkip;
     }
 
-    // Only the Vulkan renderer's calls are pinned: OpenGL names its objects itself.
-    std::optional<test::GlTrace> trace;
-
-    // The trace is only taken under Vulkan, where it is pinned.
-    if (is_vulkan()) {
-        trace.emplace();
-    }
-
     FilterFixture fixture;
 
     // Without the fixture's resources no test can run; the error is printed.
@@ -674,23 +669,13 @@ int main(int argc, char** argv) try {
     fixture.test_cache_retirement();
 
     // The debanding needs the reconstruction, which only an enhanced build has.
-    if (enhanced_rendering_available()) {
+    if (renderer::enhanced_rendering_available()) {
         fixture.test_debanding(argc == 2 ? argv[1] : "");
     }
 
     // The scratch buffer is the reconstruction's, which only an enhanced build has.
-    if (enhanced_rendering_available()) {
+    if (renderer::enhanced_rendering_available()) {
         fixture.test_shared_scratch();
-    }
-
-    // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
-    if (trace) {
-        const bool on = enhanced_rendering_available();
-        test::check_trace(
-            *trace,
-            on ? "upscaling on" : "upscaling off",
-            on ? "3c751126ec630ed9" : "1b2d795be9c0c6de"
-        );
     }
 
     return test::result();

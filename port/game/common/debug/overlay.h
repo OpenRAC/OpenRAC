@@ -42,6 +42,7 @@
 #include "debug_overlay.h"
 #include "frontend/shortcuts.h"
 #include "game/common/frontend/photo_output.h"
+#include "game/common/guest_read.h"
 #include "openrac/guest.h"
 #include "platform/bindings.h"
 #include "platform/wheel_steps.h"
@@ -88,7 +89,7 @@ void leave_photo_mode();
 bool photo_mode_event(const SDL_Event& e);
 // Once a frame: draws the bar, the grid or the hint, and takes the photo when asked.
 void photo_mode_frame(const Shown& shown);
-// Draws photo mode's look over the picture in the window (renderer/ui/photo_look.h), before the
+// Draws photo mode's look over the picture in the window (polaris/features/ui/photo_look.h), before the
 // overlay. Once photo mode is off it fades out, then draws nothing.
 void photo_mode_look(const Shown& shown);
 
@@ -357,18 +358,17 @@ struct State {
     std::uint8_t analog[4] = {128, 128, 128, 128};  // the pad's sticks, 128 the middle
 
     // Pause, step, slow motion.
-    bool paused = false;       // the game is held: no tick runs
-    bool step = false;         // one tick to run while paused
-    double stretch = 1.0;      // a tick lasts this many of the game's (slow motion: 1 to 64)
-    long long pause_at = -1;   // OPENRAC_PAUSE_AT: the tick to pause at; -1 none
-    long long reload_at = -1;  // OPENRAC_SHADER_RELOAD: the tick to read the shaders again at
+    bool paused = false;      // the game is held: no tick runs
+    bool step = false;        // one tick to run while paused
+    double stretch = 1.0;     // a tick lasts this many of the game's (slow motion: 1 to 64)
+    long long pause_at = -1;  // OPENRAC_PAUSE_AT: the tick to pause at; -1 none
     int held_frames =
         0;  // frames to hold before going on by itself (a scripted pause); 0: for good
 
     // The renderer's passes hidden here, by name; wireframe.
     std::set<std::string> hidden;  // the passes' names (OPENRAC_HIDE_PASSES and the switches)
     bool wireframe = false;        // the world drawn as lines
-    bool wireframe_set = false;    // GL's polygon mode is lines now, to be put back after the frame
+    bool wireframe_set = false;    // lines are on in the renderer, to be put back after the frame
 
     // Mobys.
     std::uint32_t selected = 0;      // address; 0 none
@@ -598,13 +598,7 @@ void inspector_window();
 // C, and the probes' switches. Defined in debug/game.cpp.
 void game_section(const Shown& shown);
 
-// Returns the folder the shaders are read again from: OPENRAC_SHADER_DIR when it is set, otherwise
-// the port folder the build read them from (common/stats.h), empty when none was built in.
-// Defined in debug/shaders.cpp.
-std::string shader_root();
-
-// Draws the shaders section: the GL programs and their state, with a button that reads them all
-// again from shader_root() and one for each. Defined in debug/shaders.cpp.
+// Draws the shaders section: the GPU programs and their state. Defined in debug/shaders.cpp.
 void shaders_section();
 
 // ---- The window's entry points' helpers (debug_overlay.cpp) ----
@@ -703,6 +697,11 @@ double settings_sweep_seconds();
 // prepared and the main switch on. Defined in debug/menu_items.cpp.
 bool enhanced_graphics_on();
 
+// ---- compile_screen.cpp ----
+
+// Draws `screen` over the whole of `window`, inside ImGui's frame.
+void compile_screen(const CompileScreen& screen, SDL_Window* window);
+
 // The capture's length as the drawer shows it ("30 s", "Until stopped"), and moved on by `by`.
 const char* capture_length_name();
 void step_capture_length(int by);
@@ -788,16 +787,7 @@ void text_coloured(const ImVec4& colour, std::format_string<Args...> fmt, Args&&
 // zeros when it is not all inside.
 template <typename T>
 T read(std::uint32_t address) {
-    T value{};
-
-    address = openrac_guest_ram_address_for_size(address, static_cast<std::uint32_t>(s.ram.size()));
-
-    // A read that runs past the end of main memory gives zeros, not bytes from beyond it.
-    if (static_cast<std::size_t>(address) + sizeof(T) <= s.ram.size()) {
-        std::memcpy(&value, s.ram.data() + address, sizeof(T));
-    }
-
-    return value;
+    return host::read_guest<T>(s.ram, address);
 }
 
 }  // namespace openrac::frontend::debug_overlay

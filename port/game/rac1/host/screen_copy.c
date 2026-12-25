@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *
- * Ratchet & Clank PAL v2.00: the frame the game copies out of its frame buffer and puts back,
+ * Ratchet & Clank: the frame the game copies out of its frame buffer and puts back,
  * without the chip's image transfers (docs/port/SCREEN_EFFECTS.md, section 2).
  *
  * Two places keep a copy of the frame. The pause menu (func_L00_00277208's page open) reads the
@@ -17,10 +17,9 @@
  * place the packets would have taken in the list, opaque as the image load is. No frame-buffer
  * block is read or written and no packet is appended.
  *
- * OPENRAC_UI_SKIP naming either function, OPENRAC_UI_REPLAY and no window keep the game's own.
+ * Without a window the game's own runs.
  */
 #include <stdio.h>
-#include <string.h>
 
 #include "openrac/frame.h"
 #include "openrac/host_env.h"
@@ -49,21 +48,14 @@ int rac1_world_read_back(void) {
 /* The level's packet cursor the upload appends through (dma_packet_cursor, D_L00_00161280). */
 #define COPY_CURSOR OPENRAC_LDATA(0, RAC1_LADDR(00, 0x00161280u))
 
-/* Returns nonzero when OPENRAC_UI_SKIP names `name`, so that routine keeps its packets. */
-static int copy_skipped(const char* name) {
-    const char* list = openrac_env_string("OPENRAC_UI_SKIP");
-
-    return list != NULL && strstr(list, name) != NULL;
-}
-
 /* The picture is the frame's own while the read ran natively: the write keeps the packets of the
  * game when its read kept the store (no window at the read, a switch changed between). */
 static int s_native_copy;
 
 /* transfer_draw_buffer_chunks: the frame read kept as a port picture instead of image stores. */
 void func_L00_002A21A8(int to, int frame, int bytes) {
-    /* Without a window, or when the read is asked to keep its stores, the game's read runs. */
-    if (!openrac_frame_native() || copy_skipped(RAC1_NAME(func_L00_002A21A8))) {
+    /* Without a window the game's read runs. */
+    if (!openrac_frame_native()) {
         s_native_copy = 0;
         func_L00_002A21A8__game(to, frame, bytes);
         return;
@@ -81,9 +73,8 @@ void func_L00_002A21A8(int to, int frame, int bytes) {
 /* append_draw_buffer_upload_packets: the kept picture drawn at the packets' place instead of
  * image loads. */
 void func_L00_002A2258(int from, int frame, int bytes) {
-    /* A read the game made itself, no window, or a write asked to keep its packets: the game's
-     * write runs. */
-    if (!s_native_copy || !openrac_frame_native() || copy_skipped(RAC1_NAME(func_L00_002A2258))) {
+    /* A read the game made itself, or no window: the game's write runs. */
+    if (!s_native_copy || !openrac_frame_native()) {
         func_L00_002A2258__game(from, frame, bytes);
         return;
     }

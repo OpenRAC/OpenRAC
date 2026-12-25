@@ -22,8 +22,8 @@
 #include "common/log.h"
 #include "game/common/frontend/scene_frame_internal.h"
 #include "game/common/frontend/view_mobys.h"
-#include "renderer/frame/colour_transfer.h"
-#include "renderer/renderer.h"
+#include "polaris/core/frame/colour_transfer.h"
+#include "polaris/core/renderer.h"
 
 namespace openrac::frontend {
 namespace {
@@ -90,18 +90,12 @@ renderer::FrameInput view_input(
 ) {
     renderer::FrameInput input = frame.input;
 
-    // The frame's own hand-offs (its read-back copy, the temporal history, the probes' choice by
+    // The frame's own passes (its read-back copy, the temporal history, the probes' choice by
     // its depth) are the frame's, not a view's; its 2D is drawn over all views on the frame.
-    input.before_hud = {};
-    input.on_before_particles = {};
-    input.pre_particle_colour_texture = 0;
-    input.world_resolve = {};
-    input.after_world_depth = {};
-    input.prepares_world_depth = false;
+    input.passes = {};
     input.keep_colour = false;
     input.over_last_picture = false;
     input.gtao = false;
-    input.direct_before_world = {};
     input.recording = nullptr;
     input.splices = {};
     input.splices_before_world = 0;
@@ -218,9 +212,8 @@ void require_effect_context(const SceneFrame& frame) {
     const bool finishing =
         graphics.enhanced_graphics && frame.owner.enhanced_graphics_available()
         && ((graphics.bloom.enabled && graphics.bloom.strength > 0.0f) || graphics.agx_preview);
-    const Result<void> supported = frame.scene.recording.validate_view_effect_context(
-        {frame.has_camera, !frame.scene.packets.empty(), finishing}
-    );
+    const Result<void> supported =
+        frame.scene.recording.validate_view_effect_context({frame.has_camera, finishing});
 
     // A rejected context is a visible worker failure, never a fallback to whole-composite processing.
     if (!supported) {
@@ -391,9 +384,8 @@ void put_split_views(
             continue;
         }
 
-        // GL's rows run bottom to top.
+        // OpenGL's rows run bottom to top.
         renderer::blit_colour(
-            "split-screen view",
             v.picture.resolved(),
             target,
             {{0, 0}, {p.width(), p.height()}, {p.x0, height - p.y1}, {p.x1, height - p.y0}}

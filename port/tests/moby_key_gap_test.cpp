@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Tests scene::key_gap (scene/moby_pose.h): how far apart two frames of a class pose its joints,
+// Tests scene::key_gap (polaris/features/scene/moby_pose.h): how far apart two frames of a class pose its joints,
 // read from the game's memory as the frames are laid out (a 0x10-byte header, then 8 bytes of
 // quaternion a joint and the translation records).
 
@@ -11,7 +11,7 @@
 #include <cstring>
 #include <vector>
 
-#include "scene/moby_pose.h"
+#include "polaris/features/scene/moby_pose.h"
 #include "tests/check.h"
 
 namespace {

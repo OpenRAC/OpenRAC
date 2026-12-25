@@ -13,7 +13,6 @@
 
 #include "common/stats.h"
 #include "debug/overlay.h"
-#include "renderer/gl/gl_stats.h"
 
 namespace openrac::frontend::debug_overlay {
 
@@ -121,10 +120,7 @@ void time_table(const Averages& a) {
         if (a.gpu_ms >= 0.0) {
             row("GPU (timer queries)", std::format("{:6.2f} ms / frame", a.gpu_ms));
         } else {
-            // A driver with no timer queries never measures the GPU.
-            row("GPU",
-                renderer::gl_stats::info().timer_queries ? "no result yet"
-                                                         : "not measured: no timer queries");
+            row("GPU", stats::gpu_timers() ? "no result yet" : "not measured: no timestamps");
         }
 
         row("present + overlay",

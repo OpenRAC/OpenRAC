@@ -5,12 +5,14 @@
 #include "game/common/frontend/ui_images.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 
 #include "game/common/frontend/game_image_sources.h"
 #include "openrac/guest.h"
-#include "renderer/textures/interface_run.h"
-#include "renderer/textures/texture.h"
+#include "polaris/assets/textures/interface_run.h"
+#include "polaris/assets/textures/texture.h"
+#include "polaris/assets/textures/texture_pool.h"
 
 namespace openrac::frontend {
 namespace {
@@ -38,6 +40,17 @@ bool readable(const openrac_game_ui_image& image) {
 
     return bits && image.width > 0 && image.height > 0 && image.width <= 4096
            && image.height <= 4096 && (image.bits == 32 || image.palette != 0);
+}
+
+// Whether `a` and `b` describe the same picture.
+bool same_description(const openrac_game_ui_image& a, const openrac_game_ui_image& b) {
+    return a.pixels == b.pixels && a.palette == b.palette && a.width == b.width
+           && a.height == b.height && a.bits == b.bits && a.swizzled == b.swizzled;
+}
+
+// The place of `image` among `count` recent ones: its addresses' bits above a row of 16 bytes.
+std::size_t recent_entry(const openrac_game_ui_image& image, std::size_t count) {
+    return ((image.pixels >> 4) ^ (image.pixels >> 10) ^ (image.palette >> 4)) % count;
 }
 
 // The bytes at game address `address` in `ram`, or none when they are not all there.
@@ -186,27 +199,23 @@ std::uint64_t ui_image_hash(
     std::span<const std::uint8_t> pixels,
     std::span<const std::uint8_t> palette
 ) {
-    // The description's shape as bytes: width and height in two bytes each, the bits, the order.
-    const std::uint8_t shape[6] = {
-        static_cast<std::uint8_t>(image.width),
-        static_cast<std::uint8_t>(image.width >> 8),
-        static_cast<std::uint8_t>(image.height),
-        static_cast<std::uint8_t>(image.height >> 8),
-        image.bits,
-        image.swizzled,
+    const auto shape = std::uint64_t{image.width} << 32 | std::uint64_t{image.height} << 16
+                       | std::uint64_t{image.bits} << 8 | image.swizzled;
+    const std::array parts = {
+        shape,
+        renderer::hash_bytes(pixels.data(), pixels.size()),
+        renderer::hash_bytes(palette.data(), palette.size()),
     };
-    std::uint64_t hash = fnv(0xCBF29CE484222325ull, shape);  // the 64-bit FNV offset basis
 
-    hash = fnv(hash, pixels);
-
-    return fnv(hash, palette);
+    return renderer::hash_bytes(reinterpret_cast<const std::uint8_t*>(parts.data()), sizeof(parts));
 }
 
 bool UiImageCache::keep_decoded(
     std::uint64_t hash,
     const openrac_game_ui_image& image,
     std::span<const std::uint8_t> pixels,
-    std::span<const std::uint8_t> palette
+    std::span<const std::uint8_t> palette,
+    renderer::interface_run::Category category
 ) {
     UiPixels decoded = decode_ui_image(image, pixels, palette);
 
@@ -228,7 +237,7 @@ bool UiImageCache::keep_decoded(
         indexed = indices_of(image, pixels, palette);
     }
 
-    // An interface texture run (renderer/textures/interface_run.h) notes a 256-colour image whose
+    // An interface texture run (polaris/assets/textures/interface_run.h) notes a 256-colour image whose
     // palette is in the stored (CSM1) order: rebuilt from those bytes as an effect's texture is, it
     // is this picture, so the export can make it from the disc.
     if (renderer::interface_run::recording() && image.bits == 8 && image.swizzled != 0
@@ -240,7 +249,7 @@ bool UiImageCache::keep_decoded(
             static_cast<int>(image.width),
             static_cast<int>(image.height),
             renderer::gs::Texa{0, false, 0x80},
-            renderer::interface_run::Category::Interface
+            category
         );
     }
 
@@ -249,9 +258,33 @@ bool UiImageCache::keep_decoded(
     return true;
 }
 
+bool UiImageCache::still_holds(
+    const Recent& recent, std::span<const std::uint8_t> ram, const openrac_game_ui_image& image
+) const {
+    // Another picture, or bytes that may have moved since.
+    if (recent.kept == nullptr || recent.tick != m_tick || !same_description(recent.image, image)
+        || recent.ram != ram.data() || recent.handed != game_image_sources().generation()) {
+        return false;
+    }
+
+    const std::size_t sample = recent.first.size();
+
+    return std::memcmp(recent.edges.data(), recent.first.data(), sample) == 0
+           && std::memcmp(recent.edges.data() + sample, recent.end.data(), sample) == 0;
+}
+
 renderer::UiImage UiImageCache::find(
-    std::span<const std::uint8_t> ram, const openrac_game_ui_image& image
+    std::span<const std::uint8_t> ram,
+    const openrac_game_ui_image& image,
+    renderer::interface_run::Category category
 ) {
+    Recent& recent = m_recent[recent_entry(image, m_recent.size())];
+
+    // The same picture again.
+    if (still_holds(recent, ram, image)) {
+        return {recent.hash, recent.kept->image, recent.kept->indexed};
+    }
+
     const std::size_t pixel_bytes = ui_image_pixel_bytes(image);
 
     // A description this cannot hold draws nothing.
@@ -296,7 +329,7 @@ renderer::UiImage UiImageCache::find(
         hash = ui_image_hash(image, pixels, palette);
 
         // Content seen before is already decoded; a shape the decoder does not read draws nothing.
-        if (!m_by_hash.contains(hash) && !keep_decoded(hash, image, pixels, palette)) {
+        if (!m_by_hash.contains(hash) && !keep_decoded(hash, image, pixels, palette, category)) {
             return {};
         }
 
@@ -306,6 +339,18 @@ renderer::UiImage UiImageCache::find(
     Kept& kept = m_by_hash.at(hash);
 
     kept.last_tick = m_tick;
+    recent = {
+        .image = image,
+        .ram = ram.data(),
+        .handed = sources.generation(),
+        .tick = m_tick,
+        .first = edges.first(sample),
+        .end = edges.last(sample),
+        .hash = hash,
+        .kept = &kept,
+    };
+    std::memcpy(recent.edges.data(), recent.first.data(), sample);
+    std::memcpy(recent.edges.data() + sample, recent.end.data(), sample);
 
     return {hash, kept.image, kept.indexed};
 }

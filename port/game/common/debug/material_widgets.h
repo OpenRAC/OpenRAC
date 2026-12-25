@@ -8,7 +8,7 @@
 #include <string>
 
 #include "materials/catalog.h"
-#include "scene/material_overrides.h"
+#include "polaris/features/scene/material_overrides.h"
 
 namespace openrac::frontend::debug_overlay {
 struct Shown;

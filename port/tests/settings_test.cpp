@@ -21,7 +21,7 @@
 #include "common/json.h"
 #include "game/common/fixes.h"
 #include "game/common/settings.h"
-#include "scene/level.h"
+#include "polaris/features/scene/level.h"
 #include "tests/check.h"
 
 namespace {

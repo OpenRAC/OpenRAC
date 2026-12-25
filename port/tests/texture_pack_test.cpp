@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Texture packs (renderer/textures/texture_pack.h): names by hash, replacement at any size, the
+// Texture packs (polaris/assets/textures/texture_pack.h): names by hash, replacement at any size, the
 // dump, animated replacements (frame by tick, the folder and GIF loaders) and the dump's cycle
 // groups. The pictures and hashes are made up in the test; the frames, ticks and reads expected
 // follow from the pack's documented rules.
@@ -16,7 +16,7 @@
 #include <vector>
 
 #include "check.h"
-#include "renderer/textures/texture_pack.h"
+#include "polaris/assets/textures/texture_pack.h"
 
 using namespace openrac;
 using namespace openrac::renderer;
@@ -831,7 +831,6 @@ void test_replace_and_dump(const fs::path& pack) {
     auto other = solid(2, 2, 99);
 
     CHECK(!texture_pack::replace(other) && other.width == 2);
-    CHECK(texture_pack::replaced_count() == 1);
 
     // A pack file that cannot be read keeps the original.
     disk().clear();

@@ -9,9 +9,9 @@
 #include <vector>
 
 #include "game/common/debug_camera.h"
-#include "renderer/debug/debug_lines.h"
-#include "scene/camera_glide.h"
-#include "scene/sun_shadow.h"
+#include "polaris/core/debug/debug_lines.h"
+#include "polaris/features/scene/camera_glide.h"
+#include "polaris/features/scene/sun_shadow.h"
 #include "tests/check.h"
 
 namespace {

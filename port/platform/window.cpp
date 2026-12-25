@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The window and SDL that window.h declares: SDL's start, the choice of graphics card, the OpenGL
-// or Vulkan window and its context, display modes, swap intervals, HDR and low latency.
+// The window and SDL that window.h declares: SDL's start, the choice of graphics card, the Vulkan
+// window, display modes, swap intervals, HDR and low latency.
 //
-// Sources for the (documented) facts: Khronos' OpenGL headers (the GL enums), NVIDIA's and AMD's
-// notes on the exported symbols that ask for the fast card, and Linux's sysfs pages for
-// /sys/class/drm.
+// Sources for the (documented) facts: NVIDIA's and AMD's notes on the exported symbols that ask for
+// the fast card, and Linux's sysfs pages for /sys/class/drm.
 
 #include "platform/window.h"
 
@@ -26,17 +25,16 @@
 #include <vector>
 
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_vulkan.h>
 
 #include "common/env.h"
 #include "common/log.h"
 #include "platform/display_hdr.h"
 #include "platform/gpu_driver.h"
-#if defined(OPENRAC_VULKAN)
-#include <SDL3/SDL_vulkan.h>
-
-#include "renderer/vulkan/vkgl.h"
-#endif
-#if defined(OPENRAC_VULKAN) && defined(__APPLE__)
+#include "platform/opengl_context.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/gpu/device.h"
+#if defined(__APPLE__)
 #include <mach-o/dyld.h>
 #endif
 
@@ -47,35 +45,6 @@ namespace {
 // mod host's C table, which carries no pointer, and read by Window::open_vulkan.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): see above (11.4)
 VulkanSetup g_vulkan_setup;
-
-// The context versions asked for: the desktop's 4.1 core (what macOS stops at) and ES 3.2.
-constexpr int kGlMajor = 4;
-constexpr int kGlMinor = 1;
-constexpr int kGlesMajor = 3;
-constexpr int kGlesMinor = 2;
-
-// Read a GL string without the renderer's loader: the platform layer only
-// needs it for the log.
-std::string gl_string(unsigned name) {
-    using GetString = const unsigned char* (*)(unsigned);
-    auto get = reinterpret_cast<GetString>(SDL_GL_GetProcAddress("glGetString"));
-
-    // A context with no glGetString has nothing to tell the log.
-    if (get == nullptr) {
-        return {};
-    }
-
-    const unsigned char* text = get(name);
-
-    return text != nullptr ? std::string(reinterpret_cast<const char*>(text)) : std::string();
-}
-
-// The GL enums read here, with the values of Khronos' headers (documented).
-constexpr unsigned kGlVersion = 0x1F02;
-constexpr unsigned kGlRenderer = 0x1F01;
-constexpr unsigned kGlVendor = 0x1F00;
-constexpr unsigned kGlShadingLanguageVersion = 0x8B8C;
-constexpr unsigned kGlFramebufferSrgb = 0x8DB9;
 
 // SDL's id of a display counted from 1 as displays() lists them; 0 when there is no such display.
 SDL_DisplayID display_id(int display) {
@@ -292,14 +261,12 @@ void prefer_discrete_gpu() {
         return;
     }
 
-    // NVIDIA's driver beside an integrated card (PRIME render offload): only when its kernel
-    // driver is loaded, since naming a GLX vendor that is not installed leaves no OpenGL at all.
+    // NVIDIA's driver beside an integrated card (PRIME render offload), when it is there.
     std::error_code none;
 
     // The file is there only while NVIDIA's kernel driver is loaded.
     if (std::filesystem::exists("/proc/driver/nvidia/version", none)) {
         setenv("__NV_PRIME_RENDER_OFFLOAD", "1", 0);
-        setenv("__GLX_VENDOR_LIBRARY_NAME", "nvidia", 0);
         setenv("__VK_LAYER_NV_optimus", "NVIDIA_only", 0);
         return;
     }
@@ -323,33 +290,6 @@ void prefer_discrete_gpu() {
     // Default fallback: Mesa PRIME offload
     setenv("DRI_PRIME", "1", 0);
 #endif
-}
-
-bool is_software_renderer(const std::string& renderer, const std::string& vendor) {
-    std::string text = renderer + " " + vendor;
-
-    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-    });
-
-    // Mesa's (llvmpipe, softpipe, swrast), Google's SwiftShader, Apple's software renderer,
-    // Windows' OpenGL 1.1 without a driver and its WARP adapter (through Mesa's D3D12 driver).
-    for (const char* name :
-         {"llvmpipe",
-          "softpipe",
-          "swrast",
-          "swiftshader",
-          "software rasterizer",
-          "software renderer",
-          "gdi generic",
-          "microsoft basic render"}) {
-        // Any of the names, in either string, marks it.
-        if (text.find(name) != std::string::npos) {
-            return true;
-        }
-    }
-
-    return false;
 }
 
 std::vector<DisplayInfo> displays() {
@@ -480,6 +420,29 @@ bool Platform::display_available() {
 #endif
 }
 
+GraphicsApi chosen_graphics() {
+    const std::string_view asked = env::value(env::Var::GlApi).value_or("");
+
+    // Nobody chose.
+    if (asked.empty()) {
+        return GraphicsApi::Automatic;
+    }
+
+    // Metal is Vulkan through MoltenVK.
+    if (asked == "vulkan" || asked == "metal") {
+        return GraphicsApi::Vulkan;
+    }
+
+    // OpenGlContext tells the two apart.
+    if (asked == "desktop" || asked == "es") {
+        return GraphicsApi::OpenGl;
+    }
+
+    log::warn("OPENRAC_GL_API={}: not vulkan, desktop or es, ignored", asked);
+
+    return GraphicsApi::Automatic;
+}
+
 void Window::set_icon(const unsigned char* rgba, int width, int height) {
     // SDL_CreateSurfaceFrom takes a non-const pointer; the icon's surface only reads the pixels.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): see above (10.4)
@@ -497,37 +460,7 @@ void Window::set_icon(const unsigned char* rgba, int width, int height) {
     SDL_DestroySurface(surface);
 }
 
-GlApi default_gl_api() {
-    // OPENRAC_GL_API, when set, picks the kind of context; an unknown value is warned of and the
-    // default kept.
-    if (const std::string_view value = env::value(env::Var::GlApi).value_or(""); !value.empty()) {
-        // es or gles: OpenGL ES.
-        if (value == "es" || value == "gles") {
-            return GlApi::ES;
-        }
-
-        // desktop or gl: the desktop's OpenGL.
-        if (value == "desktop" || value == "gl") {
-            return GlApi::Desktop;
-        }
-
-        // "metal" is a name for Vulkan on Apple's systems, which is MoltenVK on Metal.
-        if (value == "vulkan" || value == "vk" || value == "metal") {
-            return GlApi::Vulkan;
-        }
-
-        log::warn("OPENRAC_GL_API={}: not es, desktop, vulkan or metal, ignored", value);
-    }
-#if defined(OPENRAC_IOS)
-    return GlApi::Vulkan;
-#elif defined(__ANDROID__)
-    return GlApi::ES;
-#else
-    return GlApi::Desktop;
-#endif
-}
-
-#if defined(OPENRAC_VULKAN) && defined(__APPLE__)
+#if defined(__APPLE__)
 namespace {
 
 // The folder of the running program, links resolved (<build>/openrac-rac1-pal is a link into its
@@ -638,7 +571,6 @@ bool load_vulkan_library(bool validation, std::string& error) {
 }  // namespace
 #endif
 
-#if defined(OPENRAC_VULKAN)
 namespace {
 
 // The window flags for a Vulkan window as `config` asks.
@@ -647,8 +579,8 @@ SDL_WindowFlags vulkan_window_flags(const WindowConfig& config) {
     SDL_WindowFlags flags =
         SDL_WINDOW_HIGH_PIXEL_DENSITY | (config.hidden ? SDL_WINDOW_HIDDEN : SDL_WINDOW_VULKAN);
 #if defined(__APPLE__)
-    // On macOS a window without a graphics flag is an OpenGL one, and SDL opens OpenGL for it
-    // (which macOS 27 no longer has where SDL looks): a hidden window is a Vulkan one as well.
+    // On macOS SDL opens OpenGL for a window without a graphics flag, which macOS 27 no longer
+    // has: a hidden window is a Vulkan one as well.
     flags |= SDL_WINDOW_VULKAN;
 #endif
     // A resizable window can be sized by the player.
@@ -664,8 +596,8 @@ SDL_WindowFlags vulkan_window_flags(const WindowConfig& config) {
 
 // The renderer's start for `window` as `config` asks. `sdl_library` is true when the window had
 // SDL load the Vulkan library, whose vkGetInstanceProcAddr the renderer then shares.
-vkgl::Config vulkan_config(const WindowConfig& config, SDL_Window* window, bool sdl_library) {
-    vkgl::Config vk;
+vk::Config vulkan_config(const WindowConfig& config, SDL_Window* window, bool sdl_library) {
+    vk::Config vk;
 
     vk.window = config.hidden ? nullptr : window;
     SDL_GetWindowSizeInPixels(window, &vk.width, &vk.height);
@@ -701,17 +633,15 @@ vkgl::Config vulkan_config(const WindowConfig& config, SDL_Window* window, bool 
 }
 
 }  // namespace
-#endif
 
 bool Window::open_vulkan(const WindowConfig& config, std::string& error) {
-#if defined(OPENRAC_VULKAN)
 #if defined(__APPLE__)
     // A driver the player chose (gpu_driver.h) brings its own vkGetInstanceProcAddr; otherwise SDL
     // loads MoltenVK or a loader.
     if (custom_vulkan_get_instance_proc_addr() == nullptr) {
         const bool validation = config.debug_context || env::flag(env::Var::VulkanValidation);
 
-        // No Vulkan library: the caller falls back to OpenGL with `error`.
+        // No Vulkan library: open() reports `error`.
         if (!load_vulkan_library(validation, error)) {
             return false;
         }
@@ -738,52 +668,104 @@ bool Window::open_vulkan(const WindowConfig& config, std::string& error) {
         return false;
     }
 
-    const vkgl::Config vk = vulkan_config(config, m_window, m_vulkan_library);
+    const vk::Config vk = vulkan_config(config, m_window, m_vulkan_library);
 
     // The renderer could not start on this device: the window goes too.
-    if (!vkgl::open(vk, error)) {
+    if (!vk::open(vk, error)) {
         SDL_DestroyWindow(m_window);
         m_window = nullptr;
         fail();
         return false;
     }
 
-    take_vulkan_device();
-    place(config);
+    m_vulkan = true;
+    take_device();
 
     return true;
-#else
-    (void)config;
-    error = "this build has no Vulkan renderer";
-    return false;
-#endif
 }
 
-void Window::take_vulkan_device() {
-#if defined(OPENRAC_VULKAN)
-    m_vulkan = true;
-    m_gl_api = GlApi::Vulkan;
-    m_gl_version = std::format("Vulkan {}", vkgl::api_version());
-    m_gl_renderer = vkgl::device_name();
-    m_gl_vendor = vkgl::driver_version();
-    m_software = vkgl::software();
-    log::info(
-        "graphics: {} ({}), Vulkan {}, the renderer's GL carried out with Vulkan",
-        m_gl_renderer,
-        m_gl_vendor,
-        vkgl::api_version()
-    );
+bool Window::open_opengl(const WindowConfig& config, std::string& error) {
+    m_opengl = OpenGlContext::open(config, error);
+
+    // Why is in `error`.
+    if (m_opengl == nullptr) {
+        return false;
+    }
+
+    m_window = m_opengl->window();
+    take_device();
+
+    return true;
+}
+
+void Window::take_device() {
+    const renderer::gpu::DeviceInfo device = renderer::gpu::device_info();
+
+    m_device_name = device.name;
+    log::info("graphics: {} ({}), {}", device.name, device.driver, device.api);
     log::header(
         std::format(
-            "graphics  {} ({}), Vulkan {}, {}",
-            m_gl_renderer,
-            m_gl_vendor,
-            vkgl::api_version(),
-            m_software ? "SOFTWARE" : "hardware"
+            "graphics  {} ({}), {}, {}",
+            device.name,
+            device.driver,
+            device.api,
+            device.software ? "SOFTWARE" : "hardware"
         ),
         false
     );
+}
+
+namespace {
+
+// Whether an OpenGL driver takes the screen over from the desktop, the monitor dark meanwhile.
+#if defined(_WIN32)
+constexpr bool kDriverTakesScreen = true;
+#else
+constexpr bool kDriverTakesScreen = false;
 #endif
+
+}  // namespace
+
+bool Window::cover_desktop() {
+    SDL_Rect display{};
+    SDL_Point size{};
+
+    // Without the display's place or the window's size there is nothing to cover or go back to.
+    if (!SDL_GetDisplayBounds(SDL_GetDisplayForWindow(m_window), &display)
+        || !SDL_GetWindowSize(m_window, &size.x, &size.y)) {
+        return false;
+    }
+
+    m_windowed_size = size;
+    m_covers_desktop = SDL_SetWindowBordered(m_window, false)
+                       && SDL_SetWindowPosition(m_window, display.x, display.y)
+                       && SDL_SetWindowSize(m_window, display.w, display.h + 1);
+    SDL_SyncWindow(m_window);
+
+    return m_covers_desktop;
+}
+
+bool Window::take_screen() {
+    // Only a window that covers the desktop has the screen left to take.
+    if (!m_covers_desktop) {
+        return false;
+    }
+
+    m_covers_desktop = false;
+
+    return set_display_mode(DisplayMode::Borderless);
+}
+
+void Window::restore_windowed() {
+    // The window never covered the desktop, or has its size back already.
+    if (!m_windowed_size) {
+        return;
+    }
+
+    SDL_SetWindowBordered(m_window, true);
+    SDL_SetWindowSize(m_window, m_windowed_size->x, m_windowed_size->y);
+    SDL_SetWindowPosition(m_window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+    m_windowed_size.reset();
 }
 
 void Window::place(const WindowConfig& config) {
@@ -802,314 +784,94 @@ void Window::place(const WindowConfig& config) {
 
     // The window opens windowed and is then made full screen, on the display asked for.
     if (config.mode != DisplayMode::Windowed) {
+        // Only Windows' OpenGL drivers take the screen over from the desktop.
+        m_covers_desktop = kDriverTakesScreen && config.keep_desktop && m_opengl != nullptr;
         set_display_mode(config.mode, config.display);
     }
 }
 
 namespace {
 
-// The OpenGL context asked for: its version and the name the messages give it.
-struct GlRequest {
-    bool es = false;              // True for OpenGL ES.
-    int major = 0;                // The version's major number.
-    int minor = 0;                // The version's minor number.
-    const char* name = "OpenGL";  // "OpenGL" or "OpenGL ES".
-};
-
-// The context version asked for `api`: the desktop's 4.1 core or ES 3.2.
-GlRequest gl_request(GlApi api) {
-    const bool es = api == GlApi::ES;
-
-    return {
-        es, es ? kGlesMajor : kGlMajor, es ? kGlesMinor : kGlMinor, es ? "OpenGL ES" : "OpenGL"
-    };
-}
-
-// Sets SDL's context attributes for `config`, from SDL's defaults. They must be set before the
-// window exists. The same request everywhere: 4.1 core is the most macOS gives, and Mesa and
-// Windows' drivers give a core context of that version or a later one that runs it.
-void set_gl_attributes(const WindowConfig& config) {
-    const GlRequest gl = gl_request(config.gl_api);
-
-    SDL_GL_ResetAttributes();
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, gl.major);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, gl.minor);
-    SDL_GL_SetAttribute(
-        SDL_GL_CONTEXT_PROFILE_MASK, gl.es ? SDL_GL_CONTEXT_PROFILE_ES : SDL_GL_CONTEXT_PROFILE_CORE
-    );
-    // macOS only gives a core context to a forward-compatible request; ES has no such flag.
-    int context_flags = gl.es ? 0 : SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG;
-
-    // A debug context reports the driver's messages.
-    if (config.debug_context) {
-        context_flags |= SDL_GL_CONTEXT_DEBUG_FLAG;
-    }
-
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, context_flags);
-    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-    SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
-    SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
-    SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
-    SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
-    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
-    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
-    // No sRGB conversion on the way to the window (Window::open_gl turns it off as well).
-    SDL_GL_SetAttribute(SDL_GL_FRAMEBUFFER_SRGB_CAPABLE, 0);
-
-    // One sample a pixel is no multisampling.
-    if (config.msaa_samples > 1) {
-        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
-        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, config.msaa_samples);
-    }
-}
-
-// The window flags for an OpenGL window as `config` asks.
-SDL_WindowFlags gl_window_flags(const WindowConfig& config) {
-    SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-
-    // A resizable window can be sized by the player.
-    if (config.resizable) {
-        flags |= SDL_WINDOW_RESIZABLE;
-    }
-
-    // A hidden window is never shown: the headless checks.
-    if (config.hidden) {
-        flags |= SDL_WINDOW_HIDDEN;
-    }
-#if defined(__ANDROID__)
-    // A phone's game covers the screen: SDL's activity hides the system's bars for a fullscreen
-    // window only (a swipe from the edge shows them for a moment).
-    flags |= SDL_WINDOW_FULLSCREEN;
-#endif
-
-    return flags;
-}
-
-// Without OpenGL 4.1 (ES 3.2) there is no game to show: puts the reason in `error`, and in a
-// message box over `parent` (null for none) too, since a player starting from the launcher sees
-// no console.
-void report_no_opengl(const WindowConfig& config, SDL_Window* parent, std::string& error) {
-    const GlRequest gl = gl_request(config.gl_api);
-
+// Without graphics there is no game to show: puts the reason in `error`, and in a message box too,
+// since a player starting from the launcher sees no console.
+void report_no_graphics(const WindowConfig& config, const std::string& why, std::string& error) {
+#if defined(__APPLE__)
+    error = std::format("Metal renderer could not start: {}", why);
+#else
     error = std::format(
-        "{} {}.{}{} is not available: {}. OpenRAC draws with {} {}.{}; "
-        "update the graphics driver, or check that the graphics card supports it.",
-        gl.name,
-        gl.major,
-        gl.minor,
-        gl.es ? "" : " (core profile)",
-        SDL_GetError(),
-        gl.name,
-        gl.major,
-        gl.minor
+        "The graphics could not start: {}. OpenRAC draws with Vulkan 1.1 or OpenGL {}; update the "
+        "graphics driver, or check that the graphics card supports one of them.",
+        why,
+#if defined(__ANDROID__)
+        "ES 3.2"
+#else
+        "4.1"
+#endif
     );
+#endif
 
     // A hidden window is a headless check with no one to read a box.
     if (!config.hidden) {
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenRAC", error.c_str(), parent);
-    }
-}
-
-// Turns off the window buffer's sRGB conversion in the current desktop context. The renderer
-// blends and writes colours as the console's chip did, in the display's own (gamma) space: the
-// window's buffer must never convert them as if they were linear. Off is OpenGL's default; some
-// drivers start with it on for a buffer that can do sRGB.
-void disable_framebuffer_srgb() {
-    using Disable = void (*)(unsigned);
-
-    // A context without glDisable is left as it is.
-    if (auto disable = reinterpret_cast<Disable>(SDL_GL_GetProcAddress("glDisable"))) {
-        disable(kGlFramebufferSrgb);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenRAC", error.c_str(), nullptr);
     }
 }
 
 }  // namespace
 
-std::unique_ptr<Window> Window::open(const WindowConfig& asked, std::string& error) {
-    WindowConfig config = asked;
-
-    // Vulkan is tried first when asked for; on failure the window falls back to OpenGL.
-    if (config.gl_api == GlApi::Vulkan) {
-        std::unique_ptr<Window> window(new Window());
-        std::string why;
-
-        // A Vulkan window is returned as made; a failed one has closed what it opened.
-        if (window->open_vulkan(config, why)) {
-            return window;
-        }
-#if defined(OPENRAC_IOS)
-        error = std::format("Metal renderer could not start: {}", why);
-        return nullptr;
-#endif
-        // Drawn with OpenGL instead: the game still runs.
-        log::warn("graphics: Vulkan could not be used ({}); drawing with OpenGL", why);
-#if defined(__ANDROID__)
-        config.gl_api = GlApi::ES;
-#else
-        config.gl_api = GlApi::Desktop;
-#endif
-    }
-
+std::unique_ptr<Window> Window::open(const WindowConfig& config, std::string& error) {
     std::unique_ptr<Window> window(new Window());
+    std::string why;
+    bool opened = config.graphics != GraphicsApi::OpenGl && window->open_vulkan(config, why);
 
-    // A window that could not be opened is closed again as it goes.
-    if (!window->open_gl(config, error)) {
+    // With a choice, Vulkan on the CPU is as good as none: the graphics card may be too old for it
+    // and still have OpenGL.
+    if (opened && config.graphics == GraphicsApi::Automatic && vk::software()
+        && config.software == SoftwareRenderer::Refuse) {
+        why = "only the CPU draws with Vulkan";
+        opened = false;
+    }
+
+    // It is asked for, or all that is left.
+    if (!opened && config.graphics != GraphicsApi::Vulkan) {
+        std::string opengl_why;
+
+        // Automatic says why it is not Vulkan.
+        if (!why.empty()) {
+            log::warn("graphics: Vulkan could not be used ({}); trying OpenGL", why);
+        }
+
+        window.reset(new Window());
+        opened = window->open_opengl(config, opengl_why);
+        why += (why.empty() || opened ? "" : "; ") + opengl_why;
+    }
+
+    // Neither will do.
+    if (!opened) {
+        report_no_graphics(config, why, error);
         return nullptr;
     }
+
+    // A device that draws on the CPU is refused unless the player allowed it.
+    if (renderer::gpu::device_info().software && !window->accept_software(config, error)) {
+        return nullptr;
+    }
+
+    window->place(config);
 
     return window;
 }
 
-bool Window::open_gl(const WindowConfig& config, std::string& error) {
-    set_gl_attributes(config);
-
-    const SDL_WindowFlags flags = gl_window_flags(config);
-    SDL_GLContextState* context = create_gl_window(config, flags);
-
-    // No window from either try.
-    if (m_window == nullptr) {
-        // SDL fails here when the video driver has no OpenGL at all.
-        report_no_opengl(config, nullptr, error);
-        return false;
-    }
-
-    // A window but no context: the box can sit on the window.
-    if (context == nullptr) {
-        report_no_opengl(config, m_window, error);
-        return false;
-    }
-
-    m_context = context;
-    m_gl_api = config.gl_api;
-
-    // A context that cannot be made current cannot draw.
-    if (!SDL_GL_MakeCurrent(m_window, context)) {
-        error = std::format("could not use the OpenGL context: {}", SDL_GetError());
-        return false;
-    }
-
-    m_gl_version = gl_string(kGlVersion);
-    m_gl_renderer = gl_string(kGlRenderer);
-    m_gl_vendor = gl_string(kGlVendor);
-    m_software = is_software_renderer(m_gl_renderer, m_gl_vendor);
-    log_gl_context();
-
-    // A context drawn on the CPU is refused unless the player allowed it.
-    if (m_software && !accept_software(config, error)) {
-        return false;
-    }
-
-    // ES has no sRGB switch: an ES window's buffer is linear unless asked for in sRGB.
-    if (config.gl_api != GlApi::ES) {
-        disable_framebuffer_srgb();
-    }
-
-    set_vsync(config.vsync);
-    place(config);
-
-    return true;
-}
-
-SDL_GLContextState* Window::create_gl_window(const WindowConfig& config, SDL_WindowFlags flags) {
-    // The first request is for the graphics card only (WGL's full acceleration, macOS's
-    // accelerated pixel formats); where the system cannot promise that, the context is made
-    // without the condition and its strings say below what it is.
-    SDL_GLContext context = nullptr;
-
-    // Two tries: with the graphics card required (1), then without the condition (-1).
-    for (const int accelerated : {1, -1}) {
-        // The accelerated request is added to the attributes the first time and cleared the second.
-        if (accelerated > 0) {
-            SDL_GL_SetAttribute(SDL_GL_ACCELERATED_VISUAL, 1);
-        } else {
-            // Back to "either": SDL has no call that clears one attribute.
-            set_gl_attributes(config);
-        }
-
-        m_window = SDL_CreateWindow(config.title.c_str(), config.width, config.height, flags);
-
-        // No window means no OpenGL at all; the next try would fail the same way.
-        if (m_window != nullptr) {
-            context = SDL_GL_CreateContext(m_window);
-
-            // A context is had: the search is over.
-            if (context != nullptr) {
-                break;
-            }
-
-            // The first try's window carries the accelerated request; the second try makes its own.
-            if (accelerated > 0) {
-                SDL_DestroyWindow(m_window);
-                m_window = nullptr;
-            }
-        }
-    }
-
-    return context;
-}
-
-void Window::log_gl_context() const {
-    int red = 0;
-    int depth = 0;
-    int stencil = 0;
-    int samples = 0;
-    int doublebuffer = 0;
-
-    SDL_GL_GetAttribute(SDL_GL_RED_SIZE, &red);
-    SDL_GL_GetAttribute(SDL_GL_DEPTH_SIZE, &depth);
-    SDL_GL_GetAttribute(SDL_GL_STENCIL_SIZE, &stencil);
-    SDL_GL_GetAttribute(SDL_GL_MULTISAMPLESAMPLES, &samples);
-    SDL_GL_GetAttribute(SDL_GL_DOUBLEBUFFER, &doublebuffer);
-    const char* driver = SDL_GetCurrentVideoDriver();
-    // GL_VERSION of an ES context starts "OpenGL ES" already.
-    const char* prefix = m_gl_api == GlApi::ES ? "" : "OpenGL ";
-
-    log::info(
-        "graphics: {} ({}), {}{}, GLSL {}",
-        m_gl_renderer,
-        m_gl_vendor,
-        prefix,
-        m_gl_version,
-        gl_string(kGlShadingLanguageVersion)
-    );
-    // The card and its driver in the session's header too, for a crash report (common/crash.h).
-    log::header(
-        std::format(
-            "graphics  {} ({}), {}{}, {} through SDL's {} driver",
-            m_gl_renderer,
-            m_gl_vendor,
-            prefix,
-            m_gl_version,
-            m_software ? "SOFTWARE" : "hardware",
-            driver != nullptr ? driver : "?"
-        ),
-        false
-    );
-    log::info(
-        "graphics: {} context through SDL's {} driver; the window's buffer {} bits a channel, "
-        "depth {}, "
-        "stencil {}, {} samples, {}",
-        m_software ? "SOFTWARE (drawn on the CPU)" : "hardware",
-        driver != nullptr ? driver : "?",
-        red,
-        depth,
-        stencil,
-        samples,
-        doublebuffer != 0 ? "double buffered" : "single buffered"
-    );
-}
-
 bool Window::accept_software(const WindowConfig& config, std::string& error) const {
-    // A context drawn on the CPU runs a level at a few frames a second; the player is told why.
+    // A device that is the CPU runs a level at a few frames a second; the player is told why.
     const std::string what = std::format(
-        "OpenGL is being drawn on the CPU by a software rasteriser ({}), not by a graphics "
-        "card: the game "
+        "The game is being drawn on the CPU by a software rasteriser ({}), not by a graphics "
+        "card: it "
         "would run at a few frames a second. Install or update the graphics driver; on a "
         "machine with two "
         "graphics cards, check that the program is allowed the fast one. "
         "(OPENRAC_SOFTWARE_GL=1 in the "
         "environment runs it anyway.)",
-        m_gl_renderer
+        m_device_name
     );
 
     // Refused: no window, the reason in the log and a message box. Allowed: a warning in the
@@ -1132,33 +894,31 @@ bool Window::accept_software(const WindowConfig& config, std::string& error) con
 }
 
 Window::~Window() {
-    close_vulkan();
-
-    // A Vulkan window has no OpenGL context.
-    if (m_context != nullptr) {
-        SDL_GL_DestroyContext(m_context);
-    }
+    close_graphics();
 
     // A window that failed to open has none to destroy.
     if (m_window != nullptr) {
         SDL_DestroyWindow(m_window);
     }
-#if defined(OPENRAC_VULKAN)
+
     // Only a library this window loaded is unloaded.
     if (m_vulkan_library) {
         SDL_Vulkan_UnloadLibrary();
     }
-#endif
 }
 
-void Window::close_vulkan() {
-#if defined(OPENRAC_VULKAN)
-    // vkgl is closed once, here or by the destructor.
+void Window::close_graphics() {
+    // The Vulkan backend is closed once, here or by the destructor.
     if (m_vulkan) {
-        vkgl::close();
+        vk::close();
         m_vulkan = false;
     }
-#endif
+
+    // The window is the context's.
+    if (m_opengl != nullptr) {
+        m_opengl.reset();
+        m_window = nullptr;
+    }
 }
 
 bool Window::set_display_mode(DisplayMode mode, int display) {
@@ -1189,8 +949,14 @@ bool Window::set_display_mode(DisplayMode mode, int display) {
     switch (mode) {
         case DisplayMode::Windowed:
             ok = SDL_SetWindowFullscreen(m_window, false);
+            restore_windowed();
             break;
         case DisplayMode::Borderless:
+            // The desktop keeps the screen until take_screen; without that, full screen at once.
+            if (m_covers_desktop && cover_desktop()) {
+                break;
+            }
+
             // A null mode is SDL's "fullscreen desktop": a borderless window over the display at
             // its own mode, never an exclusive one.
             ok = SDL_SetWindowFullscreenMode(m_window, nullptr)
@@ -1211,32 +977,10 @@ bool Window::set_display_mode(DisplayMode mode, int display) {
     return true;
 }
 
-bool Window::set_vsync(bool on) {
-#if defined(OPENRAC_VULKAN)
-    // Vulkan: adaptive (-1) when on, as the OpenGL path asks first.
-    if (m_vulkan) {
-        vkgl::set_swap_interval(on ? -1 : 0);
-        return true;
-    }
-#endif
-    // Off: no wait at all.
-    if (!on) {
-        return SDL_GL_SetSwapInterval(0);
-    }
-
-    // Adaptive (-1) first; a driver without it gets plain vsync (1).
-    if (SDL_GL_SetSwapInterval(-1)) {
-        return true;
-    }
-
-    return SDL_GL_SetSwapInterval(1);
-}
-
-#if defined(OPENRAC_VULKAN)
 namespace {
 
-// The number vkgl::set_swap_interval takes for `interval`: -1 adaptive, 1 vsync, 0 none.
-int vulkan_swap_interval(SwapInterval interval) {
+// The number the graphics take for `interval`: -1 adaptive, 1 vsync, 0 none.
+int number_of(SwapInterval interval) {
     // Adaptive is -1.
     if (interval == SwapInterval::Adaptive) {
         return -1;
@@ -1245,8 +989,8 @@ int vulkan_swap_interval(SwapInterval interval) {
     return interval == SwapInterval::VSync ? 1 : 0;
 }
 
-// The interval vkgl::set_swap_interval's result `got` names: -1 adaptive, 1 vsync, 0 none.
-SwapInterval swap_interval_from_vulkan(int got) {
+// The interval that `got` stands for: -1 adaptive, 1 vsync, 0 none.
+SwapInterval swap_interval_of(int got) {
     // Below 0 is adaptive.
     if (got < 0) {
         return SwapInterval::Adaptive;
@@ -1256,47 +1000,18 @@ SwapInterval swap_interval_from_vulkan(int got) {
 }
 
 }  // namespace
-#endif
 
 SwapInterval Window::set_swap_interval(SwapInterval interval) {
-#if defined(OPENRAC_VULKAN)
-    // Vulkan reports the interval it took.
-    if (m_vulkan) {
-        const int got = vkgl::set_swap_interval(vulkan_swap_interval(interval));
+    const int wanted = number_of(interval);
 
-        return swap_interval_from_vulkan(got);
-    }
-#endif
-    // Adaptive is -1; a driver without it falls through to plain vsync.
-    if (interval == SwapInterval::Adaptive && SDL_GL_SetSwapInterval(-1)) {
-        return SwapInterval::Adaptive;
-    }
-
-    // VSync, or Adaptive refused: one refresh (1).
-    if (interval != SwapInterval::Immediate && SDL_GL_SetSwapInterval(1)) {
-        return SwapInterval::VSync;
-    }
-
-    // Immediate, or a wait refused: no wait (0).
-    if (!SDL_GL_SetSwapInterval(0)) {
-        log::warn("the swap interval could not be set: {}", SDL_GetError());
-    }
-
-    return SwapInterval::Immediate;
+    return swap_interval_of(
+        m_opengl != nullptr ? m_opengl->set_swap_interval(wanted) : vk::set_swap_interval(wanted)
+    );
 }
 
 bool Window::swap_shows_at_once() const {
-#if defined(OPENRAC_VULKAN)
-    // Vulkan's present mode decides it (mailbox shows at once).
-    if (m_vulkan) {
-        return vkgl::swap_shows_at_once();
-    }
-#endif
-#if defined(__ANDROID__)
-    return false;  // SurfaceFlinger shows a buffer at the next refresh, whatever the interval
-#else
-    return true;
-#endif
+    // OpenGL has only the wait and none.
+    return m_opengl != nullptr || vk::swap_shows_at_once();
 }
 
 hdr::Display Window::hdr_display() const {
@@ -1349,85 +1064,40 @@ hdr::Display Window::hdr_display() const {
     return display;
 }
 
-void Window::set_hdr(
-    [[maybe_unused]] hdr::Output wanted, [[maybe_unused]] const hdr::Levels& levels
-) {
-#if defined(OPENRAC_VULKAN)
-    // Only Vulkan shows HDR; an OpenGL window stays SDR.
-    if (m_vulkan) {
-        vkgl::set_hdr({wanted, levels});
+void Window::set_hdr(hdr::Output wanted, const hdr::Levels& levels) {
+    vk::set_hdr({wanted, levels});
 #if defined(__ANDROID__)
-        // The window's colour mode follows what is asked, once a change.
-        const bool hdr = wanted != hdr::Output::Sdr;
-        const float headroom = hdr ? levels.peak / levels.paper_white : 0.0f;
+    // The window's colour mode follows what is asked, once a change.
+    const bool hdr = wanted != hdr::Output::Sdr;
+    const float headroom = hdr ? levels.peak / levels.paper_white : 0.0f;
 
-        // The system is told only when the mode or the headroom changes.
-        if (hdr != m_hdr_window || headroom != m_hdr_headroom) {
-            m_hdr_window = hdr;
-            m_hdr_headroom = headroom;
-            android_window_hdr(hdr, headroom);
-        }
-#endif
+    // The system is told only when the mode or the headroom changes.
+    if (hdr != m_hdr_window || headroom != m_hdr_headroom) {
+        m_hdr_window = hdr;
+        m_hdr_headroom = headroom;
+        android_window_hdr(hdr, headroom);
     }
 #endif
 }
 
 hdr::Output Window::hdr_output() const {
-#if defined(OPENRAC_VULKAN)
-    // Only Vulkan shows HDR.
-    if (m_vulkan) {
-        return vkgl::hdr_output();
-    }
-#endif
-
-    return hdr::Output::Sdr;
+    return vk::hdr_output();
 }
 
 bool Window::hdr_offered() const {
-#if defined(OPENRAC_VULKAN)
-    // Only Vulkan offers HDR formats.
-    if (m_vulkan) {
-        return vkgl::hdr_offered();
-    }
-#endif
-
-    return false;
+    return vk::hdr_offered();
 }
 
 void Window::set_low_latency(bool on) {
-#if defined(OPENRAC_VULKAN)
-    // Vulkan has its own low-latency mode; OpenGL waits for the card at each swap instead.
-    if (m_vulkan) {
-        vkgl::set_low_latency(on);
-        return;
-    }
-#endif
-    m_low_latency = on;
-
-    // glFinish is looked up once, the first time it is needed.
-    if (on && m_gl_finish == nullptr) {
-        m_gl_finish = reinterpret_cast<void (*)()>(SDL_GL_GetProcAddress("glFinish"));
-    }
+    vk::set_low_latency(on);
 }
 
-double Window::latency_sleep([[maybe_unused]] std::chrono::steady_clock::time_point limit) {
-#if defined(OPENRAC_VULKAN)
-    // Only Vulkan sleeps before a frame.
-    if (m_vulkan) {
-        return vkgl::latency_sleep(limit);
-    }
-#endif
-
-    return 0.0;
+double Window::latency_sleep(std::chrono::steady_clock::time_point limit) {
+    return vk::latency_sleep(limit);
 }
 
-void Window::latency_begin([[maybe_unused]] double slept) {
-#if defined(OPENRAC_VULKAN)
-    // Only Vulkan is told the sleep.
-    if (m_vulkan) {
-        vkgl::latency_begin(slept);
-    }
-#endif
+void Window::latency_begin(double slept) {
+    vk::latency_begin(slept);
 }
 
 float Window::refresh_rate() const {
@@ -1441,44 +1111,26 @@ bool Window::focused() const {
 }
 
 void Window::swap() {
-#if defined(OPENRAC_VULKAN)
-    // Vulkan presents at the drawable size read now, on the window thread.
-    if (m_vulkan) {
-        int width = 0;
-        int height = 0;
+    int width = 0;
+    int height = 0;
 
-        drawable_size(width, height);
-        swap(width, height);
-        return;
-    }
-#endif
-    swap(0, 0);
+    // Presents at the drawable size read now, on the window thread.
+    drawable_size(width, height);
+    swap(width, height);
 }
 
 #if defined(OPENRAC_IOS)
 void Window::restore_vulkan_surface() {
-#if defined(OPENRAC_VULKAN)
-    // Only Vulkan has a surface to recover.
-    if (m_vulkan) {
-        vkgl::restore_window_surface();
-    }
-#endif
+    vk::restore_window_surface();
 }
 #endif
 
-void Window::swap([[maybe_unused]] int drawable_width, [[maybe_unused]] int drawable_height) {
-#if defined(OPENRAC_VULKAN)
-    // Vulkan presents; OpenGL swaps the window.
-    if (m_vulkan) {
-        vkgl::present(drawable_width, drawable_height);
-        return;
-    }
-#endif
-    SDL_GL_SwapWindow(m_window);
-
-    // Low latency, with glFinish found: wait for the card.
-    if (m_low_latency && m_gl_finish != nullptr) {
-        m_gl_finish();  // the next frame begins once this one is done, not queued behind it
+void Window::swap(int drawable_width, int drawable_height) {
+    // OpenGL's window follows its size by itself.
+    if (m_opengl != nullptr) {
+        m_opengl->swap();
+    } else {
+        vk::present(drawable_width, drawable_height);
     }
 }
 
@@ -1490,27 +1142,16 @@ void Window::drawable_size(int& width, int& height) const {
     }
 }
 
-GlLoader Window::gl_loader() {
-#if defined(OPENRAC_VULKAN)
-    // Vulkan's context answers the renderer's GL calls itself.
-    if (vkgl::active()) {
-        return vkgl::get_proc;
-    }
-#endif
-
-    return SDL_GL_GetProcAddress;
-}
-
 void set_vulkan_setup(const VulkanSetup& setup) {
     g_vulkan_setup = setup;
 }
 
 VulkanNative vulkan_native() {
     VulkanNative native;
-#if defined(OPENRAC_VULKAN)
+
     // Without a Vulkan context the handles stay null.
-    if (vkgl::active()) {
-        const vkgl::Native n = vkgl::native();
+    if (vk::active()) {
+        const vk::Native n = vk::native();
 
         native =
             {n.instance,
@@ -1521,7 +1162,6 @@ VulkanNative vulkan_native() {
              n.queue_index,
              n.get_instance_proc_addr};
     }
-#endif
 
     return native;
 }
@@ -1529,16 +1169,7 @@ VulkanNative vulkan_native() {
 bool copy_to_vulkan_image(
     unsigned texture, void* image, std::uint32_t layout, int width, int height
 ) {
-#if defined(OPENRAC_VULKAN)
-    return vkgl::active() && vkgl::copy_to_image(texture, image, layout, width, height);
-#else
-    (void)texture;
-    (void)image;
-    (void)layout;
-    (void)width;
-    (void)height;
-    return false;
-#endif
+    return vk::active() && vk::copy_to_image(texture, image, layout, width, height);
 }
 
 }  // namespace openrac::platform

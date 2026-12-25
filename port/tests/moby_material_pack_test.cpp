@@ -9,7 +9,7 @@
 #include <cstdint>
 
 #include "check.h"
-#include "scene/level.h"
+#include "polaris/features/scene/level.h"
 
 using namespace openrac;
 

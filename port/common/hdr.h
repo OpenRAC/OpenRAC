@@ -4,7 +4,7 @@
 // HDR output: the game's SDR picture shown on an HDR screen at the player's paper white, so that it
 // looks as it does in SDR (docs/port/HDR.md). This file is the arithmetic and the choices only,
 // with no GPU or SDL in it, so that tests/hdr_test.cpp can pin them; the Vulkan backend's encode
-// pass (renderer/vulkan/shaders/hdr_encode.comp) is checked against this arithmetic.
+// pass (polaris/backends/vulkan/shaders/hdr_encode.comp) is checked against this arithmetic.
 //
 // With HDR off nothing here runs and the picture goes to the screen as it always did.
 #pragma once
@@ -105,7 +105,7 @@ inline Look look_from_percent(int highlights, int sdr_hue, int sdr_chroma, int b
 }
 
 // The HDR picture's brightness: the game's white at `paper_white` nits; what the frame holds above
-// white (blending's sums in the HDR frame, vkgl.h hdr_frame) rolls off towards `peak`, which also
+// white (blending's sums in the HDR frame, vk.h hdr_frame) rolls off towards `peak`, which also
 // goes into the screen's metadata. `look` shapes that light above white.
 struct Levels {
     // The game's white, in nits.
@@ -179,7 +179,7 @@ inline Levels resolve_levels(int paper_white, int peak, const Display& display) 
 
 // Returns the output the player's mode asks for on `display`: SDR, or the HDR kind this platform
 // prefers (`prefer_scrgb`: macOS, whose EDR is linear). Whether the screen offers it is the
-// swapchain's to find out (renderer/vulkan/presentation/surface_format.h), which falls back to the
+// swapchain's to find out (polaris/backends/vulkan/presentation/surface_format.h), which falls back to the
 // other kind or to SDR.
 inline Output wanted_output(Mode mode, const Display& display, bool prefer_scrgb) {
     // Mode::On sends HDR unless the system decides and says the display shows none.

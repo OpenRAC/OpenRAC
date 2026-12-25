@@ -3,8 +3,7 @@
 
 /*
  * Ratchet & Clank: the 2D layer's draw routines, wrapped (libraries.tsv, port = wrap) so the
- * HUD and menus are drawn natively instead of from their GS packets (OPENRAC_UI_REPLAY replays the
- * packets, for comparing). Each routine's quad goes to the window as a record through the frame
+ * HUD and menus are drawn natively instead of from their GS packets. Each routine's quad goes to the window as a record through the frame
  * recorder (openrac_ui_record) with the corners and texel coordinates its packet would have held,
  * placed where the display list has got to, so the window draws it where it came; nothing is
  * written into the list.
@@ -52,13 +51,6 @@ static void log_caller(const char* what, unsigned long long tex, int w, int h) {
         seen[count++] = strdup(key);
         fprintf(stderr, "ui2d: %s\n", key);
     }
-}
-
-/* OPENRAC_UI_SKIP=NAME,...: those routines send their own packets (bisecting). */
-static int skipped(const char* name) {
-    const char* list = openrac_env_string("OPENRAC_UI_SKIP");
-
-    return list != NULL && strstr(list, name) != NULL;
 }
 
 /* Records quad `q` at the display list's place; 0 when the recorder does not take it. */
@@ -274,12 +266,6 @@ void func_001F5800(
         place_spots(x, y, w, h, u, v, uw, vh);
     }
 
-    /* OPENRAC_UI_SKIP naming the routine sends the game's own packet. */
-    if (skipped(RAC1_NAME(func_001F5800))) {
-        func_001F5800__game(x, y, w, h, u, v, uw, vh, rgba, tex);
-        return;
-    }
-
     static int log = -1;
 
     /* OPENRAC_UI_LOG is read once, on the first quad. */
@@ -321,7 +307,7 @@ void func_001F5800(
     /* A glyph is text (1) or its shadow (64); anything else is a plain quad. */
     q.flags = g_glyphs > 0 ? (shadow ? 64u : 1u) : 0u;
 
-    /* A quad the recorder does not take is drawn from the game's packet. */
+    /* Not taken: the game's own packet goes out. */
     if (!emit(&q)) {
         func_001F5800__game(x, y, w, h, u, v, uw, vh, rgba, tex);
     }
@@ -329,12 +315,6 @@ void func_001F5800(
 
 /* HUD texture tex as a sprite at (x, y), w x h pixels, its whole texture, with alpha. */
 void func_00200468(int tex, int x, int y, int w, int h, int alpha) {
-    /* OPENRAC_UI_SKIP naming the routine sends the game's own packet. */
-    if (skipped(RAC1_NAME(func_00200468))) {
-        func_00200468__game(tex, x, y, w, h, alpha);
-        return;
-    }
-
     int tw, th;
     openrac_game_ui_rect q;
 
@@ -354,7 +334,7 @@ void func_00200468(int tex, int x, int y, int w, int h, int alpha) {
         th * 16
     );
 
-    /* A quad the recorder does not take is drawn from the game's packet. */
+    /* Not taken: the game's own packet goes out. */
     if (!emit(&q)) {
         func_00200468__game(tex, x, y, w, h, alpha);
     }
@@ -363,12 +343,6 @@ void func_00200468(int tex, int x, int y, int w, int h, int alpha) {
 /* func_00200468 with the texture turned a quarter: corners (x, y+h), (x, y), (x+w, y+h), (x+w, y)
  * take texels (tw, 0), (tw, th), (0, 0), (0, th). */
 void func_00200650(int tex, int x, int y, int w, int h, int alpha) {
-    /* OPENRAC_UI_SKIP naming the routine sends the game's own packet. */
-    if (skipped(RAC1_NAME(func_00200650))) {
-        func_00200650__game(tex, x, y, w, h, alpha);
-        return;
-    }
-
     int tw, th;
     openrac_game_ui_rect q;
 
@@ -387,20 +361,53 @@ void func_00200650(int tex, int x, int y, int w, int h, int alpha) {
         q.v[i] = (uint32_t)vs[i];
     }
 
-    /* A quad the recorder does not take is drawn from the game's packet. */
+    /* Not taken: the game's own packet goes out. */
     if (!emit(&q)) {
         func_00200650__game(tex, x, y, w, h, alpha);
     }
 }
 
-/* func_00200468 with the position and size in 16ths of a pixel. */
-void func_002008B8(int tex, int x, int y, int w, int h, int alpha) {
-    /* OPENRAC_UI_SKIP naming the routine sends the game's own packet. */
-    if (skipped(RAC1_NAME(func_002008B8))) {
-        func_002008B8__game(tex, x, y, w, h, alpha);
-        return;
+/* draw_cropped_hud_sprite: func_00200468 with one texel a pixel, whatever the texture's size: a bar
+ * cut to a length (the levels' own). */
+void func_L00_0023C058(int tex, int x, int y, int w, int h, int alpha) {
+    const int left = x * 16 + SCREEN_OFX - 8, top = y * 16 + SCREEN_OFY - 8;
+    openrac_game_ui_rect q;
+
+    hud_common(&q, func_00200248(tex), alpha);
+    openrac_ui_rect(&q, left, top, left + w * 16, top + h * 16, 0, 0, w * 16, h * 16);
+
+    /* Not taken: the game's own packet goes out. */
+    if (!emit(&q)) {
+        func_L00_0023C058__game(tex, x, y, w, h, alpha);
+    }
+}
+
+/* draw_rotated_hud_sprite: func_00200468 with its picture turned a quarter the other way: the
+ * corners take texels (tw, 0), (tw, th), (0, 0), (0, th), row by row (the levels' own). */
+void func_L00_0023C458(int tex, int x, int y, int w, int h, int alpha) {
+    const int left = x * 16 + SCREEN_OFX - 8, top = y * 16 + SCREEN_OFY - 8;
+    int tw, th;
+    openrac_game_ui_rect q;
+
+    hud_size(tex, &tw, &th);
+    hud_common(&q, func_00200248(tex), alpha);
+    q.flags = 0;
+    openrac_ui_rect(&q, left, top, left + w * 16, top + h * 16, 0, 0, 0, 0);
+
+    /* Each corner's texel: across the texture row by row, down it column by column. */
+    for (int i = 0; i < 4; ++i) {
+        q.u[i] = i < 2 ? (uint32_t)tw * 16u : 0u;
+        q.v[i] = (i & 1) != 0 ? (uint32_t)th * 16u : 0u;
     }
 
+    /* Not taken: the game's own packet goes out. */
+    if (!emit(&q)) {
+        func_L00_0023C458__game(tex, x, y, w, h, alpha);
+    }
+}
+
+/* func_00200468 with the position and size in 16ths of a pixel. */
+void func_002008B8(int tex, int x, int y, int w, int h, int alpha) {
     int tw, th;
     openrac_game_ui_rect q;
 
@@ -412,7 +419,7 @@ void func_002008B8(int tex, int x, int y, int w, int h, int alpha) {
         &q, x + ofx - 8, y + ofy - 8, x + w + ofx - 8, y + h + ofy - 8, 0, 0, tw * 16, th * 16
     );
 
-    /* A quad the recorder does not take is drawn from the game's packet. */
+    /* Not taken: the game's own packet goes out. */
     if (!emit(&q)) {
         func_002008B8__game(tex, x, y, w, h, alpha);
     }
@@ -420,12 +427,6 @@ void func_002008B8(int tex, int x, int y, int w, int h, int alpha) {
 
 /* func_002008B8 with a texture window: texels from (u, v) on by the texture's size (12.4). */
 void func_00200A90(int tex, int x, int y, int w, int h, int u, int v, int alpha) {
-    /* OPENRAC_UI_SKIP naming the routine sends the game's own packet. */
-    if (skipped(RAC1_NAME(func_00200A90))) {
-        func_00200A90__game(tex, x, y, w, h, u, v, alpha);
-        return;
-    }
-
     int tw, th;
     openrac_game_ui_rect q;
 
@@ -445,7 +446,7 @@ void func_00200A90(int tex, int x, int y, int w, int h, int u, int v, int alpha)
         v + th * 16
     );
 
-    /* A quad the recorder does not take is drawn from the game's packet. */
+    /* Not taken: the game's own packet goes out. */
     if (!emit(&q)) {
         func_00200A90__game(tex, x, y, w, h, u, v, alpha);
     }
@@ -467,12 +468,6 @@ void func_00200CA0(
 ) {
     const long long tex0 = (long long)tex0_;
 
-    /* OPENRAC_UI_SKIP naming the routine sends the game's own packet. */
-    if (skipped(RAC1_NAME(func_00200CA0))) {
-        func_00200CA0__game(tex0, x, y, lw, lh, w, h, u, v, alpha);
-        return;
-    }
-
     openrac_game_ui_rect q;
 
     hud_common(&q, (unsigned long long)tex0, alpha);
@@ -490,7 +485,7 @@ void func_00200CA0(
         v + (1 << (lh + 4))
     );
 
-    /* A quad the recorder does not take is drawn from the game's packet. */
+    /* Not taken: the game's own packet goes out. */
     if (!emit(&q)) {
         func_00200CA0__game(tex0, x, y, lw, lh, w, h, u, v, alpha);
     }
@@ -499,12 +494,6 @@ void func_00200CA0(
 /* A w x h sprite of tex at (x, y) (16ths of a pixel) turned by rot: corners pos +- a +- b with
  * a = h (sin, cos), b = w (-cos, sin), texels from (0, 0) to (u, v) texels. */
 void func_00200E38(int u, int v, long long tex, float x, float y, float w, float h, float rot) {
-    /* OPENRAC_UI_SKIP naming the routine sends the game's own packet. */
-    if (skipped(RAC1_NAME(func_00200E38))) {
-        func_00200E38__game(u, v, tex, x, y, w, h, rot);
-        return;
-    }
-
     openrac_game_ui_rect q;
 
     hud_common(&q, (unsigned long long)tex, 0x80);
@@ -525,7 +514,7 @@ void func_00200E38(int u, int v, long long tex, float x, float y, float w, float
         q.v[i] = (uint32_t)vs[i];
     }
 
-    /* A quad the recorder does not take is drawn from the game's packet. */
+    /* Not taken: the game's own packet goes out. */
     if (!emit(&q)) {
         func_00200E38__game(u, v, tex, x, y, w, h, rot);
     }
@@ -536,12 +525,6 @@ void func_00200E38(int u, int v, long long tex, float x, float y, float w, float
 void func_00201190(
     int tex, int x0, int y0, int x1, int y1, int u0, int v0, int u1, int v1, int alpha
 ) {
-    /* OPENRAC_UI_SKIP naming the routine sends the game's own packet. */
-    if (skipped(RAC1_NAME(func_00201190))) {
-        func_00201190__game(tex, x0, y0, x1, y1, u0, v0, u1, v1, alpha);
-        return;
-    }
-
     openrac_game_ui_rect q;
 
     hud_common(&q, func_00200248(tex), alpha);
@@ -549,7 +532,7 @@ void func_00201190(
 
     openrac_ui_rect(&q, x0 + ofx - 8, y0 + ofy - 8, x1 + ofx - 8, y1 + ofy - 8, u0, v0, u1, v1);
 
-    /* A quad the recorder does not take is drawn from the game's packet. */
+    /* Not taken: the game's own packet goes out. */
     if (!emit(&q)) {
         func_00201190__game(tex, x0, y0, x1, y1, u0, v0, u1, v1, alpha);
     }

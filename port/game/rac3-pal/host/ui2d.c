@@ -7,8 +7,7 @@
  * display list's cursor with nothing written into the list. Text goes through the shared 2D layer
  * (openrac/ui.h, ui_adapter.c): a glyph of a font's print is its cell of the font page as the game
  * keeps it in its font header, no word of the console's graphics chip, drawn from the page's
- * distance field, sharp at any size. OPENRAC_UI_REPLAY sends the game's own packets, for
- * comparing.
+ * distance field, sharp at any size.
  *
  * The routines were paired with Going Commando's instruction by instruction (their opcode
  * sequences against the boot program's functions): the flat box (func_0038B310, rac2's
@@ -35,9 +34,7 @@
  *
  * The other textured routines (glyph quads outside a print, turned glyph quads, turned sprites,
  * ring segments, the turned HUD quad) are given their texture as the handle a texture getter
- * returned; the getters are wrapped (textures.c), so the handle names the image the game's tables
- * hold (rac3_texture_image), drawn through the shared layer. A handle no getter named stays the
- * older record.
+ * returned; the handle names the image the game's tables hold (rac3_texture_image, textures.c).
  *
  * Every level's program carries its own copy of all of these (rac3-decomp's catalogue folds them
  * with frontbin's, and hostgen names them after Veldin's places, func_L01_...): the same
@@ -73,24 +70,28 @@
 /* The offset the game adds to every 2D position (12.4): the running program's (rac3_ui_offset). */
 #define SCREEN_OFX GREF(int32_t, rac3_ui_offset())
 #define SCREEN_OFY GREF(int32_t, rac3_ui_offset() + 4u)
-/* The far depth the 2D layer's boxes and glyph quads are drawn at (0xFFFFF0 in XYZ2's z). */
-#define FAR_Z 0xFFFFF0u
 
 /* The boot program's copy: its display list's cursor, and its HUD textures: by a texture's number,
  * a 4-byte entry at *D_001D9EA8 whose halfword at +2 indexes the 8-byte entries at *D_001D9EAC, +6
  * and +7 the log2 width and height. */
 static const Rac3Ui2d kBoot =
-    {RAC3_ADDR(0x001DA050u), RAC3_ADDR(0x001D9EA8u), RAC3_ADDR(0x001D9EACu), 0};
+    {RAC3_ADDR(0x001DA050u), RAC3_ADDR(0x001D9EA8u), RAC3_ADDR(0x001D9EACu)};
 
-/* The loaded level's copy, at Veldin's addresses (OPENRAC_LDATA): the cursor, the HUD texture
- * tables and the depth the HUD's sprites are drawn at, which its update (func_L01_0041FE80, Going
- * Commando's func_0028E458) sets each frame. */
+/* The multiplayer core's copy. */
+static const Rac3Ui2d kMpCore =
+    {RAC3_MADDR(0x002446A8u), RAC3_MADDR(0x00244428u), RAC3_MADDR(0x0024442Cu)};
+
+Rac3Ui2d rac3_ui2d_boot(void) {
+    return kBoot;
+}
+
+/* The loaded level's copy, at Veldin's addresses (OPENRAC_LDATA): the cursor and the HUD texture
+ * tables. */
 Rac3Ui2d rac3_ui2d_level(void) {
     const Rac3Ui2d u = {
         OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001E1068u)),
         OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001DFD20u)),
         OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001DFD24u)),
-        OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001DFD0Cu)),
     };
 
     return u;
@@ -212,43 +213,6 @@ int rac3_ui2d_draw_quad(openrac_ui_quad* quad) {
     return openrac_ui_draw_quad(quad);
 }
 
-/* The record `q`, in its place in `moved` when it is the split screen's frame's: its corners are the
- * chip's 12.4 with the game's offset, as send_flat's. */
-static const openrac_game_ui_rect* split_panel_rect(
-    const openrac_game_ui_rect* q, openrac_game_ui_rect* moved
-) {
-    float x[4], y[4], ofx, ofy;
-
-    /* Outside the split screen's frame the record goes as it is. */
-    if (split_part == SPLIT_NONE) {
-        return q;
-    }
-
-    origin(&ofx, &ofy);
-
-    /* Each corner goes to the game's 2D pixels. */
-    for (int i = 0; i < 4; ++i) {
-        x[i] = ((float)(int)q->x[i] - ofx) / 16.0f;
-        y[i] = ((float)(int)q->y[i] - ofy) / 16.0f;
-    }
-
-    split_panel_place(x, y, split_panel_side());
-    *moved = *q;
-
-    /* Each corner goes back to where it is on the chip. */
-    for (int i = 0; i < 4; ++i) {
-        moved->x[i] = (uint32_t)(int)(x[i] * 16.0f + ofx);
-    }
-
-    return moved;
-}
-
-int rac3_ui2d_record(const openrac_game_ui_rect* q, gaddr cursor) {
-    openrac_game_ui_rect moved;
-
-    return openrac_ui_record(split_panel_rect(q, &moved), cursor);
-}
-
 /* Whether a glyph lies outside the chip's used window, whose sides go out with a line that is moved
  * into a wide picture's margin. */
 static int glyph_outside(int x0, int y0, int x1, int y1) {
@@ -312,10 +276,10 @@ static FontTables level_fonts(void) {
 }
 
 /* The print being drawn: where the list had got to when it started (its glyphs go there, before
- * what it sends itself), whose font tables it reads (none: a copy whose tables are not known yet,
- * whose glyphs go to the window as the older records), and how many of its glyphs were drawn
+ * what it sends itself), whose font tables it reads (none: a copy whose tables are not known yet), and how many of its glyphs were drawn
  * natively and how many the game sent itself. */
 static struct {
+    gaddr cursor;
     gaddr anchor;
     FontTables fonts;
     int fonts_known;
@@ -356,25 +320,29 @@ static int send_flat(const openrac_game_ui_rect* q, gaddr cursor) {
     return rac3_ui2d_draw_quad(&quad);
 }
 
-/* The HUD bank whose handles a quad drawn on the list at `cursor` may hold: the boot program's and
- * frontbin's, or the loaded level's. */
+/* The HUD bank whose handles a quad drawn on the list at `cursor` may hold: the bank of the program
+ * whose list it is. */
 static gaddr hud_tables_of(gaddr cursor) {
+    /* The multiplayer executable's: its core's, or the menus' and the maps'. */
+    if (rac3_exec_program() == RAC3_EXEC_MULTIPLAYER) {
+        return cursor == kMpCore.cursor ? kMpCore.hud_entries : rac3_ui2d_mp_level().hud_entries;
+    }
+
     return cursor == kBoot.cursor ? kBoot.hud_entries : rac3_ui2d_level().hud_entries;
 }
 
-/* A textured quad through the shared 2D layer, its image the one the game's texture getters named
- * for its handle (rac3_texture_image: HUD, effect and picture textures by their tables): its
- * corners (12.4 with the game's offset) and texels (12.4) in the game's pixels and the image's, a
- * colour each corner, shaded or not, the image repeated when the record's wrap says so. False when
- * no image is known for the handle, or the window does not draw it. */
-static int send_textured(const openrac_game_ui_rect* q, gaddr cursor) {
+/* A textured quad through the shared 2D layer, its image the one its handle names
+ * (rac3_texture_image: HUD, effect and picture textures by their tables): its corners (12.4 with the
+ * game's offset) and texels (12.4) in the game's pixels and the image's, a colour each corner,
+ * shaded or not, the image repeated when the record's wrap says so; `how` more OPENRAC_UI_* flags.
+ * False when no image is known for the handle, or the window does not draw it. */
+static int send_textured(const openrac_game_ui_rect* q, gaddr cursor, uint32_t how) {
     openrac_ui_quad quad;
 
     memset(&quad, 0, sizeof(quad));
 
-    /* The multiplayer executable's getters are not wrapped, and an unnamed handle has no image. */
-    if (rac3_exec_program() == RAC3_EXEC_MULTIPLAYER
-        || !rac3_texture_image(q->tex0, hud_tables_of(cursor), &quad.image)) {
+    /* An unnamed handle has no image. */
+    if (!rac3_texture_image(q->tex0, hud_tables_of(cursor), &quad.image)) {
         return 0;
     }
 
@@ -390,7 +358,7 @@ static int send_textured(const openrac_game_ui_rect* q, gaddr cursor) {
         quad.rgba[i] = (q->flags & 4u) != 0 ? q->corners[i] : q->rgba;
     }
 
-    quad.flags = ((q->flags & 32u) != 0 ? OPENRAC_UI_SHADED : 0u)
+    quad.flags = how | ((q->flags & 32u) != 0 ? OPENRAC_UI_SHADED : 0u)
                  | ((q->flags & 16u) != 0 && (q->clamp & 3u) == 0 ? OPENRAC_UI_REPEAT : 0u);
     rac3_ui_adapter_install();
     anchor_at(cursor);
@@ -398,42 +366,22 @@ static int send_textured(const openrac_game_ui_rect* q, gaddr cursor) {
     return rac3_ui2d_draw_quad(&quad);
 }
 
-/* A record to the window through the frame recorder, placed by the list's cursor: through the
- * shared 2D layer in flat colour (every program's scissor is followed: SetScissor), or textured
- * when its image is known by the game's tables; else of the older kind (with the chip's TEX0: a
- * texture the tables do not name). False when the 2D layer is replayed (the caller sends the
- * game's). */
+/* A quad to the window through the shared 2D layer, placed by the list's cursor: in flat colour
+ * (every program's scissor is followed: SetScissor), or textured. False when the window does not draw
+ * it. */
 static int send_quad(const openrac_game_ui_rect* q, gaddr cursor) {
-    /* A box has no texture to find: always the 2D layer's, cut by the scissor recorded before. */
-    if ((q->flags & 8u) != 0) {
-        return send_flat(q, cursor);
-    }
-
-    /* A record with a texture the game's tables name draws through the 2D layer. */
-    if ((q->flags & 8u) == 0 && q->tex0 != 0 && send_textured(q, cursor)) {
-        return 1;
-    }
-
-    anchor_at(cursor);
-
-    openrac_game_ui_rect moved;
-
-    return openrac_frame_ui_quad(split_panel_rect(q, &moved));
+    return (q->flags & 8u) != 0 ? send_flat(q, cursor) : send_textured(q, cursor, 0);
 }
 
-/* The pause menu's map (func_L01_0042EBF0) is a sprite the page writes into the list itself: its
- * packet (a tag and DIRECT, then a GIF tag of PRIM, TEX0, RGBAQ and two corners), when it is the
- * last thing in the list, is drawn through the 2D layer in its place and emptied. A packet whose
- * image is not known stays the game's. */
-void rac3_ui2d_map_packet(void) {
+/* Draws a sprite a page of the game writes into the list itself, when it is the last thing in the
+ * list: a tag and DIRECT, then a GIF tag of PRIM, TEX0, RGBAQ and two corners. */
+static void draw_written_sprite(void) {
     const gaddr cursor = rac3_ui2d_level().cursor;
     const gaddr packet = GREF(gaddr, cursor) - 0x50u;
-    openrac_game_ui_image image;
 
-    /* The GIF tag, its registers, and a handle that names the map. */
+    /* The GIF tag and its registers. */
     if (GREF(uint64_t, packet) != 0x7400000000008001ull
-        || GREF(uint64_t, packet + 0x08u) != 0x5353106u
-        || !rac3_texture_image(GREF(uint64_t, packet + 0x10u), hud_tables_of(cursor), &image)) {
+        || GREF(uint64_t, packet + 0x08u) != 0x5353106u) {
         return;
     }
 
@@ -454,17 +402,44 @@ void rac3_ui2d_map_packet(void) {
         q.v[i] = (uint32_t)(v >> 16) & 0xFFFFu;
     }
 
-    q.z = (uint32_t)(xyz0 >> 32);
     q.rgba = GREF(uint32_t, packet + 0x20u);
     q.tex0 = GREF(uint64_t, packet + 0x10u);
+    q.flags = 16u; /* repeated: the picture around the map is */
+    send_quad(&q, cursor);
+}
 
-    /* Drawn by the window: the packet's five quadwords become empty GIF tags. */
-    if (send_textured(&q, cursor)) {
-        for (gaddr at = packet; at < packet + 0x50u; at += 16u) {
-            GREF(uint64_t, at) = 0x8000u;
-            GREF(uint64_t, at + 8u) = 0;
-        }
+/* The page of the game that is drawing with packets of its own, which its next setting ends. */
+static enum {
+    PAGE_NONE,
+    PAGE_MAP,
+    PAGE_WHITE
+} s_page;
+
+void rac3_ui2d_setting(int reg, uint64_t value) {
+    /* The map's page sends its two sprites, each followed by a setting. */
+    if (s_page == PAGE_MAP) {
+        draw_written_sprite();
     }
+
+    /* The white page sets its colour, then sends a fixed packet of sprites over the screen. */
+    if (s_page == PAGE_WHITE && reg == 1) {
+        anchor_at(rac3_ui2d_level().cursor);
+        openrac_frame_fill(NULL, (uint32_t)value, OPENRAC_BLEND_MIX | OPENRAC_PICTURE_WHOLE);
+    }
+}
+
+/* Draws the pause menu's map: the picture around it, and the map over it. */
+void func_L01_0042EBF0(int flag) {
+    s_page = PAGE_MAP;
+    func_L01_0042EBF0__game(flag);
+    s_page = PAGE_NONE;
+}
+
+/* Fades Zeldrin Starport's end to white: `fading` frames whose white grows, then `white` ones. */
+void func_L10_003B4350(int fading, int white) {
+    s_page = PAGE_WHITE;
+    func_L10_003B4350__game(fading, white);
+    s_page = PAGE_NONE;
 }
 
 /* The image of the glyph page a glyph is drawn from, given the TEX0 the font's getter returned for
@@ -628,7 +603,7 @@ static void note_glyph(int from_page) {
     /* One line every 2000 glyphs keeps the log short. */
     if ((pages + older) % 2000 == 1) {
         fprintf(
-            stderr, "ui2d: glyphs from their font page %u, as older records %u\n", pages, older
+            stderr, "ui2d: glyphs from their font page %u, from their texture %u\n", pages, older
         );
     }
 }
@@ -636,8 +611,8 @@ static void note_glyph(int from_page) {
 /* A glyph: the cell (u, v) to (u + w, v + h) texels of tex0's page at the corners c (12.4, with the
  * game's offset), in rgba, or with a colour a corner (corners, else NULL; each triangle in its last
  * corner's, as the packet's PRIM 0x154 is unshaded). From the font's own page image when the
- * print's copy is known, else as the older record. False when the window does not draw it, and the
- * caller sends the game's packet. */
+ * print's copy is known, else from the image the texture's handle names. False when the window does
+ * not draw it, and the caller sends the game's packet. */
 static int record_glyph_corners(
     const int c[4],
     int u,
@@ -689,7 +664,6 @@ static int record_glyph_corners(
     openrac_ui_rect(&q, c[0], c[1], c[2], c[3], u * 16, v * 16, (u + w) * 16, (v + h) * 16);
     q.rgba = rgba;
     q.tex0 = tex0;
-    q.flags = 1u;
 
     /* Corner colours go with the record's corner flag. */
     if (corners != NULL) {
@@ -697,10 +671,8 @@ static int record_glyph_corners(
         q.flags |= 4u;
     }
 
-    anchor_at(0);
-
-    /* A record the window does not take is counted as the game's. */
-    if (!openrac_frame_ui_quad(&q)) {
+    /* A quad the window does not take is counted as the game's. */
+    if (!send_quad(&q, g_print.cursor)) {
         ++g_print.sent;
         return 0;
     }
@@ -715,22 +687,6 @@ static int record_glyph(
     const int c[4], int u, int v, int w, int h, uint32_t rgba, unsigned long long tex0
 ) {
     return record_glyph_corners(c, u, v, w, h, rgba, tex0, NULL);
-}
-
-/* A marker at the list's cursor (the word at `cursor`): an A+D write of `value` to the NOP
- * register. Only for what has no recorder call yet (picture.c's frame copy, P6). */
-void rac3_ui2d_marker(gaddr cursor, uint64_t value) {
-    const gaddr at = GREF(gaddr, cursor);
-
-    GREF(uint32_t, at + 0) = 0x10000002u;
-    GREF(uint32_t, at + 4) = 0;
-    GREF(uint32_t, at + 8) = 0;
-    GREF(uint32_t, at + 12) = 0x50000002u;
-    GREF(uint64_t, at + 16) = 1ull | (1ull << 15) | (1ull << 60);
-    GREF(uint64_t, at + 24) = 0xEull;
-    GREF(uint64_t, at + 32) = value;
-    GREF(uint64_t, at + 40) = 0x7Full;
-    GREF(gaddr, cursor) = at + 48;
 }
 
 /* After a print whose glyphs were all drawn natively: its packet's header (a cnt tag and VIF
@@ -775,6 +731,7 @@ typedef struct Print {
 static Print print_begin(gaddr cursor, const FontTables* fonts) {
     const Print p = {GREF(gaddr, cursor)};
 
+    g_print.cursor = cursor;
     g_print.anchor = p.start;
     g_print.fonts_known = fonts != NULL;
 
@@ -900,9 +857,7 @@ void func_L01_00410A98(
     print_end(cursor, p);
 }
 
-/* A glyph in one colour: the cell (u, v), w x h texels, at (x, y), fw x fh pixels. Only a glyph of
- * a print comes here natively: elsewhere the game's packet keeps the texels to the cell (a region
- * CLAMP), which a record does not. -1: not drawn natively (the caller runs the game's). */
+/* A glyph in one colour: the cell (u, v), w x h texels, at (x, y), fw x fh pixels. -1: not drawn natively (the caller runs the game's). */
 static int glyph(
     int u,
     int v,
@@ -918,7 +873,7 @@ static int glyph(
 ) {
     int c[4];
 
-    /* Outside a print the game's packet keeps the texels to the cell, so the game draws it. */
+    /* The game draws these in its prints alone. */
     if (g_glyphs <= 0) {
         return -1;
     }
@@ -986,7 +941,7 @@ static int glyph_shaded(
 ) {
     int c[4];
 
-    /* Outside a print the game's packet keeps the texels to the cell, so the game draws it. */
+    /* The game draws these in its prints alone. */
     if (g_glyphs <= 0) {
         return -1;
     }
@@ -1070,7 +1025,7 @@ static int glyph_shadowed(
 ) {
     int c[4];
 
-    /* Outside a print the game's packet keeps the texels to the cell, so the game draws it. */
+    /* The game draws these in its prints alone. */
     if (g_glyphs <= 0) {
         return -1;
     }
@@ -1156,8 +1111,39 @@ int func_L01_00406868(
                   : func_L01_00406868__game(x, y, w, h, t0, t1, t2, snap, sx, sy, sw, sh, dx, dy);
 }
 
+/* Sets `q` to a w x h screen rectangle at (x, y) in `rgba`, with the uw x vh texels at (u, v) of the
+ * texture `tex0` over it. */
+static void textured_rect(
+    openrac_game_ui_rect* q,
+    int x,
+    int y,
+    int w,
+    int h,
+    int u,
+    int v,
+    int uw,
+    int vh,
+    uint32_t rgba,
+    unsigned long long tex0
+) {
+    memset(q, 0, sizeof(*q));
+    openrac_ui_rect(
+        q,
+        to_screen_x(x * 16),
+        to_screen_y(y * 16),
+        to_screen_x((x + w) * 16),
+        to_screen_y((y + h) * 16),
+        u * 16,
+        v * 16,
+        (u + uw) * 16,
+        (v + vh) * 16
+    );
+    q->rgba = rgba;
+    q->tex0 = tex0;
+}
+
 /* The glyph quad: a w x h screen rectangle at (x, y) textured from (u, v) .. (u + uw, v + vh) of
- * the texture a9 in colour a8, at the far depth. */
+ * the texture a9 in colour a8. */
 static int glyph_quad(
     gaddr cursor,
     int x,
@@ -1198,22 +1184,7 @@ static int glyph_quad(
 
     openrac_game_ui_rect q;
 
-    memset(&q, 0, sizeof(q));
-    openrac_ui_rect(
-        &q,
-        to_screen_x(x * 16),
-        to_screen_y(y * 16),
-        to_screen_x((x + w) * 16),
-        to_screen_y((y + h) * 16),
-        u * 16,
-        v * 16,
-        (u + uw) * 16,
-        (v + vh) * 16
-    );
-    q.z = FAR_Z;
-    q.rgba = (uint32_t)a8;
-    q.tex0 = (unsigned long long)a9;
-    q.flags = g_glyphs > 0 ? 1u : 0u;
+    textured_rect(&q, x, y, w, h, u, v, uw, vh, (uint32_t)a8, (unsigned long long)a9);
 
     return send_quad(&q, cursor);
 }
@@ -1228,16 +1199,166 @@ void func_0038B8B0(
     }
 }
 
-/* Set while a screen warp runs, whose quads go out as the game's packets (warp_begin, below). */
-static int g_warp_packets;
+/* Set while a screen warp runs, whose quads are its own (warp_begin, below). */
+static int g_warp;
+
+/* A quad of a screen warp (below), in the glyph quad's arguments: a quarter of its mask, or the
+ * frame over itself by that mask. False when the window does not draw it. */
+static int warp_quad(
+    int x, int y, int w, int h, int u, int v, int uw, int vh, uint32_t rgba, unsigned long long tex0
+) {
+    /* The game's own images have a palette (TEX0's format 0x13 or 0x14): any other is the frame. */
+    if (((tex0 >> 20) & 0x3Fu) >= 0x13u) {
+        openrac_game_ui_rect q;
+
+        textured_rect(&q, x, y, w, h, u, v, uw, vh, rgba, tex0);
+        return send_textured(&q, rac3_ui2d_level().cursor, OPENRAC_UI_MASK);
+    }
+
+    /* Without native frames the game's packet draws the frame. */
+    if (!openrac_frame_native()) {
+        return 0;
+    }
+
+    /* The texture is the frame itself, 512 texels wide, or its half-size copy. */
+    const float width = (float)(1u << ((tex0 >> 26) & 0xFu));
+    const float height = (float)GREF(int16_t, rac3_ui_frame() + 0x152u) * width / 512.0f;
+
+    const float part[4] =
+        {(float)u / width, (float)v / height, (float)(u + uw) / width, (float)(v + vh) / height};
+
+    anchor_at(rac3_ui2d_level().cursor);
+    openrac_frame_zoom(part, rgba);
+
+    return 1;
+}
 
 /* Wraps the level's glyph quad, as func_0038B8B0. */
 void func_L01_00406078(
     int x, int y, int w, int h, int u, int v, int uw, int vh, long long a8, long long a9
 ) {
+    const int drawn =
+        g_warp ? warp_quad(x, y, w, h, u, v, uw, vh, (uint32_t)a8, (unsigned long long)a9)
+               : glyph_quad(rac3_ui2d_level().cursor, x, y, w, h, u, v, uw, vh, a8, a9);
+
     /* A quad the window does not draw goes out as the game's packet. */
-    if (g_warp_packets || !glyph_quad(rac3_ui2d_level().cursor, x, y, w, h, u, v, uw, vh, a8, a9)) {
+    if (!drawn) {
         func_L01_00406078__game(x, y, w, h, u, v, uw, vh, a8, a9);
+    }
+}
+
+/* A picture w x h at (x, y) in fractions of a pixel, from (u, v), tw x th texels of `tex0`, a colour
+ * a corner (four RGBA words), shaded: a letter of the vendor's own text (func_L01_004BE6B8). The corners are a glyph's
+ * (glyph_corners); 0 when off the chip's used window, else 1, as the game returns. */
+int func_L01_00406210(
+    float x, float y, float w, float h, int u, int v, int tw, int th, gaddr colours, long long tex0
+) {
+    openrac_game_ui_rect q;
+    int c[4];
+
+    /* A picture off the chip's used window is left out, as the game does. */
+    if (!glyph_corners(x, y, w, h, 0, c)) {
+        return 0;
+    }
+
+    memset(&q, 0, sizeof(q));
+    openrac_ui_rect(&q, c[0], c[1], c[2], c[3], u * 16, v * 16, (u + tw) * 16, (v + th) * 16);
+    q.tex0 = (uint64_t)tex0;
+    q.flags = 4u | 32u;
+
+    /* Each corner takes its own colour word. */
+    for (int i = 0; i < 4; ++i) {
+        q.corners[i] = GREF(uint32_t, colours + 4u * (gaddr)i);
+    }
+
+    /* A picture the window does not draw goes out as the game's packet. */
+    return send_quad(&q, rac3_ui2d_level().cursor)
+               ? 1
+               : func_L01_00406210__game(x, y, w, h, u, v, tw, th, colours, tex0);
+}
+
+/* DrawFramebufferRect: a box of plain colour, its alpha not read, in a buffer of w x h pixels. The
+ * game's C runs for the settings it leaves. */
+void func_L01_00415A58(int x0, int y0, int x1, int y1, int w, int h, unsigned int rgba) {
+    const int left = 0x8000 - w * 8, top = 0x8000 - h * 8;
+    openrac_game_ui_rect q;
+
+    memset(&q, 0, sizeof(q));
+    openrac_ui_rect(&q, left + x0 * 16, top + y0 * 16, left + x1 * 16, top + y1 * 16, 0, 0, 0, 0);
+    q.rgba = (rgba & 0xFFFFFFu) | 0x80000000u;
+    q.flags = 8u;
+    send_quad(&q, rac3_ui2d_level().cursor);
+    func_L01_00415A58__game(x0, y0, x1, y1, w, h, rgba);
+}
+
+/* A box of flat colour, mixed by its alpha: its corners in pixels, or in sixteenths of one. */
+void func_L01_00421738(int x0, int y0, int x1, int y1, long long rgba, int sixteenths) {
+    /* Pixels are taken from their middle's left: half a pixel more than the other routines. */
+    const int scale = sixteenths ? 1 : 16, back = sixteenths ? 0 : 8;
+    openrac_game_ui_rect q;
+
+    memset(&q, 0, sizeof(q));
+    openrac_ui_rect(
+        &q,
+        to_screen_x(x0 * scale - back),
+        to_screen_y(y0 * scale - back),
+        to_screen_x(x1 * scale - back),
+        to_screen_y(y1 * scale - back),
+        0,
+        0,
+        0,
+        0
+    );
+    q.rgba = (uint32_t)rgba;
+    q.flags = 8u;
+
+    /* A box the window does not draw goes out as the game's packet. */
+    if (!send_quad(&q, rac3_ui2d_level().cursor)) {
+        func_L01_00421738__game(x0, y0, x1, y1, rgba, sixteenths);
+    }
+}
+
+/* A picture turned by `angle` about (x, y), in 16ths of a pixel, its u x v texels with a colour a
+ * corner (four RGBA words), shaded: the hero's arrow on the map. With `half` it reaches from its
+ * middle to one side alone. */
+void func_L01_00420E80(
+    int u,
+    int v,
+    long long tex0,
+    int half,
+    gaddr colours,
+    float x,
+    float y,
+    float w,
+    float h,
+    float angle
+) {
+    const float s = func_L01_0040E910(angle), c = func_L01_0040E8F8(angle);
+    const float ax = h * s, ay = h * c;
+    const float bx = -w * c, by = w * s;
+    /* How far each corner goes along a and b, in the packet's order. */
+    const float far = half ? 0.0f : 1.0f;
+    const float along_a[4] = {-1.0f, -1.0f, 1.0f, 1.0f};
+    const float along_b[4] = {far, -1.0f, far, -1.0f};
+    openrac_game_ui_rect q;
+
+    memset(&q, 0, sizeof(q));
+
+    /* Each corner is 12.4 already, so it only takes the game's offset. */
+    for (int i = 0; i < 4; ++i) {
+        q.x[i] = (uint32_t)to_screen_x((int)(x + along_a[i] * ax + along_b[i] * bx));
+        q.y[i] = (uint32_t)to_screen_y((int)(y + along_a[i] * ay + along_b[i] * by));
+        q.u[i] = (i & 1) != 0 ? (uint32_t)u * 16u : 0u;
+        q.v[i] = (i & 2) != 0 ? (uint32_t)v * 16u : 0u;
+        q.corners[i] = GREF(uint32_t, colours + 4u * (gaddr)i);
+    }
+
+    q.tex0 = (unsigned long long)tex0;
+    q.flags = 4u | 32u;
+
+    /* A picture the window does not draw goes out as the game's packet. */
+    if (!send_quad(&q, rac3_ui2d_level().cursor)) {
+        func_L01_00420E80__game(u, v, tex0, half, colours, x, y, w, h, angle);
     }
 }
 
@@ -1283,10 +1404,8 @@ static int turned_glyph_quad(
         q.v[i] = (uint32_t)vs[i];
     }
 
-    q.z = FAR_Z;
     q.rgba = (uint32_t)col;
     q.tex0 = (unsigned long long)tex;
-    q.flags = g_glyphs > 0 ? 1u : 0u;
 
     return send_quad(&q, cursor);
 }
@@ -1336,8 +1455,8 @@ void func_L01_00405CC8(
 }
 
 /* A quad of tex centred on (px, py), sx by sy, turned by ang (its sine s and cosine c) about the
- * pivot (ax, ay: 0 to 1 of the quad), its w x h texels mirrored by fx, fy, in one colour at depth
- * z: Going Commando's func_0027E4A8, the corners as the game works them out. */
+ * pivot (ax, ay: 0 to 1 of the quad), its w x h texels mirrored by fx, fy, in one colour:
+ * Going Commando's func_0027E4A8, the corners as the game works them out. */
 static int rotated_sprite(
     gaddr cursor,
     float px,
@@ -1349,7 +1468,6 @@ static int rotated_sprite(
     int w,
     int h,
     long long tex,
-    int z,
     int rgba,
     int fx,
     int fy,
@@ -1385,7 +1503,6 @@ static int rotated_sprite(
         q.v[i] = (uint32_t)vs[i];
     }
 
-    q.z = (uint32_t)z;
     q.rgba = (uint32_t)rgba;
     q.tex0 = (unsigned long long)tex;
 
@@ -1412,7 +1529,7 @@ void func_0038C0B8(
     const float s = func_0038D490(ang), c = func_0038D478(ang);
 
     /* A sprite the window does not draw goes out as the game's packet. */
-    if (!rotated_sprite(kBoot.cursor, px, py, sx, sy, s, c, w, h, tex, z, rgba, fx, fy, ax, ay)) {
+    if (!rotated_sprite(kBoot.cursor, px, py, sx, sy, s, c, w, h, tex, rgba, fx, fy, ax, ay)) {
         func_0038C0B8__game(px, py, sx, sy, ang, w, h, tex, z, rgba, fx, fy, ax, ay);
     }
 }
@@ -1438,7 +1555,7 @@ void func_L01_00406B10(
 
     /* A sprite the window does not draw goes out as the game's packet. */
     if (!rotated_sprite(
-            rac3_ui2d_level().cursor, px, py, sx, sy, s, c, w, h, tex, z, rgba, fx, fy, ax, ay
+            rac3_ui2d_level().cursor, px, py, sx, sy, s, c, w, h, tex, rgba, fx, fy, ax, ay
         )) {
         func_L01_00406B10__game(px, py, sx, sy, ang, w, h, tex, z, rgba, fx, fy, ax, ay);
     }
@@ -1466,7 +1583,6 @@ static int ring_segment(
         q.corners[i] = GREF(uint32_t, colours + 4u * (gaddr)i);
     }
 
-    q.z = (uint32_t)(GREF(uint64_t, xyz) >> 32);
     q.tex0 = (unsigned long long)tex0;
     q.flags = 4u | 16u;
     q.clamp = clamped ? 5u : 0u;
@@ -1509,7 +1625,6 @@ static int shaded_box_down(gaddr cursor, gaddr xyz, gaddr colours, uint32_t down
         q.corners[i] = GREF(uint32_t, colours + 4u * (i < 2 ? 0u : 1u));
     }
 
-    q.z = (uint32_t)(GREF(uint64_t, xyz) >> 32);
     q.flags = 4u | 8u | 32u;
 
     return send_quad(&q, cursor);
@@ -1585,7 +1700,7 @@ void func_L01_00407080(gaddr xyz, gaddr colours) {
     }
 }
 
-/* A box of flat colour, rows y0 to y1 and columns x0 to x1 in screen pixels, at the far depth:
+/* A box of flat colour, rows y0 to y1 and columns x0 to x1 in screen pixels:
  * Going Commando's func_0027DE50. */
 static int flat_box(gaddr cursor, int y0, int y1, int x0, int x1, unsigned long long c) {
     openrac_game_ui_rect q;
@@ -1602,7 +1717,6 @@ static int flat_box(gaddr cursor, int y0, int y1, int x0, int x1, unsigned long 
         0,
         0
     );
-    q.z = FAR_Z;
     q.rgba = (uint32_t)c;
     q.flags = 8u;
 
@@ -1704,18 +1818,17 @@ void func_0038B200(int r, int g, int b, int a) {
  * its quads cover the whole window, as the darkening's fill and the flashes' (blended_box) do.
  *
  * The quarters are drawn with ALPHA_1 0x6A, which keeps the picture's colours and writes its alpha
- * alone; the frame then goes over by that alpha (0x54). The 2D layer mixes by the source's alpha, so
- * it painted the quarters grey: the quads go out as the game's packets instead, whose blend is read.
+ * alone (OPENRAC_UI_MASK); the frame then goes over by that alpha (0x54, openrac_frame_zoom).
  */
 static void warp_begin(void) {
     anchor_at(rac3_ui2d_level().cursor);
     openrac_frame_wide(1);
-    g_warp_packets = 1;
+    g_warp = 1;
 }
 
 /* Ends a warp's drawing: back to the screen's 2D pixels. */
 static void warp_end(void) {
-    g_warp_packets = 0;
+    g_warp = 0;
     anchor_at(rac3_ui2d_level().cursor);
     openrac_frame_wide(0);
 }
@@ -1799,7 +1912,7 @@ void func_L01_004059C8(int r, int g, int b, int a) {
  * is a fill of its own, which the window put over the weapon, its glow and its lightning: the
  * screen was blank for the whole upgrade. The window already clears a tick that drew mobys alone
  * to black (frontend/tick_picture.h, kLevelLayers), and the level covers the picture when it is
- * drawn, so the black is left out, as Going Commando's GIF fills there are (renderer/direct/
+ * drawn, so the black is left out, as Going Commando's GIF fills there are (polaris/features/direct/
  * direct.cpp, emit_sprite: "fills in a tick of mobys alone are clears"). A fade at less than full
  * strength is still drawn. */
 void func_L01_004CA8C8(void) {
@@ -1829,7 +1942,7 @@ void func_L01_00403C48(void) {
  * and waits for the frame. The loop is the game's instructions; the packet is a flat black fill of
  * the whole picture at that alpha, recorded at the list's place as the darkening is, and no
  * packet of the game's is sent (the draw environment and the register writes stay). When the window
- * does not draw it (no recording, OPENRAC_UI_REPLAY) the game's packet goes out as before.
+ * does not draw it (no recording) the game's packet goes out as before.
  */
 #define FADE_PACKET 0x00141990u
 #define FADE_TAG 0x30000014u
@@ -1979,7 +2092,7 @@ int func_L01_00404D80(int frames) {
  * writes what the frame already holds, back to the same place: the hand-over of the console's
  * buffers. The window keeps no buffer of the frame's, so there is nothing to hand over: while it
  * draws the frame from records the packet is left out and the routine sends nothing. Otherwise
- * (no recording, OPENRAC_UI_REPLAY) the game's routine runs.
+ * (no recording) the game's routine runs.
  */
 void func_00392AC8(void) {
     /* While the window draws from records the copy has nothing to hand over. */
@@ -2006,9 +2119,8 @@ void func_L01_00415728(void) {
 
 /* The letterbox (func_0038AD28, the levels' func_L01_004054F0): while its word is set its height
  * climbs a line a frame to 52 (down again when cleared), and it sends two black bars that tall
- * over the screen's top and bottom. The game's routine runs (it keeps the height); what it sent is
- * taken back out of the list, and the bars go to the window through the shared 2D layer as colour
- * alone, from the game's own data: the height (the boot program's 0x001D9BE0, a level's own) and
+ * over the screen's top and bottom. The game's routine runs (it keeps the height), and the bars go to
+ * the window through the shared 2D layer as colour alone, from the game's own data: the height (the boot program's 0x001D9BE0, a level's own) and
  * the screen's edges the routine draws them to (0x001D4BD0 left and top, 0x001D4BD8 right and
  * bottom, 12.4, with the game's 2D offset). */
 #define LETTERBOX_BYTES 0x80u
@@ -2017,21 +2129,19 @@ void func_L01_00415728(void) {
 /* The bars' height once they are fully in (seen in game code: func_0038AD28). */
 #define LETTERBOX_ROWS 52
 
-/* Takes the letterbox's packet back out of the list and draws its two bars through the window.
- * `height`: the bars' height, after the word that asks for them. While cutscenes keep their 16:9
+/* Draws the two bars of the packet the letterbox sent, from `start` in the list. `height`: the bars' height, after the word that asks for them. While cutscenes keep their 16:9
  * frame (docs/port/WIDE_SCENES.md) the window crops the bars' rows instead, and only a picture
  * narrower than 16:9 has bars, for what is past it. */
 static void letterbox_bars(gaddr cursor, gaddr start, gaddr height) {
-    const gaddr end = GREF(gaddr, cursor);
     const int32_t rows = GREF(int32_t, height);
-    const int sent = end - start == LETTERBOX_BYTES;
+    const int sent = GREF(gaddr, cursor) - start == LETTERBOX_BYTES;
     const int framed = openrac_game_cutscenes_framed();
     float n = (float)rows;
 
     /* With the game's own 16:9 option on it sends no bars, and its view is not cropped. */
     openrac_game_scene_crop(framed && GREF(int32_t, height - 4u) != 0 && (sent || rows <= 0));
 
-    /* No bars sent, or a packet of another size, leaves the list as it is. */
+    /* No bars sent, or a packet of another size. */
     if (!sent || rows <= 0) {
         return; /* nothing sent (no bars, or the cutscene setting's off) */
     }
@@ -2053,8 +2163,6 @@ static void letterbox_bars(gaddr cursor, gaddr start, gaddr height) {
     const float bars[2][4] = {{left, top, right, top + n}, {left, bottom - n, right, bottom}};
     const uint32_t black[4] = {0x80000000u, 0x80000000u, 0x80000000u, 0x80000000u};
 
-    GREF(gaddr, cursor) = start;
-
     /* A picture of 16:9 or wider needs no bars. */
     if (n <= 0.0f) {
         return;
@@ -2065,12 +2173,7 @@ static void letterbox_bars(gaddr cursor, gaddr start, gaddr height) {
     /* Draw the top bar, then the bottom one. */
     for (int i = 0; i < 2; ++i) {
         anchor_at(cursor);
-
-        /* When replaying, the game's packet stays in the list. */
-        if (!openrac_ui_draw_rect(NULL, bars[i], NULL, black, OPENRAC_UI_FLAT)) {
-            GREF(gaddr, cursor) = end; /* replaying: the game's packet is still there */
-            return;
-        }
+        openrac_ui_draw_rect(NULL, bars[i], NULL, black, OPENRAC_UI_FLAT);
     }
 }
 
@@ -2105,9 +2208,8 @@ int func_L01_004054F0(void) {
  * byte each, drawn in the order 0, 1, 3, 2); a mesh of no textures starts one entry later and is
  * drawn in its colours alone. A texture (16 bytes: +8 its pixels' and +0xA its palette's offsets in
  * quadwords from the data, +0xC and +0xE its log2 width and height) is 8-bit with a 256-colour
- * palette in the stored order, repeated past its edges. What the routine sent into the list is
- * taken back out unread, and each quad goes to the window through the shared 2D layer, shaded
- * between its corners, from that data alone.
+ * palette in the stored order, repeated past its edges. Each quad goes to the window through the
+ * shared 2D layer, shaded between its corners, from that data alone.
  */
 #define WIDGET_VERTICES 0x70000000u
 
@@ -2129,12 +2231,10 @@ static int widget_corner(
     return 1;
 }
 
-/* Takes what a Widget3D sprite sent out of the list and draws its quads from the posed mesh. */
+/* Draws a Widget3D sprite's quads from the posed mesh. `start`: the list's cursor before it. */
 static void widget_sprite(gaddr cursor, gaddr start, gaddr mesh) {
-    const gaddr end = GREF(gaddr, cursor);
-
-    /* Nothing sent, no mesh, or replayed packets leave the list as it is. */
-    if (end == start || mesh == 0 || !openrac_frame_native()) {
+    /* Nothing sent, no mesh, or the game's packets are replayed. */
+    if (GREF(gaddr, cursor) == start || mesh == 0 || !openrac_frame_native()) {
         return; /* nothing drawn (no colour), or the game's packets are replayed */
     }
 
@@ -2145,7 +2245,7 @@ static void widget_sprite(gaddr cursor, gaddr start, gaddr mesh) {
     const gaddr table = GREF(gaddr, mesh + 0x18u);
     const gaddr data = GREF(gaddr, mesh + 0x1Cu);
 
-    /* A mesh whose counts look wrong is not read, and the game's packets stay. */
+    /* A mesh whose counts look wrong is not read. */
     if (list == 0 || vertices <= 0 || vertices > 256 || quads <= 0 || quads > 4096) {
         return;
     }
@@ -2158,7 +2258,6 @@ static void widget_sprite(gaddr cursor, gaddr start, gaddr mesh) {
     const float ofx = (float)(rac3_ui2d_screen_x(0) + 8);
     const float ofy = (float)(rac3_ui2d_screen_y(0) + 8);
 
-    GREF(gaddr, cursor) = start;
     rac3_ui_adapter_install();
     openrac_ui_quad quad;
 
@@ -2241,7 +2340,7 @@ void func_L01_004CBC60(gaddr a0, float a1, float a2, int a3, float a4, gaddr a5)
 
 /* A HUD texture (by its number, tex0 its TEX0) as a quad centred on (x, y), w and h its half
  * sizes, turned by ang (its sine s and cosine c), a colour a corner (colours: four RGBA words),
- * its whole texture in texels (the packet's PRIM 0x15C: shaded, blended, UV), at the far depth: the
+ * its whole texture in texels (the packet's PRIM 0x15C: shaded, blended, UV): the
  * menus' corner ornaments. The corners as the game works them out (the VU0's sums: c - a + b,
  * c - a - b, c + a + b, c + a - b with a = h (sin, cos), b = w (-cos, sin)), cut to whole pixels,
  * then 12.4 with the 2D offset. */
@@ -2309,7 +2408,6 @@ static int hud_sprite_turned(
         q.corners[i] = GREF(uint32_t, colours + 4u * (gaddr)i);
     }
 
-    q.z = FAR_Z;
     q.rgba = q.corners[3];
     q.tex0 = tex0;
     q.flags = 4u | 32u; /* a colour a corner, shaded */
@@ -2343,8 +2441,7 @@ void func_L01_00420AE8(int tex, gaddr colours, float x, float y, float w, float 
 }
 
 /* A HUD texture's quad turned about its centre (x, y), w and h its half sizes in 12.4 pixels, ang
- * its turn (its sine s and cosine c), tw x th texels of tex0 mirrored left to right, in grey 0x7F
- * at the HUD's depth z: the boot program's 0x00397A18 (frontbin's func_00397638, whose matched C
+ * its turn (its sine s and cosine c), tw x th texels of tex0 mirrored left to right, in grey 0x7F: the boot program's 0x00397A18 (frontbin's func_00397638, whose matched C
  * builds the same packet: TEX0, PRIM 0x154, one colour, four corners of UV and XYZ2, a strip).
  * The corners as the VU0 sums them, c + a - b, c + a + b, c - a - b, c - a + b, with a = h (sin,
  * cos) and b = w (-cos, sin), cut to whole sixteenths. The saving prompt's turning icon in a level
@@ -2359,8 +2456,7 @@ static int hud_quad_turned(
     float c,
     int tw,
     int th,
-    unsigned long long tex0,
-    uint32_t z
+    unsigned long long tex0
 ) {
     const float ax = h * s, ay = h * c;
     const float bx = -w * c, by = w * s;
@@ -2379,22 +2475,20 @@ static int hud_quad_turned(
         q.v[i] = (uint32_t)vs[i];
     }
 
-    q.z = z;
     q.rgba = 0x807F7F7Fu;
     q.tex0 = tex0;
 
     return send_quad(&q, cursor);
 }
 
-/* Wraps the boot program's turned HUD quad, at the boot program's HUD depth. */
+/* Wraps the boot program's turned HUD quad. */
 void func_00397A18(
     float x, float y, float w, float h, float ang, int tw, int th, unsigned long long tex0
 ) {
     const float s = func_0038D490(ang), c = func_0038D478(ang);
-    const uint32_t z = GREF(uint32_t, RAC3_ADDR(0x001D9E94u));
 
     /* A quad the window does not draw goes out as the game's packet. */
-    if (!hud_quad_turned(kBoot.cursor, x, y, w, h, s, c, tw, th, tex0, z)) {
+    if (!hud_quad_turned(kBoot.cursor, x, y, w, h, s, c, tw, th, tex0)) {
         func_00397A18__game(x, y, w, h, ang, tw, th, tex0);
     }
 }
@@ -2409,10 +2503,9 @@ float func_L01_00421278(
 ) {
     const Rac3Ui2d u = rac3_ui2d_level();
     const float s = func_L01_0040E910(ang), c = func_L01_0040E8F8(ang);
-    const uint32_t z = GREF(uint32_t, u.hud_depth);
 
     /* A quad the window does not draw goes out as the game's packet. */
-    if (!hud_quad_turned(u.cursor, x, y, w, h, s, c, tw, th, (unsigned long long)tex0, z)) {
+    if (!hud_quad_turned(u.cursor, x, y, w, h, s, c, tw, th, (unsigned long long)tex0)) {
         return func_L01_00421278__game(tw, th, tex0, x, y, w, h, ang);
     }
 
@@ -2424,7 +2517,7 @@ float func_L01_00421278(
  * catalogue's level 39 places), each paired with the boot program's instruction by instruction
  * (mp/libraries.tsv), drawn as the boot program's are. The core's display list cursor and darkening
  * packet are 0x002446A8 and 0x001A3800, level 39's cursor 0x0024CAD0. */
-#define MP_CURSOR RAC3_MADDR(0x002446A8u)
+#define MP_CURSOR kMpCore.cursor
 #define MP_MENUS_CURSOR RAC3_LADDR(39, 0x0024CAD0u)
 #define MP_DARKEN_PACKET RAC3_MADDR(0x001A3800u)
 
@@ -2645,10 +2738,8 @@ MP_GLYPH_QUAD(mp_func_L39_0058B868, MP_MENUS_CURSOR)
             (u + uw) * 16,                                                                         \
             (v + vh) * 16                                                                          \
         );                                                                                         \
-        q.z = FAR_Z;                                                                               \
         q.rgba = (uint32_t)rgba;                                                                   \
         q.tex0 = (unsigned long long)tex0;                                                         \
-        q.flags = g_glyphs > 0 ? 1u : 0u;                                                          \
         if (!send_quad(&q, cursor)) {                                                              \
             name##__game(u, v, uw, vh, rgba, tex0, x, y, w, h);                                    \
         }                                                                                          \
@@ -2732,11 +2823,9 @@ void mp_func_L39_0058B1B8(int r, int g, int b, int a) {
 
 /* The turned HUD sprite with a colour a corner: the core's (0x00284F80) and level 39's
  * (0x0059CFD0) are the boot program's func_00397680 instruction for instruction, their own HUD
- * texture tables aside (the core's at 0x00244428 and 0x0024442C, level 39's at 0x0024BD00 and
- * 0x0024BD04) and, as the boot program's, no depth of their own. */
-static const Rac3Ui2d kMpCore = {MP_CURSOR, RAC3_MADDR(0x00244428u), RAC3_MADDR(0x0024442Cu), 0};
+ * texture tables aside. */
 static const Rac3Ui2d kMpMenus =
-    {MP_MENUS_CURSOR, RAC3_LADDR(39, 0x0024BD00u), RAC3_LADDR(39, 0x0024BD04u), 0};
+    {MP_MENUS_CURSOR, RAC3_LADDR(39, 0x0024BD00u), RAC3_LADDR(39, 0x0024BD04u)};
 
 /* Wraps the multiplayer core's turned HUD sprite, as func_00397680. */
 void mp_func_00284F80(int tex, gaddr colours, float x, float y, float w, float h, float ang) {
@@ -2763,17 +2852,15 @@ void mp_func_L39_0059CFD0(int tex, gaddr colours, float x, float y, float w, flo
 }
 
 /* The core's turned HUD quad (0x00285318, the boot program's func_00397A18 instruction for
- * instruction, its HUD depth word 0x00244414 where the boot program's is 0x001D9E94): the map
- * loading screen's weapon icons, which the game's packets drew with no texture. */
+ * instruction): the map loading screen's weapon icons, which the game's packets drew with no texture. */
 /* Its C names the integers first. */
 void mp_func_00285318(
     int tw, int th, unsigned long long tex0, float x, float y, float w, float h, float ang
 ) {
     const float s = mp_func_002804B0(ang), c = mp_func_00280498(ang);
-    const uint32_t z = GREF(uint32_t, RAC3_MADDR(0x00244414u));
 
     /* A quad the window does not draw goes out as the game's packet. */
-    if (!hud_quad_turned(MP_CURSOR, x, y, w, h, s, c, tw, th, (unsigned long long)tex0, z)) {
+    if (!hud_quad_turned(MP_CURSOR, x, y, w, h, s, c, tw, th, (unsigned long long)tex0)) {
         mp_func_00285318__game(tw, th, tex0, x, y, w, h, ang);
     }
 }
@@ -2796,8 +2883,7 @@ MP_GLYPH_SHADOWED_C(mp_func_L39_0058BF70)
 
 /* The multiplayer maps' copies of level 39's 2D layer (mp/maps.py, host/mp_maps.h: each map's place
  * of each), drawn as level 39's: its cursor and HUD tables relocated to the map's (OPENRAC_LDATA(39,
- * ...): the programs the next-program hook keeps), and the HUD's depth word, which the menus leave
- * at 0 and the maps' HUD sets (Veldin's 0x001DFD0C, level 39's 0x0024BCEC). */
+ * ...): the programs the next-program hook keeps). */
 #define MP_MAP_CURSOR OPENRAC_LDATA(39, MP_MENUS_CURSOR)
 
 Rac3Ui2d rac3_ui2d_mp_level(void) {
@@ -2805,7 +2891,6 @@ Rac3Ui2d rac3_ui2d_mp_level(void) {
         MP_MAP_CURSOR,
         OPENRAC_LDATA(39, RAC3_LADDR(39, 0x0024BD00u)),
         OPENRAC_LDATA(39, RAC3_LADDR(39, 0x0024BD04u)),
-        OPENRAC_LDATA(39, RAC3_LADDR(39, 0x0024BCECu)),
     };
 
     return u;
@@ -2832,7 +2917,7 @@ Rac3Ui2d rac3_ui2d_mp_level(void) {
     ) {                                                                                            \
         const float s = sine(ang), c = cosine(ang);                                                \
         if (!rotated_sprite(                                                                       \
-                MP_MAP_CURSOR, px, py, sx, sy, s, c, w, h, tex, z, rgba, fx, fy, ax, ay            \
+                MP_MAP_CURSOR, px, py, sx, sy, s, c, w, h, tex, rgba, fx, fy, ax, ay               \
             )) {                                                                                   \
             name##__game(px, py, sx, sy, ang, w, h, tex, z, rgba, fx, fy, ax, ay);                 \
         }                                                                                          \
@@ -2841,8 +2926,7 @@ Rac3Ui2d rac3_ui2d_mp_level(void) {
     float name(int tw, int th, long long tex0, float x, float y, float w, float h, float ang) {    \
         const Rac3Ui2d u = rac3_ui2d_mp_level();                                                   \
         const float s = sine(ang), c = cosine(ang);                                                \
-        const uint32_t z = GREF(uint32_t, u.hud_depth);                                            \
-        if (!hud_quad_turned(u.cursor, x, y, w, h, s, c, tw, th, (unsigned long long)tex0, z)) {   \
+        if (!hud_quad_turned(u.cursor, x, y, w, h, s, c, tw, th, (unsigned long long)tex0)) {      \
             return name##__game(tw, th, tex0, x, y, w, h, ang);                                    \
         }                                                                                          \
         return s;                                                                                  \
@@ -3154,7 +3238,7 @@ void func_0038BCD8__frontbin(
     const float s = func_0038D0B0__frontbin(ang), c = func_0038D098__frontbin(ang);
 
     /* A sprite the window does not draw goes out as the game's packet. */
-    if (!rotated_sprite(kBoot.cursor, px, py, sx, sy, s, c, w, h, tex, z, rgba, fx, fy, ax, ay)) {
+    if (!rotated_sprite(kBoot.cursor, px, py, sx, sy, s, c, w, h, tex, rgba, fx, fy, ax, ay)) {
         func_0038BCD8__frontbin__game(px, py, sx, sy, ang, w, h, tex, z, rgba, fx, fy, ax, ay);
     }
 }

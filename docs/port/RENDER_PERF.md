@@ -16,7 +16,7 @@ Two rules decide whether such a change pays:
 
 ## The optimisation registry
 
-[`port/renderer/settings/render_opt.h`](../../port/renderer/settings/render_opt.h) holds one table of every render
+[`port/polaris/core/settings/render_opt.h`](../../port/polaris/core/settings/render_opt.h) holds one table of every render
 optimisation: its name, what it makes cheaper, whether it is on by default, and its tolerance.
 
 - The draw code asks `render_opt::enabled(Opt::...)` and takes the reference path (the code as it
@@ -36,7 +36,7 @@ Shader arithmetic has one FP16 path, enabled by default on Vulkan devices suppor
 `shaderFloat16`. It covers eligible colour, lighting, probe GI, GTAO and water
 calculations. Positions, depth reconstruction, shadow comparisons, probe visibility, water
 normal derivatives, shadow-filter weights/accumulation and specular angles retain FP32.
-Shader interfaces and storage layouts are unchanged. OpenGL and unsupported Vulkan devices use FP32. Set
+Shader interfaces and storage layouts are unchanged. Unsupported devices use FP32. Set
 `OPENRAC_RENDER_OPT_OFF=shader-float16` to use FP32 renderer arithmetic. FSR's vendor history
 filtering has its separate `fsr-float16` entry; disable both entries for an entirely FP32 run.
 The shader-float16 equivalence check permits a difference of 2/255 per channel, measured on the
@@ -87,7 +87,6 @@ select Normal. `set()` in the tests switches a registry entry on at any detail.
 | `gtao-direct-depth` | on | none (exact) | GTAO's colour composite (levels without an active probe bake) samples the prepass's own depth instead of a copy of it ([gtao-direct-depth](#gtao-direct-depth-the-composite-without-a-depth-copy)). |
 | `vk-buffer-direct-fill` | on | none (exact) | Supplied buffer data replaces the CPU mirror without a preceding zero fill; complete subdata replacements do not recover obsolete bytes. |
 | `fsr-palette-reuse` | on | none (exact) | Previous displayed joint matrices retain texture storage and skip unchanged uploads. |
-| `water-step-barriers` | on | none (exact) | Adjacent water solver substeps share one memory dependency instead of recording it twice. |
 | `shadow-dry-shaders` | on | none (exact) | Dry casters use shadow vertex variants without unused water attachment code. |
 | `shadow-frame-reuse` | on | none (exact) | Early lighting uses the current shadows already rendered before atmospheric transport. |
 | `motion-blur-unique-seeds` | on | none (exact) | Later jump-flood passes test each distinct propagated source once per receiver. |
@@ -100,7 +99,6 @@ select Normal. `set()` in the tests switches a registry entry on at any detail.
 | `fsr-object-history-reuse` | on | none (exact) | Retains history nodes for surviving object identities and erases vanished identities each displayed frame. |
 | `moby-glow-skip` | on | none (exact) | The mobys' two glow draws leave out the triangles with no glow packet vertex, whose every fragment they would discard ([moby-glow-skip](#moby-glow-skip-glow-draws-without-the-faces-they-discard)). |
 | `vk-pipeline-library` | on | none (exact) | A new pipeline is linked at once from parts built ahead; a worker builds the optimised one and swaps it in. Desktop only ([vk-pipeline-library](#vk-pipeline-library-pipelines-linked-from-parts)). |
-| `gl-state-warmup` | on | none (exact) | OpenGL: saves each draw state per driver and draws it once into a private target at level load, so driver recompiles happen there ([OpenGL's states behind the loading screen](#opengls-states-behind-the-loading-screen)). |
 | `opaque-depth-gequal` | on | none (exact) | Opaque colour over the reused prepass depth tests GEQUAL instead of EQUAL. Every surface it draws is in the prepass, so the same fragments pass; Adreno keeps its low-resolution Z (LRZ) on for GEQUAL without depth writes and turns it off for EQUAL ([opaque-depth-gequal](#opaque-depth-gequal-lrz-over-the-reused-depth)). |
 | `vertex-position-stream` | on | none (exact) | A level's vertex positions sit in a tight buffer of their own, 12 bytes a vertex instead of 72. Shadow, depth and velocity passes, and a tile GPU's binning, read positions only ([vertex-position-stream](#vertex-position-stream-a-tight-buffer-for-positions)). |
 | `shadow-far-alternate` | on at Medium and Low detail | 25% of pixels, any value (measured: see the section) | The sun's cascades 1 to 3 are drawn every other frame, 1 in turn with 2 and 3, while this frame's receivers fit the cascade as it was drawn. A kept cascade is sampled with the matrix it was drawn with ([shadow-far-alternate](#shadow-far-alternate-far-cascades-every-other-frame)). |
@@ -112,6 +110,12 @@ select Normal. `set()` in the tests switches a registry entry on at any detail.
 | `blended-early-light` | on at Low detail | 25% of pixels, any value | The static blended passes (the soft fringes of leaves and bushes, glass) read the early lighting the opaque passes cached, from the cached surface they lie on, and that of the nearest cached surface where they lie on none (the original lighting only with no cached surface around). The fringes then match their opaque cores. Probe light per blended pixel costs about 2.5 ms at native 1080p on the Odin 3. |
 | `shadow-far-quarter` | on at Low detail | 25% of pixels, any value | With `shadow-far-alternate`, a frame draws one far sun cascade in turn (1, 2, 1, 3): cascade 1 every other frame, 2 and 3 every fourth, each kept while this frame's receivers fit inside it as drawn. On the Odin 3 at native 1080p cascades 2 and 3 together cost about 1.5 ms in the frames that draw them. |
 | `vk-pass-tape` | on, Adreno before 650 | none (exact) | A deferred pass's commands are kept on the CPU and recorded into the frame's own buffer at the pass's end, not into a secondary buffer. Adreno before 650 turns its low-resolution Z off for a pass run from a secondary buffer ([vk-pass-tape](#vk-pass-tape-lrz-on-older-adreno)). |
+| `texture-identity-cache` | on | none (exact) | A level's picture identities (the SHA-256 the material rules match) are kept in the cache folder between runs and found by a cheap XXH3 key, so a load hashes only new pictures ([texture-identity-cache](#texture-identity-cache-picture-identities-kept)). |
+| `pipeline-seed` | on | none (exact) | Vulkan, with `pipeline-prewarm`: the pipeline keys of the project's own runs are built in, so a first run (or a run after a driver change) makes them ahead too ([pipeline-seed](#pipeline-seed-pipeline-keys-built-in)). |
+| `vk-material-textures-kept` | on | none (exact) | The native material pages keep their texture slots for their frame slot's next frame, so a frame writes only the descriptors of textures new to it ([vk-material-textures-kept](#vk-material-textures-kept-material-textures-kept-across-frames)). |
+| `vk-draw-state-kept` | on | none (exact) | A draw starts from the target, pipeline, samplers and buffers the draw before it worked out, while nothing they come from changed ([vk-draw-state-kept](#vk-draw-state-kept-a-draw-from-the-last-ones-state)). |
+| `vk-settled-textures` | on | none (exact) | A pass declares no read of a texture that no pass writes and whose upload is complete ([vk-settled-textures](#vk-settled-textures-no-reads-declared-for-plain-textures)). |
+| `level-read-ahead` | on | none (exact) | A level load reads its models and pictures on several threads, a little ahead of the loading thread ([level-read-ahead](#level-read-ahead-models-and-pictures-on-several-threads)). |
 
 Its tests are `render_opt` (the table, and the parsing of the variable: a name, a list, `all`, an
 unknown name kept apart; it runs in the headless preset too) and `render_opt_environment` (the
@@ -119,9 +123,9 @@ variable as ctest sets it, read and applied, with its warning).
 
 ## The counters
 
-The Vulkan backend counts what it records as it records it, into `vkgl::SubmissionCounters`
-([`vkgl.h`](../../port/renderer/vulkan/vkgl.h)): cumulative from the moment a context opens, read
-by a test or the benchmark with `vkgl::submission_counters()`. Each count is an add where the work
+The Vulkan backend counts what it records as it records it, into `vk::SubmissionCounters`
+([`vk.h`](../../port/polaris/backends/vulkan/vk.h)): cumulative from the moment a context opens, read
+by a test or the benchmark with `vk::submission_counters()`. Each count is an add where the work
 happens, with no clock, no allocation and no test of whether anyone is looking. Once per frame,
 `present()` publishes them as gauges of the frame (`stats::gauge`), which the F3 overlay shows and
 `--debug-dump` writes ([DEBUGGING.md](DEBUGGING.md), "The frame dump"); that publication is the one
@@ -133,46 +137,46 @@ it stands. The last column names the package of phase R whose result the counter
 | Gauge | Frame or total | What it counts | Counted in | Decides |
 |---|---|---|---|---|
 | `vk_cmds_recorded` | frame | Every `vkCmd*` recorded, the kinds below added up | each call site | R-03 |
-| `vk_cmds_bind_pipeline` | frame | `vkCmdBindPipeline` | `vkgl_draw.cpp`, `vkgl_pipelines.cpp`, `gpu_draw.inc` | R-03 |
+| `vk_cmds_bind_pipeline` | frame | `vkCmdBindPipeline` | `vk_draw.cpp`, `vk_pipelines.cpp`, `gpu_draw.inc` | R-03 |
 | `vk_cmds_bind_descriptors` | frame | `vkCmdBindDescriptorSets` and `vkCmdPushConstants` | the same | R-03, R-14 |
-| `vk_cmds_bind_buffers` | frame | `vkCmdBindVertexBuffers` and `vkCmdBindIndexBuffer` | `vkgl_draw.cpp` | R-03 |
-| `vk_cmds_dynamic_state` | frame | `vkCmdSetViewport`, `vkCmdSetScissor`, `vkCmdSetBlendConstants`, the three `vkCmdSetStencil*` | `vkgl_draw.cpp` | R-03, R-11 |
-| `vk_cmds_draw` | frame | `vkCmdDraw`, `vkCmdDrawIndexed`, `vkCmdDrawIndexedIndirect` | `vkgl_draw.cpp`, `vkgl_commands.cpp` | R-03 |
+| `vk_cmds_bind_buffers` | frame | `vkCmdBindVertexBuffers` and `vkCmdBindIndexBuffer` | `vk_draw.cpp` | R-03 |
+| `vk_cmds_dynamic_state` | frame | `vkCmdSetViewport`, `vkCmdSetScissor`, `vkCmdSetBlendConstants`, the three `vkCmdSetStencil*` | `vk_draw.cpp` | R-03, R-11 |
+| `vk_cmds_draw` | frame | `vkCmdDraw`, `vkCmdDrawIndexed`, `vkCmdDrawIndexedIndirect` | `vk_draw.cpp`, `vk_commands.cpp` | R-03 |
 | `vk_cmds_barrier` | frame | `vkCmdPipelineBarrier` | every barrier | R-08 |
-| `vk_cmds_copy` | frame | `vkCmdCopy*`, `vkCmdBlitImage`, `vkCmdResolveImage` | `vkgl_resources.cpp`, `vkgl_gl.cpp`, `vkgl_present.cpp`, `gpu_draw.inc` | R-07 |
-| `vk_cmds_dispatch` | frame | `vkCmdDispatch` | `vkgl_pipelines.cpp`, `gpu_draw.inc` | |
-| `vk_cmds_render_pass` | frame | `vkCmdBeginRendering` and `vkCmdEndRendering` | `vkgl_commands.cpp`, `vkgl_gl.cpp` | R-06 |
-| `vk_cmds_query` | frame | `vkCmdWriteTimestamp`, `vkCmdResetQueryPool` (the GPU timers) | `vkgl_commands.cpp` | |
-| `vk_cmds_other` | frame | `vkCmdClearAttachments` and the debug labels | `vkgl_commands.cpp` | |
-| `vk_pipelines_created` | total | Graphics and compute creations on the drawing thread; excludes prewarm workers | `vkgl_internal.h` | R-10, R-11 |
-| `vk_pipelines_created_after_warmup` | total | Of those, the ones made after the warm-up `vkgl::begin_pipeline_warmup(N)` started (N frames after the benchmark's level upload); 0 until it is called | the same | R-10 |
-| `vk_pipelines_linked` | total | Pipelines a draw linked from parts (vk-pipeline-library); not in `vk_pipelines_created` | `vkgl_pipelines.cpp` | vk-pipeline-library |
-| `vk_mode_pipelines` | total | Pipelines specialised with a program's modes: compiled for their first draw; subsequent draws reuse the exact variant | `vkgl_pipelines.cpp` | mandatory shader variants |
-| `vk_descriptor_sets_allocated` | frame | Descriptor sets allocated, the material pages' included | `vkgl_pipelines.cpp`, `gpu_materials.inc` | R-14 |
-| `vk_descriptor_writes` | frame | `VkWriteDescriptorSet` entries written | `vkgl_pipelines.cpp`, `gpu_materials.inc`, `gpu_draw.inc` | R-14 |
-| `vk_render_passes` | frame | Render passes begun | `vkgl_commands.cpp`, `vkgl_gl.cpp` (a depth resolve) | R-06, R-07 |
-| `vk_attachment_load_bytes` | frame | Bytes the passes read in: each attachment whose load op is LOAD, its texel bytes times the render area times its samples (a depth and stencil image once, loaded when either aspect is) | `vkgl_commands.cpp`, `vkgl_gl.cpp` | R-06 |
+| `vk_cmds_copy` | frame | `vkCmdCopy*`, `vkCmdBlitImage`, `vkCmdResolveImage` | `vk_resources.cpp`, `objects.cpp`, `vk_present.cpp`, `gpu_draw.inc` | R-07 |
+| `vk_cmds_dispatch` | frame | `vkCmdDispatch` | `vk_compute.cpp`, `gpu_draw.inc` | |
+| `vk_cmds_render_pass` | frame | `vkCmdBeginRendering` and `vkCmdEndRendering` | `vk_commands.cpp`, `objects.cpp` | R-06 |
+| `vk_cmds_query` | frame | `vkCmdWriteTimestamp`, `vkCmdResetQueryPool` (the GPU timers) | `vk_submit.cpp` | |
+| `vk_cmds_other` | frame | `vkCmdClearAttachments` and the debug labels | `vk_commands.cpp` | |
+| `vk_pipelines_created` | total | Graphics and compute creations on the drawing thread; excludes prewarm workers | `vk_internal.h` | R-10, R-11 |
+| `vk_pipelines_created_after_warmup` | total | Of those, the ones made after the warm-up `vk::begin_pipeline_warmup(N)` started (N frames after the benchmark's level upload); 0 until it is called | the same | R-10 |
+| `vk_pipelines_linked` | total | Pipelines a draw linked from parts (vk-pipeline-library); not in `vk_pipelines_created` | `vk_pipelines.cpp` | vk-pipeline-library |
+| `vk_mode_pipelines` | total | Pipelines specialised with a program's modes: compiled for their first draw; subsequent draws reuse the exact variant | `vk_pipelines.cpp` | mandatory shader variants |
+| `vk_descriptor_sets_allocated` | frame | Descriptor sets allocated, the material pages' included | `vk_descriptors.cpp`, `gpu_materials.inc` | R-14 |
+| `vk_descriptor_writes` | frame | `VkWriteDescriptorSet` entries written | `vk_descriptors.cpp`, `gpu_materials.inc`, `gpu_draw.inc` | R-14 |
+| `vk_render_passes` | frame | Render passes begun | `vk_commands.cpp`, `objects.cpp` (a depth resolve) | R-06, R-07 |
+| `vk_attachment_load_bytes` | frame | Bytes the passes read in: each attachment whose load op is LOAD, its texel bytes times the render area times its samples (a depth and stencil image once, loaded when either aspect is) | `vk_commands.cpp`, `objects.cpp` | R-06 |
 | `vk_attachment_store_bytes` | frame | Bytes written back: each attachment whose store op is STORE, and a resolve's target, measured the same way | the same | R-06 |
 | `vk_barriers` | frame | Pipeline barriers recorded | every barrier | R-08 |
 | `vk_barriers_all_commands` | frame | Of those, the ones with `ALL_COMMANDS` as their source or destination stage | every barrier | R-08 |
-| `vk_submits` | frame | `vkQueueSubmit`: one per frame, and one per read-back (`glReadPixels`, `glFinish`) | `vkgl_commands.cpp` | R-08 |
-| `vk_frames_presented` | total | Frames ended by `present()` | `vkgl_present.cpp` | |
+| `vk_submits` | frame | `vkQueueSubmit`: one per frame, and one per read-back (`glReadPixels`, `glFinish`) | `vk_submit.cpp` | R-08 |
+| `vk_frames_presented` | total | Frames ended by `present()` | `vk_present.cpp` | |
 | `vk_fullscreen_copies` | frame | Copies, blits and resolves whose destination is the default framebuffer's size or the screen's | each copy | R-07 |
 | `vk_barrier_all <site> in <section>` | frame | The `ALL_COMMANDS` barriers by the code that recorded them (`graph pass`, `graph image`, `buffer writes`, `image layout`, ...) and the section open then | every barrier | R-08 |
 | `vk_pass_end <why> in <section>` | frame | Render passes ended before the frame's end, by what ended them (`target`, `copy`, `sample`, `compute`, `barrier`, `submit`, `present`, `other`: `PassEnd`) and the stats section open then; on a tiled GPU each one stores the attachments and the next pass loads them | `end_rendering` and its callers | R-06 |
 | `vk_fullscreen_copy in <section>` | frame | The full-screen copies above, by the section open then | `count_copy` | R-07 |
-| `vk_ring_bytes` | frame | Bytes taken from the frame's upload ring (vertices, indices, uniforms, texels); the older `vk_ring_kb` is the same in KiB | `vkgl_commands.cpp` | R-05, R-15 |
-| `vk_texture_creations` | frame | Images made: textures, render targets, the default framebuffer, mip chains made again | `vkgl_resources.cpp` | R-13 |
-| `vk_texture_upload_bytes` | frame | Texel bytes staged for upload into images | `vkgl_resources.cpp` | R-13 |
-| `vk_buffer_static_bytes_host_visible` | total | Bytes of the buffers that stopped changing and got memory of their own, where that memory is host-visible (`vmaGetAllocationMemoryProperties`) | `vkgl_resources.cpp` | R-05 |
-| `vk_cpu_mirror_bytes` | total | The bytes of the CPU copies the backend keeps of GL's buffers, now | `vkgl_gl.cpp` | R-05 |
-| `vk_buffer_zero_fill_bytes` | frame | CPU buffer-mirror bytes zeroed by `glBufferData` | `vkgl_gl.cpp` | vk-buffer-direct-fill |
-| `vk_buffer_mirror_restore_bytes` | frame | Discarded CPU buffer-mirror bytes recovered from mapped, staged or device memory | `vkgl_resources.cpp` | vk-buffer-direct-fill |
+| `vk_ring_bytes` | frame | Bytes taken from the frame's upload ring (vertices, indices, uniforms, texels); the older `vk_ring_kb` is the same in KiB | `vk_upload_ring.cpp` | R-05, R-15 |
+| `vk_texture_creations` | frame | Images made: textures, render targets, the default framebuffer, mip chains made again | `vk_resources.cpp` | R-13 |
+| `vk_texture_upload_bytes` | frame | Texel bytes staged for upload into images | `vk_resources.cpp` | R-13 |
+| `vk_buffer_static_bytes_host_visible` | total | Bytes of the buffers that stopped changing and got memory of their own, where that memory is host-visible (`vmaGetAllocationMemoryProperties`) | `vk_resources.cpp` | R-05 |
+| `vk_cpu_mirror_bytes` | total | The bytes of the CPU copies the backend keeps of GL's buffers, now | `objects.cpp` | R-05 |
+| `vk_buffer_zero_fill_bytes` | frame | CPU buffer-mirror bytes zeroed by `glBufferData` | `objects.cpp` | vk-buffer-direct-fill |
+| `vk_buffer_mirror_restore_bytes` | frame | Discarded CPU buffer-mirror bytes recovered from mapped, staged or device memory | `vk_resources.cpp` | vk-buffer-direct-fill |
 | `vk_gpu_payload_bytes` | frame | Bytes the CPU writes for the GPU-driven instances: each batch's view and instances as `gpu_make_batch` builds them, and the page header, groups, commands and payload `gpu_record` copies into the mapped input page | `gpu_draw.inc` | R-15 |
 | `vk_shader_compiles` | total | glslang runs: each shader checked at `glCompileShader`, each program compiled at `glLinkProgram`, the GPU-driven and material programs | `shader_compiler.cpp` | R-12 |
 | `shader_compile_s` | total | The seconds those runs took | `shader_compiler.cpp` | R-12 (informs) |
-| `pipeline_compile_s` | total | Driver pipeline creation seconds, including overlapping prewarm work | `vkgl_internal.h` | informs |
-| `pipeline_creation_calls` | total | Backend driver creation attempts, including speculative and failed calls | `vkgl_internal.h` | informs |
+| `pipeline_compile_s` | total | Driver pipeline creation seconds, including overlapping prewarm work | `vk_internal.h` | informs |
+| `pipeline_creation_calls` | total | Backend driver creation attempts, including speculative and failed calls | `vk_internal.h` | informs |
 
 The gauges the backend published before (`vk_draws`, `vk_draw_api_calls`, `vk_pipelines_made`,
 `vk_ring_kb`, `vk_uniform_*`, `vk_descriptor_sets`, `vk_gpu_*`, `vk_draw_ms`, `vk_present_ms`,
@@ -200,12 +204,12 @@ The sections, by where they are taken:
 | Where | Sections | GPU time |
 |---|---|---|
 | The frontend (`game/common/frontend.cpp`) | `render`, `swap` | no |
-| `Renderer::render` (`renderer/renderer.cpp`) | `frame clear`, `world depth prepass`, `probe coverage selection`, `world opaque colour`, one per bucket renderer (its name), `texture retire` | the prepass, selection and opaque colour, and each renderer that does not time itself; `frame clear` and `texture retire` are CPU work |
-| GTAO (`enhanced/renderer/gtao.cpp`) | `gtao`, `GTAO depth copy`, `GTAO horizons`, `GTAO filter` | yes, but `gtao` |
-| Early lighting (`enhanced/viewer/early_lighting.cpp`) | `early GI and cascades` | yes |
+| `Renderer::render` (`polaris/core/renderer.cpp`) | `frame clear`, `world depth prepass`, `probe coverage selection`, `world opaque colour`, one per bucket renderer (its name), `texture retire` | the prepass, selection and opaque colour, and each renderer that does not time itself; `frame clear` and `texture retire` are CPU work |
+| GTAO (`polaris/enhanced/renderer/gtao.cpp`) | `gtao`, `GTAO depth copy`, `GTAO horizons`, `GTAO filter` | yes, but `gtao` |
+| Early lighting (`polaris/enhanced/viewer/early_lighting.cpp`) | `early GI and cascades` | yes |
 | `LevelScene` (`scene/level_*`, `scene/shadow_*`) | `shadow atlas`, `sun0 map` to `sun3 map`, `Ratchet shadow`, `shadow clear`, `sky colour`, one per layer | yes, as `OPENRAC_SUN_TIMING_DETAIL` chooses for the cascades |
-| The GPU-driven culling (`renderer/vulkan/draw/gpu_draw.inc`) | `GPU instance visibility` | yes |
-| The Vulkan present (`renderer/vulkan/presentation/vkgl_present.cpp`) | `vulkan present` (acquire, the copy to the screen, submit, present), `vulkan frame wait` (the fence of the frame two back) | no |
+| The GPU-driven culling (`polaris/backends/vulkan/draw/gpu_draw.inc`) | `GPU instance visibility` | yes |
+| The Vulkan present (`polaris/backends/vulkan/presentation/vk_present.cpp`) | `vulkan present` (acquire, the copy to the screen, submit, present), `vulkan frame wait` (the fence of the frame two back) | no |
 
 `frame clear`, `texture retire`, `vulkan present` and `vulkan frame wait` came with R-01; the rest
 were there. Not timed on their own yet, because their files belong to other packages:
@@ -218,8 +222,8 @@ packages.
 
 ## R-01: the counters, the timers and the registry
 
-**What changed.** The registry (`renderer/settings/render_opt.h`, the entry `registry-selftest`), the
-counters of `vkgl::SubmissionCounters` and their gauges, the four CPU sections above and the
+**What changed.** The registry (`polaris/core/settings/render_opt.h`, the entry `registry-selftest`), the
+counters of `vk::SubmissionCounters` and their gauges, the four CPU sections above and the
 timestamp line. No draw, submit or image changes: every count is an add beside the call it counts,
 and the gauges are written only while the debug tools measure.
 
@@ -345,7 +349,7 @@ The camera walks the level's bounds, and 300 of the level's own moby classes wal
 
 ## R-03: no clock per draw, state and binds recorded when they change
 
-**What changed** (`renderer/vulkan/draw/vkgl_draw.cpp`, `vkgl_internal.h`, `vkgl_commands.cpp`):
+**What changed** (`polaris/backends/vulkan/draw/vk_draw.cpp`, `vk_internal.h`, `vk_commands.cpp`):
 
 - `vk-draw-clock`. Every draw read `Clock::now()` twice for `measures.draw_s`. Its only readers are
   the gauges `vk_draw_ms` and `vk_draw_us_each`, published only while `stats::enabled()`, so the
@@ -367,8 +371,8 @@ The camera walks the level's bounds, and 300 of the level's own moby classes wal
 
 ## R-04: an allocation-free draw
 
-**What changed** (`renderer/vulkan/pipelines/vkgl_pipelines.cpp`, `vkgl_draw.cpp`, `vkgl_internal.h`,
-`vkgl_gl.cpp`), all behind `vk-draw-cache`:
+**What changed** (`polaris/backends/vulkan/pipelines/vk_pipelines.cpp`, `vk_draw.cpp`, `vk_internal.h`,
+`objects.cpp`), all behind `vk-draw-cache`:
 
 - **The pipeline lookup.** `pipeline_for` turned its `PipelineKey` (376 bytes) into a
   `std::string` at every draw, one heap allocation, to look it up in an
@@ -393,7 +397,7 @@ still fills its pipeline key and its set's key, and finds them in the tables. Sk
 when no GL setter ran would also need a bump from every input the keys read that no setter
 touches: a buffer's ring slice, a uniform upload, the frame's ring, `glDeleteBuffers` turning an
 input into the default one, a texture specified again with another format, and the indexed
-viewports (set in `vkgl.cpp`, outside R-04's paths). A missed bump draws with a wrong pipeline or
+viewports (set in `vk.cpp`, outside R-04's paths). A missed bump draws with a wrong pipeline or
 a stale set; the allocation the brief targets is gone without that risk. For the same reason the
 per-program sampler list and the vertex-input description are not cached: neither allocated.
 
@@ -401,7 +405,7 @@ per-program sampler list and the vertex-input description are not cached: neithe
 
 **What changed.** A GL buffer filled by `glBufferData` with a static usage (`GL_STATIC_DRAW`,
 `_READ`, `_COPY`) and of 64 KiB or more gets a copy of its own at its first draw
-(`vkgl_resources.cpp`, `make_resident`). Before, it went through the frame's ring for three frames
+(`vk_resources.cpp`, `make_resident`). Before, it went through the frame's ring for three frames
 and then into host-visible memory, which a discrete GPU without resizable BAR reads over the bus
 at each draw. Where the device's largest device-local heap has a mapped memory type (unified
 memory: Apple silicon, integrated GPUs; or resizable BAR), the copy is one mapped allocation
@@ -414,10 +418,10 @@ Once the copy exists, the buffer's CPU copy (its mirror) is let go. Every reader
 
 | Reader | Where | Served by |
 |---|---|---|
-| `glBufferSubData` (the rest of the buffer stays) | `vkgl_gl.cpp` | the read-back; the buffer then leaves the at-once path and takes the three-frame rule, as before |
+| `glBufferSubData` (the rest of the buffer stays) | `objects.cpp` | the read-back; the buffer then leaves the at-once path and takes the three-frame rule, as before |
 | A per-instance attribute, copied into the ring each frame (`persistent = false`) | `resolve` | the read-back |
-| 8-bit indices, widened to 16 bits on the CPU | `vkgl_draw.cpp` | the read-back |
-| A uniform block shorter than its declaration, padded on the CPU (`block_buffer`) | `vkgl_pipelines.cpp` | `glBindBufferBase(GL_UNIFORM_BUFFER)` reads it back and keeps that buffer's mirror for good |
+| 8-bit indices, widened to 16 bits on the CPU | `vk_draw.cpp` | the read-back |
+| A uniform block shorter than its declaration, padded on the CPU (`block_buffer`) | `vk_pipelines.cpp` | `glBindBufferBase(GL_UNIFORM_BUFFER)` reads it back and keeps that buffer's mirror for good |
 | The GPU-driven instances' bounds and payload (`gpu_make_batch`) | `gpu_draw.inc` | not needed: those buffers are drawn per instance and never get a copy of their own, so their mirror stays |
 
 The read-back takes the bytes from mapped memory, or from the staging buffer while the copy it
@@ -431,7 +435,7 @@ path on a mappable device too, wherever the device has device-only memory (Molte
 
 ## R-10: pipelines made ahead on a worker
 
-**What changed** (`renderer/vulkan/pipelines/vkgl_pipelines.cpp`, `vkgl_internal.h`, `vkgl_device.cpp`,
+**What changed** (`polaris/backends/vulkan/pipelines/vk_pipelines.cpp`, `vk_internal.h`, `vk_device.cpp`,
 `pipeline_cache_file.*`, the new `cache_file.*`), behind `pipeline-prewarm`:
 
 - **The manifest.** Every pipeline key the drawing thread makes is recorded with its program's
@@ -442,7 +446,8 @@ path on a mappable device too, wherever the device has device-only memory (Molte
   (`cache_file.h`: magic, length, FNV-1a hash, a temporary file and a rename). Its data says its
   format (`kManifestFormat`, which R-11 raises) and its key size, so another build's manifest is
   dropped whole. Each key carries the runs since one made or used it; a key unused for eight runs
-  (a program no longer built) leaves the manifest, which holds at most 4,096 keys. Another build's
+  (a program no longer built) leaves the manifest, unless the build's seed has it too. The manifest
+  holds at most 4,096 keys. Another build's
   manifest is removed with its cache.
 - **The worker.** When a program links, the manifest's keys of its identity are queued for a
   worker thread (`PipelinePrewarm`, a `JoiningThread` the backend stops and joins first at close).
@@ -454,15 +459,15 @@ path on a mappable device too, wherever the device has device-only memory (Molte
   drawing thread's own compile would have been, plus the one job ahead of it); any other key is
   made as before. Nothing is skipped and no other pipeline stands in. A program's release takes
   its jobs back and waits for the one being made before its modules go.
-- The trigger is the program's link, so the hooks are in `vkgl_gl.cpp` (`link_program`,
+- The trigger is the program's link, so the hooks are in `programs.cpp` (`link_program`,
   `release_program`, one call each), and the tests wait for the worker through
-  `vkgl::wait_for_pipeline_prewarm()` (`vkgl.h`): both outside the package's listed files, for the
+  `vk::wait_for_pipeline_prewarm()` (`vk.h`): both outside the package's listed files, for the
   maintainers to note.
 
 ## R-11: fixed state as dynamic state, shipped off
 
-**What changed** (`renderer/vulkan/pipelines/vkgl_pipelines.cpp`, `vkgl_draw.cpp`, `vkgl_internal.h`,
-`vkgl_device.cpp`, `pipeline_cache_file.h`), behind `vk-extended-dynamic-state`, which ships
+**What changed** (`polaris/backends/vulkan/pipelines/vk_pipelines.cpp`, `vk_draw.cpp`, `vk_internal.h`,
+`vk_device.cpp`, `pipeline_cache_file.h`), behind `vk-extended-dynamic-state`, which ships
 **off**:
 
 - `PipelineKey` holds the cull mode, front face, depth test, depth write, depth compare, stencil
@@ -479,8 +484,8 @@ path on a mappable device too, wherever the device has device-only memory (Molte
 
 ## R-12: SPIR-V kept between runs
 
-**What changed** (`renderer/vulkan/pipelines/shader_compiler.cpp`, the new `spirv_cache_file.*`, two calls in
-`vkgl_device.cpp`), behind `spirv-disk-cache`:
+**What changed** (`polaris/backends/vulkan/pipelines/shader_compiler.cpp`, the new `spirv_cache_file.*`, two calls in
+`vk_device.cpp`), behind `spirv-disk-cache`:
 
 - The open backend keeps a `SpirvCache`: each program `compile_program` made (its SPIR-V and the
   reflection the backend reads, encoded field by field) and each stage `check_stage` found to
@@ -497,8 +502,8 @@ path on a mappable device too, wherever the device has device-only memory (Molte
 
 ## R-14: descriptor sets kept across frames
 
-**What changed** (`renderer/vulkan/pipelines/vkgl_pipelines.cpp`, `vkgl_internal.h`, `vkgl_resources.cpp`,
-one loop in `vkgl_device.cpp`), behind `vk-persistent-descriptors`. Where the bindless material
+**What changed** (`polaris/backends/vulkan/pipelines/vk_pipelines.cpp`, `vk_internal.h`, `vk_resources.cpp`,
+one loop in `vk_device.cpp`), behind `vk-persistent-descriptors`. Where the bindless material
 path is off (older GPUs, Intel Macs, some Android devices; here `--materials off`), every texture
 binding of every frame was a `vkAllocateDescriptorSets` and a `vkUpdateDescriptorSets`, because a
 program's sets were dropped at each new frame: their key named the frame's ring. The uniforms are
@@ -519,7 +524,7 @@ the backend.
 
 ## R-13: a level's textures made at its load
 
-**What changed** (`renderer/texture_pool.*`, `scene/level_renderer.cpp`, `tests/render_fixture.h`):
+**What changed** (`renderer/texture_pool.*`, `polaris/features/scene/level_renderer.cpp`, `tests/render_fixture.h`):
 
 - `texture-prepare`. A texture of the pool was made by the first draw that used it
   (`TexturePool::gl_texture`: `glGenTextures`, `glTexImage2D`, `glGenerateMipmap`, the sampler
@@ -555,7 +560,7 @@ null there. Dynamic rendering fixes a pass's store operations when the pass begi
 renderer says what it no longer needs, so a pass's draws are recorded
 into a secondary command buffer (`main` points at it while the pass is open) and the pass is begun
 in the frame's command buffer when it ends, with its operations chosen then
-(`vkgl_commands.cpp`, `begin_deferred` and `end_deferred`):
+(`vk_commands.cpp`, `begin_deferred` and `end_deferred`):
 
 - an aspect let go since the pass's last draw or clear is stored `DONT_CARE`;
 - an aspect let go outside its pass (after the pass that drew it ended) is loaded `DONT_CARE` by
@@ -563,9 +568,8 @@ in the frame's command buffer when it ends, with its operations chosen then
 - a draw or a clear after the call makes the attachment live again in the same pass, and a copy,
   blit, upload or depth resolve into an image makes it whole, so new data is never dropped.
 
-`renderer/gl/gl.cpp` loads OpenGL ES's optional functions on the Vulkan backend too, so the
-renderer's call at the end of the frame (`renderer.cpp`, the frame's depth and stencil) reaches the
-backend. `renderer/gl/gl.h` does not change. Each pass records one command more
+The renderer's call at the end of the frame (`renderer.cpp`, the frame's depth and stencil) reaches
+the backend through `polaris/gpu`. Each pass records one command more
 (`vkCmdExecuteCommands`, counted as other).
 
 **What each pass reads and keeps.** The passes the synthetic scene's frame runs, from the
@@ -591,18 +595,18 @@ the Mac and `D24_UNORM_S8_UINT` on box1, one image for depth and stencil:
 GTAO's passes and early lighting are compute dispatches and copies, not render passes, so they
 have no attachments here. The present copy reads the frame's colour (R-07).
 The scene renderer owns world and shadow attachments; see its
-[module guide](../../port/scene/README.md#renderer-implementation).
+[module guide](../../port/polaris/features/scene/README.md#renderer-implementation).
 
 ## R-15: static instances resident on the GPU
 
-**What changed** (`renderer/vulkan/draw/gpu_draw.inc`, `vkgl.h`, `vkgl.cpp`, `vkgl_internal.h`,
-`scene/level_instances.cpp`):
+**What changed** (`polaris/backends/vulkan/draw/gpu_draw.inc`, `vk.h`, `vk.cpp`, `vk_internal.h`,
+`polaris/features/scene/level_instances.cpp`):
 
 - `gpu-resident-instances`. For every group of terrain, ties and shrubs and every view (the camera,
   its PVS pass, each shadow view), `gpu_make_batch` copied each instance's 120 bytes of data and 32
   of bounds into the page payload, and `gpu_record` copied the payload again into the mapped input
   page, every frame, though static instances never change after the upload. `build_groups` now
-  registers each static group once (`vkgl::gpu_register_instances`): its candidates, in the
+  registers each static group once (`vk::gpu_register_instances`): its candidates, in the
   culling's 38-word layout, are appended to one array, which the first batch that needs it copies
   into a device-local storage buffer through the ring. A batch of a registered, unchanged buffer
   (its GL version) writes only the view, 58 words, and a group record whose first word carries
@@ -615,12 +619,12 @@ The scene renderer owns world and shadow attachments; see its
   UI bypass and the shadow views' own planes are unchanged: the shader reads the same words from
   another buffer.
 - The instance vertex buffers stay (the CPU path and the per-instance shadow paths draw from them),
-  and so does the AMD persistent-buffer workaround of `vkgl_draw.cpp`.
+  and so does the AMD persistent-buffer workaround of `vk_draw.cpp`.
 
 ## R-18: a static shadow cache, shipped off
 
-**What changed** (`scene/level_renderer.*`, `enhanced/viewer/sun_shadow.h`,
-`tests/render_fixture.h`, `enhanced/tests/sun_shadow_test.cpp`):
+**What changed** (`polaris/features/scene/level_renderer.*`, `polaris/features/scene/sun_shadow.h`,
+`tests/render_fixture.h`, `polaris/enhanced/tests/sun_shadow_test.cpp`):
 
 - `shadow-static-cache`. With Enhanced graphics the shadow atlas (3072 by 3072) is cleared and every
   caster is drawn into the four sun cascades and the hero map each frame. With the entry on,
@@ -701,7 +705,7 @@ four-map merges at 0.613 ms GPU (High) and 0.184 ms (Medium).
 window black and blits the frame's picture into a box of it; the Vulkan backend then copied the
 window, an image of its own, into the swapchain image, flipped. Two full-screen reads and writes
 of the picture each frame. Under `present-single-copy` the blit into the default framebuffer waits
-(`PendingPresent`, `vkgl_gl.cpp`'s `hold_present_copy`) when the pass before it into that
+(`PendingPresent`, `objects.cpp`'s `hold_present_copy`) when the pass before it into that
 framebuffer only cleared its colour and holds nothing yet: that pass is dropped unrecorded and its
 clear colour kept. `present_to_screen` then clears the swapchain image to that colour and blits the
 picture into it with the box turned upside down (`compose_into`). The composition is exact when
@@ -714,7 +718,7 @@ clear, then the blit; `make_present_copy`), and carries on as before:
 
 | What comes after the blit | Where it is caught |
 |---|---|
-| A draw or a clear into the window (ImGui, the debug overlay, the touch overlay, the FPS counter's blit) | the window's image barrier as its pass begins (`barrier()` in `vkgl_commands.cpp`) |
+| A draw or a clear into the window (ImGui, the debug overlay, the touch overlay, the FPS counter's blit) | the window's image barrier as its pass begins (`barrier()` in `vk_commands.cpp`) |
 | `glReadPixels` of the window, a copy or blit from it or into it | the same barrier, to a transfer layout |
 | A draw, a clear, an upload or a blit into the picture | the picture's barrier to any layout but a read |
 | A frame that ends with no screen shown (no window, a minimised one, a lost surface) | `advance()`, as the next frame begins |
@@ -742,19 +746,19 @@ read and write, as before, but the mip chain's, which was transfer to `ALL_COMMA
 
 | Where | Source stages and accesses | Destination stages and accesses | Resource | What it orders |
 |---|---|---|---|---|
-| `barrier()` out of and into a layout (`vkgl_commands.cpp`, `scope_of`), every image transition | the old layout's use: `UNDEFINED` top of pipe, nothing; `TRANSFER_SRC` transfer read; `TRANSFER_DST` transfer write; `SHADER_READ_ONLY` the vertex, fragment and compute shaders' reads; `COLOR_ATTACHMENT` colour output read and write; `DEPTH_STENCIL_ATTACHMENT` early and late tests and colour output, depth read and write and colour write | the new layout's use, the same table | one image, all its levels | the earlier use of the image (a copy, a sampling, a pass's loads, stores and resolves) before its next one, and the layout change between them; a pass into the same layout again still waits for the last pass's writes |
+| `barrier()` out of and into a layout (`vk_commands.cpp`, `scope_of`), every image transition | the old layout's use: `UNDEFINED` top of pipe, nothing; `TRANSFER_SRC` transfer read; `TRANSFER_DST` transfer write; `SHADER_READ_ONLY` the vertex, fragment and compute shaders' reads; `COLOR_ATTACHMENT` colour output read and write; `DEPTH_STENCIL_ATTACHMENT` early and late tests and colour output, depth read and write and colour write | the new layout's use, the same table | one image, all its levels | the earlier use of the image (a copy, a sampling, a pass's loads, stores and resolves) before its next one, and the layout change between them; a pass into the same layout again still waits for the last pass's writes |
 | End of `upload` (`submit`) | transfer and compute shader; transfer write, shader write | draw indirect, vertex input, vertex, fragment and compute shaders, transfer; indirect, index, vertex attribute, uniform and shader reads, shader write, transfer read and write | memory | `upload`'s copies (texture uploads, mip chains, R-05's staging copies) and the culling's dispatches before `main`'s indirect draws, vertex and index fetches, uniform and texel reads, compute and copies |
-| `swapchain_barrier`, `UNDEFINED` to `TRANSFER_DST` (`vkgl_present.cpp`) | transfer; nothing | transfer; transfer write | the swapchain image | the acquire (waited for at the transfer stage) before the clear or blit into the image |
+| `swapchain_barrier`, `UNDEFINED` to `TRANSFER_DST` (`vk_present.cpp`) | transfer; nothing | transfer; transfer write | the swapchain image | the acquire (waited for at the transfer stage) before the clear or blit into the image |
 | `swapchain_barrier`, `TRANSFER_DST` to itself | transfer; transfer write | transfer; transfer write | the swapchain image (or a stand-in) | R-07's clear before the blit that overlaps it |
 | `swapchain_barrier`, `TRANSFER_DST` to `PRESENT_SRC` | transfer; transfer write | bottom of pipe; nothing | the swapchain image | the copy before the present, which the batch's signal semaphore orders for the presentation engine |
-| `generate_mipmaps`' last barrier (`vkgl_resources.cpp`) | transfer; transfer read and write | transfer; transfer read and write | the levels above the last | the chain's blits before the `barrier()` that follows at once and moves every level to be sampled, out of `TRANSFER_DST` at the transfer stage |
-| `glMemoryBarrier` (`vkgl_pipelines.cpp`) | vertex, fragment and compute shaders; shader write | the same shaders, draw indirect, vertex input, transfer; shader and uniform reads, shader write, indirect, vertex attribute, index and transfer reads | memory | compute's writes before whatever reads them next: a shader, a draw's buffers, a copy into an image |
+| `generate_mipmaps`' last barrier (`vk_resources.cpp`) | transfer; transfer read and write | transfer; transfer read and write | the levels above the last | the chain's blits before the `barrier()` that follows at once and moves every level to be sampled, out of `TRANSFER_DST` at the transfer stage |
+| `glMemoryBarrier` (`vk_compute.cpp`) | vertex, fragment and compute shaders; shader write | the same shaders, draw indirect, vertex input, transfer; shader and uniform reads, shader write, indirect, vertex attribute, index and transfer reads | memory | compute's writes before whatever reads them next: a shader, a draw's buffers, a copy into an image |
 | A graph pass's entry (`GraphExecution::Recording::enter`), one command for the whole pass | the union of its transitions' stages; a buffer whose earlier use is not known waits for compute shaders and transfer when it is only read, and for every stage that uses buffers when it is written | the pass's own stages | the pass's images and buffer ranges, and memory when it reads a buffer | every transition of the pass and the barrier that makes earlier buffer writes visible, in one `vkCmdPipelineBarrier` instead of one each |
-| `make_buffer_writes_visible` (`vkgl_commands.cpp`) | compute shader and transfer; shader and transfer writes | the shaders, draw indirect, vertex input, transfer; their reads | memory | every GPU buffer write so far before the read-only buffer imports that carry no barrier of their own |
+| `make_buffer_writes_visible` (`vk_commands.cpp`) | compute shader and transfer; shader and transfer writes | the shaders, draw indirect, vertex input, transfer; their reads | memory | every GPU buffer write so far before the read-only buffer imports that carry no barrier of their own |
 
 The other barriers were narrow already and are unchanged: the GPU-driven culling's
 (`gpu_draw.inc`), `copy_buffer_to_texture`'s and R-05's read-back. `grep ALL_COMMANDS
-port/renderer/vulkan/*.cpp` finds the reference paths only (`vk-tight-sync` off) and one
+port/polaris/backends/vulkan/*.cpp` finds the reference paths only (`vk-tight-sync` off) and one
 case of `scope_of` that no layout the backend uses reaches. An imported image in `GENERAL` whose
 earlier use is not known still waits on every stage (two a frame on Novalis with Enhanced
 graphics); `vk_barrier_all <site> in <section>` says where each such barrier was recorded.
@@ -766,12 +770,12 @@ graphics); `vk_barrier_all <site> in <section>` says where each such barrier was
 - The device is given `VK_KHR_present_id` and `VK_KHR_present_wait` where it offers them and the
   backend has a window, and the FIFO latest-ready present mode (`VK_KHR_` or `VK_EXT_
   present_mode_fifo_latest_ready`). The log says which it got (`vulkan: present ids yes, present
-  waits yes, latest-ready mode no`). `vkgl::Config` has `present_id`, `present_wait` and
+  waits yes, latest-ready mode no`). `vk::Config` has `present_id`, `present_wait` and
   `fifo_latest_ready`, all on, so that a test can open the device without each.
 - Under `present-timing` each present carries an id, counted from 1 for each swapchain.
-  `vkgl::present_timing()` (`vkgl.h`) says whether the device and swapchain support it and when
+  `vk::present_timing()` (`vk.h`) says whether the device and swapchain support it and when
   the most recent present was seen finished, on the steady clock; it polls the wait with no
-  timeout and never blocks. `vkgl::wait_for_present(timeout)` waits at most that long, for a caller
+  timeout and never blocks. `vk::wait_for_present(timeout)` waits at most that long, for a caller
   that sleeps anyway (the frame pacer). The time is when the backend saw the present finished, so
   it is late by at most the time between the poll and the refresh; a pacer that waits on it in its
   sleep sees it within the wait's own latency.
@@ -850,10 +854,138 @@ draw's own CPU cost; the many small effect draws gain the most.
 
 **Equivalence.** `render_equivalence_vulkan` draws the entry on and off, byte for byte.
 
+## texture-identity-cache: picture identities kept
+
+Material rules find a picture by its identity: a SHA-256 of its size and pixels
+(`materials::texture_identity`). Without the cache a load hashes every picture. With it the load
+looks each picture up by a 128-bit XXH3 of the same bytes, in a small file per level folder under
+the cache folder (`texture_identities/`, `polaris/features/scene/texture_identities.h`). Only pictures it does not
+know are hashed. The file is written again only when one was new and hashing took at least 10 ms (a
+smaller write costs more than it saves). The key is the content, so a changed picture is hashed
+again; a damaged file is read as empty.
+
+Measured in the container (rac1 NTSC-U, CPU side of `load_level`, median of three warm runs):
+Novalis 352 to 258 ms, Orxon 298 to 233 ms. The first load with no cache costs the same as
+before. The identities are the same with the entry on and off (all 622 and 429 compared).
+
+The load logs its stage times: `level N: loaded in ... ms (manifest and PVS, models, pictures and
+placements, materials)`, and how many identities came from the cache.
+
+**Equivalence.** `texture_identities` checks the identities against `materials::texture_identity`,
+a changed picture and a damaged file.
+
+## level-read-ahead: models and pictures on several threads
+
+A level load reads some 340 models and 620 pictures. Before, the loading thread parsed and decoded
+them one by one. Now worker threads (`polaris/features/scene/level_read_ahead.h`) read them in the load's own order,
+each model with the pictures it names, and the loading thread takes them. It does the rest as
+before, so the level is the same. The files the old material rules hash are hashed on several
+threads too.
+
+- A file no worker has started on is read by the loading thread, so it never waits for a queue.
+- The workers stop while about 8 MB is read and not taken. That keeps the extra memory small.
+- A mod's file in place of a model is read ahead too. A mod's own classes are read as before.
+
+Measured in the container (4 threads, CPU side of `load_level`, best of 8): Novalis 228 to 176 ms,
+Blarg 268 to 181 ms, level 18 288 to 237 ms. The game's peak memory grew by 5 MB of 425.
+
+**Equivalence.** `level_read_ahead` compares every picture with a plain read, in the load's order
+and backwards.
+
+## vk-material-textures-kept: material textures kept across frames
+
+A material page (`draw/gpu_materials.inc`) binds the bindless textures of its draws. Before, each
+frame emptied its pages and wrote every texture's descriptor again, about 600 a frame in the
+synthetic scene. Now a page keeps its texture slots for its frame slot's next frame, once that
+slot's fence has signalled, and writes only the textures new to it: 604 to 4 descriptor writes a
+frame in `render_bench.py --synthetic`, every other counter the same.
+
+- A slot's key is the image's serial (never given to another image), its view and its sampler. A
+  destroyed texture's slot never matches again, even when a new view gets its handle; the binding
+  is partially bound, so its stale descriptor is never read.
+- A page that runs out of slots forgets those its frame has not used and gives their indices out
+  again, so kept slots never make the frame take another page (an earlier version took two more
+  pages, 9.7 MB, in rac1 Blarg Enhanced).
+
+**Equivalence.** `render_equivalence_vulkan` draws the entry on and off, byte for byte.
+`vulkan_uniform` draws a deleted texture's replacement through a kept page, and three sets of
+textures in turn, each three quarters of a page, with no new page after the first round.
+
+## vk-draw-state-kept: a draw from the last one's state
+
+Most draws differ from the draw before only in their mesh, texture or material. Before, each one
+worked out its target, pipeline, samplers and buffers again. Now a draw keeps them (`KeptDraw`,
+`draw/vk_draw.cpp`), and the next one works out only its indices, its material record and, after a
+texture or uniform change, its samplers and descriptor set. World, shadow, effect and 2D draws all
+use it.
+
+- `draw_state_changes.state` counts every change the kept state could miss. Each call of
+  the interface that changes one adds to it (`draw/gpu_immediate.cpp`, `draw/gpu_resources.cpp`);
+  setting a state to the value it has is no change. The backend's own code adds to it where it opens a pass, changes a target or sets state
+  on its own.
+- Vertex arrays that read the same mesh share a number (`VertexArray::mesh`), so another array of
+  the same buffers keeps the vertex inputs.
+- Draws with writable storage, a compute-written command or 8-bit indices, and every draw after a
+  counted change, take the whole path.
+
+`vk_draws_kept` counts them. In rac1 in the container about 96% of the draws are kept, and the
+backend's draw time a frame fell by about a quarter:
+
+| Level | Classic | Enhanced |
+| --- | --- | --- |
+| Novalis | 0.77 to 0.57 ms | 2.17 to 1.61 ms |
+| Blarg | 0.35 to 0.25 ms | 1.19 to 0.90 ms |
+
+**Equivalence.** `render_equivalence_vulkan` draws the entry on and off, byte for byte.
+
+## vk-settled-textures: no reads declared for plain textures
+
+A colour pass declared a read of every texture its materials use, each frame, so that the graph
+could order the read after a writer. A level's textures have no writer after their upload. Now such
+a texture is settled (`image_settled`, `graph/graph_states.cpp`) and needs no declaration.
+
+- `Image::pass_written` marks an image a pass has drawn into or a graph imported for writing. It is
+  never settled, so shadow maps, copies of the frame and lighting outputs keep their declarations.
+- An upload in the middle of a level leaves the image in a transfer state, so its next read is
+  declared and gets its barrier. After that it is settled again.
+
+**Equivalence.** `render_equivalence_vulkan` draws the entry on and off, byte for byte.
+
+## pipeline-seed: pipeline keys built in
+
+`pipeline-prewarm` makes ahead only the keys this machine saved on an earlier run, so a first run
+still compiles pipelines as it draws. The seed is a manifest made from the project's own runs
+(`port/tools/pipeline_seed`), built into the program from
+`polaris/backends/vulkan/pipelines/pipeline_seed.manifest` (no file: no seed). At start the backend adds
+its keys after the local ones, with the depth and stencil formats this device chose, leaving out a
+key whose fixed-state mode or colour format is not this device's. A seed key joins this machine's
+own keys at its first draw. One made but never drawn is only marked in the manifest: the driver's cache holds it, so later runs do not
+make it again and spend no memory on it. The first run lets it go too, 1,800 frames after it was
+made (`release_undrawn_seed`). A key whose program is not in this build (another shader
+source) never matches a link, so it costs nothing.
+
+With Enhanced graphics the first start makes all of it, before the first level
+(`polaris/enhanced/renderer/programs_ahead.h`). The recipes that fill the shader package name every
+program there is; the backend links those the seed has keys of and lets the others go. The programs
+then wait for the levels that draw with them (`vk-program-keep`). So the player waits once, behind
+the shader screen, and not at each new level. A change of the driver empties its cache, so the next
+start does it again. Later loads only read the driver's cache, behind the load's own picture; the
+screen comes back only for a wait of over 3 seconds, as after new settings.
+
+The log says `vulkan: N pipeline keys from the build's seed`.
+
+Measured (RTX PC, empty game and driver caches, the longest frame of the level): Novalis Enhanced
+15,734 to 127 ms, Blarg Enhanced 24,093 to 133 ms, Oozla Enhanced 15,927 to 185 ms. The first start
+holds 48 to 243 MB more memory at its peak, as more pipelines are made at once. The seed has rac1's
+and rac2's scorecard routes from one PC; make it again after a shader change.
+
+**Equivalence.** It only changes when a pipeline is made, not which one: `pipeline_cache_file`
+reads a manifest from its bytes as from a file.
+
 ## vk-pipeline-library: pipelines linked from parts
 
 Before, the first draw of a new state compiled a whole pipeline mid-frame (tens of ms on desktop
-drivers). Now it works like DXVK (`vkgl_pipelines.cpp`, `vkgl_device.cpp`):
+drivers). Now it works like DXVK (`vk_pipelines.cpp`, `vk_device.cpp`):
 
 - A pipeline is built from four parts: vertex input, pre-raster (vertex shader), fragment
   (fragment shader, depth) and output (blend, formats). Fixed state is dynamic, so a program
@@ -862,7 +994,12 @@ drivers). Now it works like DXVK (`vkgl_pipelines.cpp`, `vkgl_device.cpp`):
   is created with its own state only and null pointers for the rest. NVIDIA's driver took the
   vertex input given to a shared output part into every pipeline linked with it, which drew the
   wrong vertices (six Vulkan tests on a GTX 1070; llvmpipe ignores it).
-- When a program links, the workers compile its two shader parts behind the loading screen.
+- When a program links, the workers compile its two shader parts behind the loading screen, before
+  anything else. The keys of the manifest add the vertex parts they need: a shadow's depth is
+  clamped, and its atlas has five viewports. Made at the first shadow, one took 150 to 230 ms.
+- A program with feature modes has one pair of parts for all of them: the parts read the modes
+  from uniforms (`openrac_live_*`, `mode_shader_sources.h`), so a new effect is only linked too.
+  Its whole pipeline has the modes as constants and is made next, during play as well.
 - A draw with a new key links the parts at once (fast linking, under 1 ms). A worker then builds
   the optimised whole pipeline, and the next frame swaps it in (`collect_prewarm`). The key goes
   into the manifest, so the next run builds it whole ahead.
@@ -875,30 +1012,23 @@ drivers). Now it works like DXVK (`vkgl_pipelines.cpp`, `vkgl_device.cpp`):
 
 ## Pipelines behind the loading screen
 
-The pre-warm now runs one to four workers (half the CPU threads), and a level load ends with
-`vkgl::finish_pipelines()` (`game/common/frontend/world.cpp`), which waits for the queue. So the
+The pre-warm now runs one to eight workers (half the CPU threads). While the whole game's programs
+are made it runs more: all threads but two, up to 16. A level load ends with
+`vk::finish_pipelines()` (`game/common/frontend/world.cpp`), which waits for the queue. Where
+pipelines are linked from parts it waits for the parts, and for the whole pipelines a quarter of a
+second at most: a first run with the seed's keys no longer stops for them. Enhanced waits for all of
+it, then draws the level's first picture unseen, so that every pass has its programs and pipelines
+before the player sees one (`frontend/prepare_draws.cpp`). When that takes over half a second, a
+screen in the game's style shows how far it is. Classic never shows it: the programs only
+Enhanced draws with (`gpu::ProgramUse`) are not made ahead until it is turned on. So the
 pipelines from earlier runs are built during the loading screen, not in the first frames. The
 manifest and pipeline cache are saved on a background thread at each load and every two minutes,
 so a crash or a kill from the launcher no longer loses them.
 
-## OpenGL's states behind the loading screen
-
-A GL driver silently recompiles a program the first time it is drawn with new state that changes
-its machine code: target formats and samples, blend, colour mask, vertex formats. Program
-binaries (`program_cache.h`) do not cover this.
-
-`renderer/gl/gl_warmup.cpp` wraps the draw and state calls. A draw in a new state is saved with its
-program's sources (`program_cache::Key`) to `<cache>/gl_states/<driver>.bin`. A known state costs
-one compare. States not seen for eight runs are dropped.
-
-At each level load, `gl_warmup::warm()` draws each saved state once: one empty triangle into a
-private 4x4 target with the same formats. It then restores all GL state it changed. The game's
-own targets are never touched. Programs not built by `Shader::build` are skipped.
-
 ## fsr-motion-batch: object motion in batches
 
 From PR #47, enhanced Vulkan with FSR only. FSR's object-motion pass
-([port/enhanced/fsr3/README.md](../../port/enhanced/fsr3/README.md)) uploads each frame's current
+([port/polaris/enhanced/fsr3/README.md](../../port/polaris/enhanced/fsr3/README.md)) uploads each frame's current
 and previous poses into one buffer and instances consecutive objects that share a geometry and a
 material run (`scene::MotionSubmission::Batched`). Off, it draws each object on its own
 (`MotionSubmission::Individual`) with the same pose history, depth and alpha coverage; this was
@@ -959,8 +1089,7 @@ reset. Neither changes the temporal endpoints used by object motion.
 
 ## Water solver and effect geometry
 
-`water-step-barriers` records one dependency between adjacent solver substeps. Read/write ordering
-and simulated time remain unchanged. `water-mesh-reuse` caches immutable rest-height candidates
+`water-mesh-reuse` caches immutable rest-height candidates
 and subdivision plans; live Z, UVs and colours remain live. Cache identity includes every input
 that determines topology, and invalidation retains the original mesh path.
 
@@ -1047,7 +1176,7 @@ constants. Water uses this for `water_first_triangle`; changing it no longer dir
 uniform block. Commands capture its value, and indirect batch identity includes its bits.
 There is no extra vertex stream or GPU allocation. Arrays, other types, shared-stage uniforms,
 native compute/material programs and failed optional compilation retain the original uniform.
-OpenGL reads the ordinary declaration. Restart or reload programs when switching the option.
+Restart when switching the option.
 
 ## Validation and measured scope
 
@@ -1075,14 +1204,14 @@ the last 100 complete frame windows before taking the median; nested scopes must
 Raw clocks vary: receiver setup improved in three raw pairs and all five shadow-normalized
 pairs, while the separate integer improved in four raw pairs. Total effects CPU was essentially
 unchanged. These support pass-specific savings, not an overall FPS promise. Other levels,
-GPUs and drivers can differ. Native Windows Vulkan was exercised; Android/macOS hardware and
-OpenGL execution require their own validation.
+GPUs and drivers can differ. Native Windows Vulkan was exercised; Android and macOS hardware
+require their own validation.
 
 ## Tile-based GPUs
 
 Phone GPUs (Arm Mali, Qualcomm Adreno, Apple, Imagination) bin each pass's geometry and keep its
 attachments in tile memory; what they pay for is vertex binning and the bytes a pass loads from
-and stores to memory, not the pixels it shades. `vkgl::tile_based()` says whether the device is
+and stores to memory, not the pixels it shades. `vk::tile_based()` says whether the device is
 one: the vendor ID decides, and `OPENRAC_TILE_BASED=1` or `0` overrides it, so a desktop GPU can
 run the same paths. The capture report's `gpu passes` line records it.
 
@@ -1117,7 +1246,7 @@ run the same paths. The capture report's `gpu passes` line records it.
   draw, so the pass does not load them. Byte-identical; the equivalence test's poison mode
   checks that nothing reads what was let go.
 - **Arm ASR.** On a Qualcomm (Snapdragon) GPU the temporal module upscales with Arm Accuracy Super
-  Resolution (`port/enhanced/asr/README.md`), whose fragment passes suit these GPUs better than
+  Resolution (`port/polaris/enhanced/asr/README.md`), whose fragment passes suit these GPUs better than
   FSR 3.1's compute passes. `OPENRAC_TEMPORAL_UPSCALER=asr` or `fsr3` chooses either one on any
   GPU; the capture report's `enhanced` line names the one in use.
 - **Pass timing.** Timestamps written inside an open render pass on a tile-based GPU measure
@@ -1147,8 +1276,7 @@ cascades and unfitted caster bounds change the shadows' pixels (`sun_shadow_vulk
 
 Vulkan declares dependencies for shadow caches and combination, surface depth/normals,
 GTAO, tiled lighting and probes, water, world colour and temporal processing.
-The graph is the only Vulkan recording path for these passes. OpenGL retains its
-compatibility path. Hi-Z remains optional and defaults off.
+The graph is the only recording path for these passes. Hi-Z remains optional and defaults off.
 
 Compatible work shares a compiled plan. Native SDK dispatches execute before their
 success/failure decision is consumed; SDK-private histories and barriers stay opaque.
@@ -1157,7 +1285,7 @@ explicit boundaries and existing queue submissions.
 
 `surface_chain`, `sky_chain`, `colour_graph`, `shadow_graph` and `temporal_graph`
 check output, ordering, partial preservation and rejection before GPU execution.
-`vkgl::submission_counters().surface_chains` counts completed shared sections.
+`vk::submission_counters().surface_chains` counts completed shared sections.
 The graph changes dependency planning, not shader algorithms or render resolution.
 
 Shader specialisation is unconditional: the former `shader-variants` registry switch and
@@ -1250,12 +1378,12 @@ are keyed by it. So every load made all pipelines again: on the title screen, on
 planet and on the planet itself. With Enhanced graphics the shaders are large, and a phone's driver
 takes about 150 ms for each pipeline it has not cached.
 
-With the entry on, the game asks the backend to keep programs (`vkgl::keep_programs`). A deleted
+With the entry on, the game asks the backend to keep programs (`vk::keep_programs`). A deleted
 program's modules, layouts, pipelines and parts wait in a pool of up to 128. A link whose SPIR-V,
 layout and descriptor types match takes them and renames their keys to its serial. Uniform values
-and descriptor sets are never kept: the new program starts from zero, as OpenGL asks. The pre-warm
+and descriptor sets are never kept: the new program starts from zero. The pre-warm
 then queues only what the program still misses. The oldest kept program is destroyed when the pool
-is full. The tests' own retention (`vkgl::test_reuse_programs`) shares the pool and is unchanged.
+is full. The tests' own retention (`vk::test_reuse_programs`) shares the pool and is unchanged.
 
 Measured in the cloud container (software Vulkan, Enhanced graphics, Low), pipelines and parts made
 at a level's load:
@@ -1271,8 +1399,8 @@ objects. Its test is `render_equivalence_support`.
 
 ## Shader feature variants
 
-OpenGL, OpenGL ES and Vulkan graphics fix all feature modes named by their shaders in
-`// openrac_mode: name name ...` comments. In Vulkan, these scalar integer declarations become
+The renderer fixes all feature modes named by its shaders in
+`// openrac_mode: name name ...` comments. These scalar integer declarations become
 specialisation constants at link time:
 
 ```glsl
@@ -1288,30 +1416,8 @@ An unseen variant is compiled for its first draw, which can stall that frame. It
 recorded in the manifest, so later runs prewarm the observed variants behind the loading screen.
 Programs with modes never prewarm unspecialised shader library parts. A failed variant link
 reports its compiler error instead of compiling an all-features shader. Programs with no modes
-have one shader variant. MoltenVK receives the same specialisation constants as other Vulkan
-drivers; `OPENRAC_GL_API=metal` selects this Vulkan path.
+have one shader variant. MoltenVK receives the same specialisation constants as other drivers.
 
 `vulkan_uniform` checks exact pixels, values beyond the former four-value limit, `INT_MAX` and
 reuse across frames. `vulkan_prewarm` checks cold and warm contexts with and without graphics
 pipeline libraries.
-
-On native OpenGL and ES, `shader_variants` replaces the same marked declarations with GLSL
-`const int` values before the driver sees any source. The initial zero-valued program is an exact
-variant. Feature setters update CPU values; the next draw or dispatch binds the exact native
-program. Logical uniform and block locations remain stable, and ordinary runtime values are
-replayed when a variant changes. Partial array writes preserve untouched elements. World instancing
-uses the same hooks. Compute programs can declare feature modes through the same marker.
-
-Observed GL feature combinations are saved beside the driver's program binaries and compiled
-or loaded when the shader is rebuilt. Warm-up replays the observed sampler and block bindings
-even before the renderer first sets them, and restores native values after drawing.
-A failed cached variant is skipped during warm-up
-and retried if a draw requests it. If the requested exact variant fails, the draw is skipped.
-Binary caching can be disabled without disabling exact variants.
-An individual native program cannot be hot-reloaded independently of its feature group; feature
-shader source changes require a rebuild. Programs without feature modes keep ordinary hot reload.
-
-`gl_shader_variants` and `gl_shader_variants_es` check constant-only driver reflection, values
-beyond four combinations, `INT_MAX`, matrix and array replay, uniform block bindings, world
-instancing, compute dispatch, state warm-up and loading observed combinations from the cache.
-macOS OpenGL 4.1 skips the compute portion; MoltenVK uses the Vulkan tests instead.

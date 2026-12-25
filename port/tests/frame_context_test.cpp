@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <exception>
 
-#include "renderer/graph/frame_context.h"
+#include "polaris/core/graph/frame_context.h"
 #include "tests/check.h"
 
 namespace {

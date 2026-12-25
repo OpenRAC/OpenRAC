@@ -72,7 +72,7 @@ openrac-enhanced-baker --calculate-mesh-emission LEVEL_DIR > mesh-emission.gener
 The calculator ignores stored mesh RGB values. Migrated exports must still have the original
 geometry, textures and source emission settings.
 
-Tracked profiles live in `enhanced/lighting/profiles/<game[-version]>/[level_NN/]material-overrides.json`.
+Tracked profiles live in `polaris/enhanced/lighting/profiles/<game[-version]>/[level_NN/]material-overrides.json`.
 Export/bake preparation writes separate `materials/shared`, `materials/version` and `materials/level`
 catalogs inside each level. User edits save to the highest-priority mod/override/level root catalog;
 export never overwrites that file. A parent-folder catalog supplies user defaults across levels.

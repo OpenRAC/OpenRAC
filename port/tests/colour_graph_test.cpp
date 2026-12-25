@@ -14,17 +14,17 @@
 #include <utility>
 #include <vector>
 
-#include "renderer/frame/colour_graph.h"
-#include "renderer/frame/surface_chain.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/gl/shader.h"
-#include "renderer/renderer.h"
-#include "renderer/settings/render_opt.h"
-#include "renderer/vulkan/diagnostics/frame_capture.h"
-#include "renderer/vulkan/graph/graph_execution.h"
-#include "renderer/vulkan/vkgl.h"
+#include "polaris/backends/vulkan/diagnostics/frame_capture.h"
+#include "polaris/backends/vulkan/graph/graph_execution.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/frame/colour_graph.h"
+#include "polaris/core/frame/surface_chain.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/renderer.h"
+#include "polaris/core/settings/render_opt.h"
+#include "polaris/core/shader.h"
 #include "tests/check.h"
+#include "tests/gl_calls/gl_calls.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 
@@ -101,7 +101,6 @@ void Fixture::resize(int side, int samples) {
 }
 
 std::vector<std::uint8_t> Fixture::render() {
-    CHECK(renderer::colour_graph_enabled());
     const int side = source.width();
     const renderer::RenderTarget target{source.id(), side, side};
 
@@ -245,7 +244,7 @@ unsigned make_mip_texture() {
 // Checks that one graph pass captures `texture`'s whole mip chain for both graphics stages and
 // samples mip one (white) into the fixture's output.
 void check_mip_capture(Fixture& fixture, unsigned texture) {
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
     graph::Pass pass{"graphics mips"};
 
     const auto explicit_read = execution.read_image(
@@ -263,7 +262,7 @@ void check_mip_capture(Fixture& fixture, unsigned texture) {
         "mip sampling output",
         fixture.output.id(),
         graph::Aspect::Colour,
-        vkgl::InitialContents::Discard
+        vk::InitialContents::Discard
     );
     CHECK(output);
     pass.images.push_back(
@@ -388,7 +387,7 @@ void main(){colour=tint+sample_colour;}
     glUniformBlockBinding(shader.id(), glGetUniformBlockIndex(shader.id(), "Inputs"), 3);
     glBindBufferBase(kUniformBuffer, 3, buffers[0]);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, buffers[1]);
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
     graph::Pass pass{"graphics buffers"};
 
     CHECK(execution.capture_graphics_reads(pass));
@@ -499,14 +498,14 @@ void test_snapshot_chain(Fixture& fixture, test::GlContext& context) {
         fixture.resize(samples == 1 ? 7 : 11, samples);
         const auto reference = snapshot_chain(fixture);
 
-        CHECK(vkgl::capture_frame_graph());
-        const auto before = vkgl::submission_counters();
+        CHECK(vk::capture_frame_graph());
+        const auto before = vk::submission_counters();
 
         CHECK(snapshot_chain(fixture, true) == reference);
-        CHECK(vkgl::submission_counters().surface_chains == before.surface_chains + 1);
+        CHECK(vk::submission_counters().surface_chains == before.surface_chains + 1);
         fixture.output.blit_to(0, 64, 64);
         context.window().swap();
-        const auto description = vkgl::frame_graph_description();
+        const auto description = vk::frame_graph_description();
 
         CHECK(description);
 
@@ -650,6 +649,7 @@ void main() { colour = mode == 1 ? vec4(1,0,0,1) : vec4(0,1,0,1); }
 )";
     renderer::Shader shader;
     std::string error;
+
     CHECK(shader.build("prepared raster modes", kVertex, fragment, error));
     fixture.resize(8, 1);
     glBindFramebuffer(GL_FRAMEBUFFER, fixture.output.id());
@@ -668,7 +668,7 @@ void main() { colour = mode == 1 ? vec4(1,0,0,1) : vec4(0,1,0,1); }
             glScissor((mode - 1) * 4, 0, 4, 8);
             glUniform1i(shader.uniform("mode"), mode);
 
-            vkgl::GraphExecution execution;
+            vk::GraphExecution execution;
             auto pass = execution.make_pass("prepared raster mode");
             const auto colour = execution.import_attachment(
                 "prepared raster output", fixture.output.id(), graph::Aspect::Colour
@@ -689,9 +689,12 @@ void main() { colour = mode == 1 ? vec4(1,0,0,1) : vec4(0,1,0,1); }
     glDisable(GL_SCISSOR_TEST);
 
     const auto pixels = fixture.output.read_rgba();
+
     CHECK(pixels.size() == 8 * 8 * 4);
+
     for (std::size_t i = 0; i + 3 < pixels.size(); i += 4) {
         const bool red = (i / 4) % 8 < 4;
+
         CHECK(pixels[i] == (red ? 255 : 0));
         CHECK(pixels[i + 1] == (red ? 0 : 255));
         CHECK(pixels[i + 2] == 0);
@@ -706,8 +709,6 @@ void test_graph_is_required(Fixture& fixture) {
         renderer::render_opt::set(entry.opt, false);
     }
 
-    CHECK(renderer::colour_graph_enabled());
-    CHECK(renderer::surface_chain_enabled());
     test_snapshot_alias(fixture);
     test_colour_feedback(fixture);
     renderer::render_opt::reset();
@@ -722,7 +723,7 @@ int main() {
         std::string error;
 
         // A host without Vulkan cannot execute the native dependency regression.
-        if (!context.open(error) || !vkgl::active()) {
+        if (!context.open(error) || !vk::active()) {
             return test::kSkip;
         }
 
@@ -737,7 +738,7 @@ int main() {
         test_ordered_blending(fixture);
         test_prepared_raster_modes(fixture);
         test_graph_is_required(fixture);
-        CHECK(vkgl::submission_counters().validation_errors == 0);
+        CHECK(vk::submission_counters().validation_errors == 0);
         return test::result();
     } catch (const std::exception& failure) {
         std::fprintf(stderr, "colour graph: %s\n", failure.what());

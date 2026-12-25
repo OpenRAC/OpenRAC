@@ -206,8 +206,8 @@ class PathsTests(TempDir):
 # the editor imports nothing of tools/ but the package, and its port.py keeps its name beside
 # tools/port.py because a script's own folder comes before tools/ on the path
 # (test_the_editor_runs_from_the_launchers_bundled_copy).
-BOOTSTRAPPED = ("port/tools", "port/enhanced/tools/baker", "extractor")
-NAMES_CHECKED = ("port/tools", "port/enhanced/tools/baker")
+BOOTSTRAPPED = ("port/tools", "port/polaris/enhanced/tools/baker", "extractor")
+NAMES_CHECKED = ("port/tools", "port/polaris/enhanced/tools/baker")
 
 
 class BootstrapTests(TempDir):
@@ -222,7 +222,7 @@ class BootstrapTests(TempDir):
         (top / marker).write_text("")
         shutil.copytree(ROOT / paths.PACKAGE_DIR, top / paths.PACKAGE_DIR,
                         ignore=shutil.ignore_patterns("__pycache__"))
-        script = top / "port/enhanced/tools/baker/probe.py"
+        script = top / "port/polaris/enhanced/tools/baker/probe.py"
         script.parent.mkdir(parents=True)
         script.write_text("import sys\nfrom pathlib import Path\n" + paths.BOOTSTRAP + "\n"
                           "from openrac_common import paths\n"
@@ -230,7 +230,7 @@ class BootstrapTests(TempDir):
         return top
 
     def run_script(self, top: Path) -> list[Path]:
-        done = subprocess.run([sys.executable, "-E", str(top / "port/enhanced/tools/baker/probe.py")],
+        done = subprocess.run([sys.executable, "-E", str(top / "port/polaris/enhanced/tools/baker/probe.py")],
                               cwd=self.dir, capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
         return [Path(line) for line in done.stdout.splitlines()]

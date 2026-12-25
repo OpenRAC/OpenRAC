@@ -47,22 +47,20 @@
 #include "openrac/game_host.h"
 #include "platform/input.h"
 #include "platform/shortcut_keys.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/features/scene/screenshot.h"
+#include "polaris/features/ui/backdrop_blur.h"
+#include "polaris/features/ui/imgui_draw.h"
+#include "polaris/features/ui/logo.h"
+#include "polaris/features/ui/menu_icons.h"
+#include "polaris/features/ui/photo_look.h"
+#include "polaris/gpu/draw_state.h"
+#include "polaris/gpu/framebuffer.h"
+#include "polaris/gpu/stats.h"
+#include "polaris/gpu/target.h"
 #include "program/control.h"
 #include "program/file_places.h"
-#include "renderer/frame/colour_transfer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/gl/gl_stats.h"
-#include "renderer/ui/backdrop_blur.h"
-#include "renderer/ui/imgui_gl.h"
-#include "renderer/ui/logo.h"
-#include "renderer/ui/menu_icons.h"
-#include "renderer/ui/photo_look.h"
-#include "scene/screenshot.h"
 #include "settings.h"
-
-#if defined(OPENRAC_VULKAN)
-#include "renderer/vulkan/vkgl.h"
-#endif
 
 namespace openrac::frontend::debug_overlay {
 
@@ -274,9 +272,6 @@ void configure() {
         s.held_frames = colon != nullptr ? std::atoi(colon + 1) : 0;
     }
 
-    // OPENRAC_SHADER_RELOAD=TICK: every shader program is read again from its files at that tick
-    // (what the Shaders section's button does), with the result in the log.
-    s.reload_at = env::integer(env::Var::ShaderReload, s.reload_at);
     // OPENRAC_TIME_SCALE=X: the game's speed (0.25: quarter speed), from 1/64 to 1.
     {
         // Unset reads as 0, which, as any value not above 0, leaves the speed as it is.
@@ -309,6 +304,21 @@ float window_ui_scale(SDL_Window* window) {
         kDesktop,
         settings::get().menu_size
     );
+}
+
+// The scale for a screen that fills the window. A phone is held close and its pixels are small, so
+// its texts are never smaller than its menu's.
+float window_screen_scale(SDL_Window* window) {
+    int width = 0;
+    int height = 0;
+
+    SDL_GetWindowSize(window, &width, &height);
+#if defined(__ANDROID__)
+    const float least = window_ui_scale(window);
+#else
+    constexpr float least = 1.0f;
+#endif
+    return full_screen_scale(static_cast<float>(width), static_cast<float>(height), least);
 }
 
 // The overlay's windows (the panel, Enhanced Settings, the inspectors) in the
@@ -633,16 +643,11 @@ bool initialise(SDL_Window* window) {
     add_logo();
     std::string error;
     bool started = false;
-    const SDL_GLContext context = SDL_GL_GetCurrentContext();
+    const bool platform_ready = ImGui_ImplSDL3_InitForOther(window);
 
-    // ImGui's SDL side starts for OpenGL when a GL context is current, else for other renderers.
-    const bool platform_ready = context ? ImGui_ImplSDL3_InitForOpenGL(window, context)
-                                        : ImGui_ImplSDL3_InitForOther(window);
-
-    // All backends use the same renderer-owned graph passes for ImGui draw data.
     // run_graphics runs the job on the graphics owner before it returns.
     if (platform_ready) {
-        run_graphics([&] { started = renderer::ui::imgui_gl::init(error); });
+        run_graphics([&] { started = renderer::ui::imgui_draw::init(error); });
     }
 
     // The controllers reach ImGui through feed_gamepads, not the backend.
@@ -669,11 +674,10 @@ bool initialise(SDL_Window* window) {
     return true;
 }
 
-// The window moved to another display, or the display changed its mode or scale: the style, the
-// font and the logo again at the new scale, and the font's texture with them.
-void follow_scale(SDL_Window* window) {
-    const float scale = window_ui_scale(window);
-
+// Makes the style, the font and the logo again when `scale` is a new one, and the font's texture
+// with them: the window moved to another display, the display changed its mode or scale, or a screen
+// that fills the window came or went.
+void follow_scale(float scale) {
     // A change under a hundredth keeps the style and spares the font's rebuild.
     if (std::abs(scale - s.ui_scale) < 0.01f) {
         return;
@@ -684,7 +688,7 @@ void follow_scale(SDL_Window* window) {
     style_and_font();
     add_logo();
     // run_graphics runs the reload on the graphics owner before it returns.
-    run_graphics([] { renderer::ui::imgui_gl::reload_font(); });
+    run_graphics([] { renderer::ui::imgui_draw::reload_font(); });
 }
 
 // ---- The panel ----
@@ -963,7 +967,11 @@ std::vector<std::uint8_t> read_window(int width, int height) {
     // Four bytes a pixel, RGBA. run_graphics runs the read on the graphics owner before it returns.
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * height * 4);
 
-    run_graphics([&] { renderer::read_colour(0, width, height, pixels); });
+    run_graphics([&] {
+        renderer::gpu::read(
+            0, {.width = width, .height = height}, std::as_writable_bytes(std::span(pixels))
+        );
+    });
     // OpenGL's first row is the bottom one.
     std::vector<std::uint8_t> flipped(pixels.size());
     const std::size_t stride = static_cast<std::size_t>(width) * 4;
@@ -1623,6 +1631,7 @@ bool overlay_keeps(const SDL_Event& e) {
 bool event(const SDL_Event& e) {
     configure();
     release_scripted_pointer(e);
+
     if (chat_event(e)) {
         return true;
     }
@@ -1679,7 +1688,7 @@ bool event(const SDL_Event& e) {
 namespace {
 
 // Does what the environment asked for at tick `tick_number`, each once: the panel shown at the start,
-// the menu opened (OPENRAC_MENU), the game paused, the shaders read again.
+// the menu opened (OPENRAC_MENU), the game paused.
 void scripted_at(std::uint64_t tick_number) {
     // A show asked for at the start happens at the first tick.
     if (s.wanted && !s.visible) {
@@ -1698,18 +1707,6 @@ void scripted_at(std::uint64_t tick_number) {
         s.paused = true;
         s.pause_at = -1;
         log::info("debug overlay: paused at tick {}", tick_number);
-    }
-
-    // OPENRAC_SHADER_RELOAD reads the shaders again at its tick, once.
-    if (s.reload_at >= 0 && tick_number == static_cast<std::uint64_t>(s.reload_at)) {
-        s.reload_at = -1;
-        std::string message;
-        const int done = renderer::gl_stats::reload_all(shader_root(), message);
-
-        // The reload's details, if any, go on a second line.
-        s.message =
-            std::format("{} programs reloaded{}", done, message.empty() ? "" : "\n" + message);
-        log::info("debug overlay: {}", s.message);
     }
 }
 
@@ -1788,7 +1785,6 @@ void begin(bool first, bool held, float alpha, std::uint64_t tick_number) {
 }
 
 void before_render(renderer::Renderer* renderer, std::uint64_t frame) {
-    using namespace openrac::gl;
     // OPENRAC_HIDE_PASSES_EVERY=N: the passes are hidden in every other N frames only, so a place
     // the hero is held at is shot with them and without them in one run (port/tools/regress/
     // survey.py). `frame` is the tick's window frame, the trace's and OPENRAC_SHOT's number.
@@ -1825,7 +1821,7 @@ void before_render(renderer::Renderer* renderer, std::uint64_t frame) {
 
     // Wireframe shows only with the panel; draw_prepared sets fill back after the frame.
     if (s.wireframe && s.visible) {
-        glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+        renderer::gpu::set_wireframe(true);
         s.wireframe_set = true;
     }
 
@@ -1834,9 +1830,9 @@ void before_render(renderer::Renderer* renderer, std::uint64_t frame) {
 
 namespace {
 
-// Starts ImGui's frame: the processor's load, the navigation and cursor flags, the scale, the
+// Starts ImGui's frame, drawn at `scale`: the processor's load, the navigation and cursor flags, the
 // clock, the gamepads and the scripted pointer.
-void begin_ui_frame(const Shown& shown) {
+void begin_ui_frame(float scale) {
     // The processor's load, each half second.
     if (const stats::Frame* f = stats::history(0);
         s.visible && f != nullptr && f->start_s - s.cpu_wall >= 0.5) {
@@ -1862,7 +1858,7 @@ void begin_ui_frame(const Shown& shown) {
         io.ConfigFlags = wants_cursor() ? io.ConfigFlags & ~ImGuiConfigFlags_NoMouseCursorChange
                                         : io.ConfigFlags | ImGuiConfigFlags_NoMouseCursorChange;
     }
-    follow_scale(shown.window);
+    follow_scale(scale);
     ImGui_ImplSDL3_NewFrame();
 
     // After frames it skipped, ImGui's clock holds the whole gap: a menu opening then would end
@@ -1890,20 +1886,12 @@ void draw_panel(const Shown& shown) {
 
 // Draws ImGui's draw data into the bound frame buffer, then resets the bind counters.
 void render_ui(const ImDrawData* data) {
-#if defined(OPENRAC_VULKAN)
     // The overlay needs no depth. Adreno could not draw it with the default depth image at 2x MSAA.
-    if (gl::is_vulkan()) {
-        vkgl::default_framebuffer_depth(false);
-    }
-#endif
-    renderer::ui::imgui_gl::render(data);
-#if defined(OPENRAC_VULKAN)
+    vk::default_framebuffer_depth(false);
+    renderer::ui::imgui_draw::render(data);
     // The game's frames need the depth image back.
-    if (gl::is_vulkan()) {
-        vkgl::default_framebuffer_depth(true);
-    }
-#endif
-    renderer::gl_stats::reset_binds();
+    vk::default_framebuffer_depth(true);
+    renderer::gpu::stats::reset_binds();
 }
 
 }  // namespace
@@ -1922,7 +1910,7 @@ std::shared_ptr<const ImDrawData> prepare(const Shown& shown) {
     const stats::Scope scope("overlay");
 
     s.window = shown.window;
-    begin_ui_frame(shown);
+    begin_ui_frame(window_ui_scale(shown.window));
     controls_frame();
     draw_panel(shown);
     menu_sounds_frame();
@@ -1936,24 +1924,20 @@ std::shared_ptr<const ImDrawData> prepare(const Shown& shown) {
     ImGui::Render();
 
     // The panel uses the overlay's font atlas, which stays live until the queued frame is drained.
-    return renderer::ui::imgui_gl::copy_draw_data(*ImGui::GetDrawData());
+    return renderer::ui::imgui_draw::copy_draw_data(*ImGui::GetDrawData());
 }
 
 void draw_prepared(const ImDrawData* data) {
-    using namespace openrac::gl;
-
     // The game's wireframe is undone before the panel is drawn.
     if (s.wireframe_set) {
-        glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+        renderer::gpu::set_wireframe(false);
         s.wireframe_set = false;
     }
 
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(
+    renderer::gpu::set_target(
         0,
-        0,
-        static_cast<int>(data->DisplaySize.x * data->FramebufferScale.x),
-        static_cast<int>(data->DisplaySize.y * data->FramebufferScale.y)
+        {.width = static_cast<int>(data->DisplaySize.x * data->FramebufferScale.x),
+         .height = static_cast<int>(data->DisplaySize.y * data->FramebufferScale.y)}
     );
     render_ui(data);
 }
@@ -2043,7 +2027,7 @@ namespace {
 void draw_windows(const Shown& shown) {
     // Photo mode's look goes on the game's picture, under everything the port draws.
     photo_mode_look(shown);
-    begin_ui_frame(shown);
+    begin_ui_frame(window_ui_scale(shown.window));
 #ifdef OPENRAC_VOICE
     voice_menu_tick();
 #endif
@@ -2168,11 +2152,9 @@ void finish_photos(const Shown& shown) {
 }  // namespace
 
 void draw(const Shown& shown) {
-    using namespace openrac::gl;
-
     // The game's wireframe is undone, on the graphics owner, before the overlay draws.
     if (s.wireframe_set) {
-        run_graphics([] { glPolygonMode(GL_FRONT_AND_BACK, GL_FILL); });
+        run_graphics([] { renderer::gpu::set_wireframe(false); });
         s.wireframe_set = false;
     }
 
@@ -2190,8 +2172,7 @@ void draw(const Shown& shown) {
     capture_frame(shown);
     // run_graphics binds the window's frame buffer on the graphics owner before it returns.
     run_graphics([&] {
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glViewport(0, 0, shown.window_width, shown.window_height);
+        renderer::gpu::set_target(0, {.width = shown.window_width, .height = shown.window_height});
     });
     const bool studio_was_open = s.material_settings;
     draw_windows(shown);
@@ -2228,6 +2209,35 @@ void draw(const Shown& shown) {
     write_shot(shown, scripted_shot, control_shot);
     finish_photos(shown);
     finish_prepared_screenshot(shown);
+}
+
+void draw_compile_screen(const Shown& shown, const CompileScreen& screen) {
+    run_graphics([&] {
+        renderer::gpu::set_target(0, {.width = shown.window_width, .height = shown.window_height});
+        renderer::gpu::clear({.colour = {{0.0f, 0.0f, 0.0f, 1.0f}}});
+    });
+
+    // No window or no ImGui: the window stays black.
+    if (shown.window == nullptr || !initialise(shown.window)) {
+        return;
+    }
+
+    begin_ui_frame(window_screen_scale(shown.window));
+    compile_screen(screen, shown.window);
+    ImGui::Render();
+    run_graphics([] { render_ui(ImGui::GetDrawData()); });
+
+    // OPENRAC_OVERLAY_SHOT writes it too, each tenth of it once.
+    if (s.shot_every > 0) {
+        static int written = -1;
+        const int tenth = static_cast<int>(screen.done * 10.0f);
+
+        // A share not written yet, once the screen is out of black.
+        if (tenth != written && screen.light >= 1.0f) {
+            written = tenth;
+            write_shot(shown, std::format("{}compile_{}.png", s.shot_prefix, tenth), false);
+        }
+    }
 }
 
 void pad(std::uint16_t buttons, const std::uint8_t analog[4]) {
@@ -2342,7 +2352,7 @@ void release() {
 
     // ImGui exists only once the overlay was first shown.
     if (s.initialised) {
-        renderer::ui::imgui_gl::shutdown();
+        renderer::ui::imgui_draw::shutdown();
         ImGui_ImplSDL3_Shutdown();
         ImGui::DestroyContext();
         s.initialised = false;

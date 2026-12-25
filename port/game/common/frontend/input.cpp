@@ -34,8 +34,8 @@
 #include "mod_ui.h"
 #include "mods.h"
 #include "openrac/game_host.h"
+#include "polaris/features/ui/touch_overlay.h"
 #include "program/control.h"
-#include "renderer/ui/touch_overlay.h"
 #include "settings.h"
 
 namespace openrac::frontend {

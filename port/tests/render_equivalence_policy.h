@@ -10,7 +10,7 @@
 #include <string_view>
 #include <utility>
 
-#include "renderer/settings/render_opt.h"
+#include "polaris/core/settings/render_opt.h"
 
 namespace openrac::test {
 
@@ -31,7 +31,6 @@ inline constexpr std::array kFocusedEquivalence{
     std::pair{renderer::render_opt::Opt::FsrFloat16, "fsr3_sdk"},
     std::pair{renderer::render_opt::Opt::OverwriteDiscard, "motion_blur"},
     std::pair{renderer::render_opt::Opt::AgxDirectOutput, "fsr3_frame"},
-    std::pair{renderer::render_opt::Opt::WaterStepBarriers, "water_runtime"},
     std::pair{renderer::render_opt::Opt::EffectQuadShader, "effect_material"},
     std::pair{renderer::render_opt::Opt::EffectSetupReuse, "effect_material"},
     std::pair{renderer::render_opt::Opt::EffectStripShader, "effect_material"},

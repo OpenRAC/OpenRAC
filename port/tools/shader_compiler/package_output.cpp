@@ -9,7 +9,7 @@
 #include "tools/shader_compiler/file_io.h"
 
 namespace openrac::shader_compiler {
-using namespace vkgl;
+using namespace vk;
 
 namespace {
 std::string json_quote(std::string_view text) {

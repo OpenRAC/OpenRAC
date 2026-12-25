@@ -13,7 +13,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "renderer/gl/shader_recipe.h"
+#include "polaris/core/shader_recipe.h"
 #include "tools/shader_compiler/build_report.h"
 #include "tools/shader_compiler/package_output.h"
 
@@ -44,7 +44,7 @@ private:
 
     // One unique program, compiled or read from the cache by the first worker that asks.
     struct Built {
-        vkgl::ShaderKey key;      // Package identity of the final source.
+        vk::ShaderKey key;        // Package identity of the final source.
         std::vector<char> raw;    // Encoded program, decoded again by later requests.
         std::vector<char> bytes;  // Compressed package entry.
         bool cache_hit = false;   // Read from the build cache instead of compiled.
@@ -58,12 +58,12 @@ private:
             Program,
             Native
         } type;
-        vkgl::ShaderKey key;                 // Package key of the stage marker or program.
+        vk::ShaderKey key;                   // Package key of the stage marker or program.
         std::shared_ptr<const Built> built;  // Program result; empty for stage markers.
         std::string name;                    // Manifest name with its variant label.
         ProgramKind kind = ProgramKind::Graphics;
-        std::vector<vkgl::ShaderKey> aliases;  // Vertex fallback, kept only by a first request.
-        std::vector<vkgl::ShaderKey> stages;   // Stage markers, kept only by a first request.
+        std::vector<vk::ShaderKey> aliases;  // Vertex fallback, kept only by a first request.
+        std::vector<vk::ShaderKey> stages;   // Stage markers, kept only by a first request.
     };
 
     // One recipe's requests and the labels its names carry.
@@ -83,24 +83,24 @@ private:
     // Returns the shared result for key, building it once across all workers; a compile error
     // carries the name of the request that sees it.
     std::shared_ptr<const Built> build_once(
-        vkgl::ShaderKey key, const std::string& name, const std::function<Built()>& build
+        vk::ShaderKey key, const std::string& name, const std::function<Built()>& build
     );
     // Reads a cached program, remembering the entry as still in use.
-    std::vector<char> read_cache(vkgl::ShaderKey key);
+    std::vector<char> read_cache(vk::ShaderKey key);
     // Deletes cache entries this run did not use, so the cache does not grow without end.
     void prune_cache() const;
     // Applies one recipe's requests to the package and the report.
     void replay(const std::string& family, const Job& job);
     // Rejects hash collisions before accepting an earlier compilation result.
-    bool contains(vkgl::ShaderKey key) const;
+    bool contains(vk::ShaderKey key) const;
     // Adds a shared vertex-layout alias without recompressing the existing result.
-    void keep_vertex(vkgl::ShaderKey key, const CompiledVariant& compiled);
-    // Records validation of an unmodified source stage for GL-style compile-status queries.
-    void keep_stage(vkgl::ShaderKey key);
-    // Requests a stage marker for GL-style compile-status queries.
+    void keep_vertex(vk::ShaderKey key, const CompiledVariant& compiled);
+    // Records validation of an unmodified source stage for OpenGL-style compile-status queries.
+    void keep_stage(vk::ShaderKey key);
+    // Requests a stage marker for OpenGL-style compile-status queries.
     static void stage(Job& job, std::string_view kind, const std::string& source);
     // Compiles or restores one complete program and retains its reflection with its bytecode.
-    vkgl::CompiledProgram program(
+    vk::CompiledProgram program(
         Job& job, std::string_view name, ProgramSources sources, Precision precision
     );
     // Compiles explicit native Vulkan bindings using the pinned embedded SDK includes.

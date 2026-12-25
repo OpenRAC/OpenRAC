@@ -8,7 +8,7 @@
  *
  * - its sprites, a HUD texture by its number drawn as a sprite (func_0028E868, func_0028ECD8,
  *   func_0028F078 and the gradient func_0028EA58 there), go to the window as records through the
- *   frame recorder (openrac/frame.h), placed by the list's cursor with nothing written into the
+ *   shared 2D layer (openrac/ui.h), placed by the list's cursor with nothing written into the
  *   list, so nothing of the HUD is drawn from the game's packets;
  * - its 13 slots (0x90 bytes each, Veldin's at 0x002E60D0), whose update (func_L01_0041FE80, Going
  *   Commando's func_0028E458, from DrawFrame) runs each slot's draw: with the player's "HUD: Edges"
@@ -19,7 +19,6 @@
 #include <string.h>
 
 #include "../../common/lib/hud_edges.h"
-#include "../../common/lib/ui_quad.h"
 #include "game_protos.h"
 #include "mp/game_protos.h"
 #include "mp_ping.h"
@@ -45,149 +44,139 @@ void func_L01_0041FE80(void) {
     openrac_hud_edges(OPENRAC_LDATA(1, RAC3_LADDR(1, 0x002E60D0u)), draw_slots);
 }
 
-/* A record for one of the HUD's sprites: a sprite at the HUD's depth, (alpha, grey 0x7F). */
-static void hud_common(
-    const Rac3Ui2d* u, openrac_game_ui_rect* q, unsigned long long tex0, int alpha
+/* HUD texture `tex` of copy `u` over the rectangle `at` (its left, top, right and bottom in 16ths of
+ * a pixel), its first `tw` x `th` texels, a colour a corner: through the shared 2D layer, its image
+ * by the HUD bank's own tables as the game sent it (rac3_hud_image, textures.c), placed by the
+ * list's cursor, from the whole screen's top left, so a split-screen view's HUD lands in its own
+ * view. False when the window does not draw it. */
+static int hud_quad(
+    const Rac3Ui2d* u,
+    int tex,
+    const int at[4],
+    int tw,
+    int th,
+    const uint32_t colours[4],
+    uint32_t flags
 ) {
-    memset(q, 0, sizeof(*q));
-    q->flags = 2; /* these routines send sprites */
-    q->z = (uint32_t)GREF(int, u->hud_depth);
-    q->rgba = ((uint32_t)alpha << 24) | 0x7F7F7Fu;
-    q->tex0 = tex0;
-}
-
-/* Sets `q`'s corners, moved to the screen, and its texels, all in the chip's 12.4. */
-static void hud_rect(
-    openrac_game_ui_rect* q, int x0, int y0, int x1, int y1, int u0, int v0, int u1, int v1
-) {
-    openrac_ui_rect(
-        q,
-        rac3_ui2d_screen_x(x0),
-        rac3_ui2d_screen_y(y0),
-        rac3_ui2d_screen_x(x1),
-        rac3_ui2d_screen_y(y1),
-        u0,
-        v0,
-        u1,
-        v1
-    );
-}
-
-/* A HUD sprite of texture `tex` of copy `u`, as `q` says where (its corners and texels in the chip's
- * 12.4 with the game's offset, as the game computes them) and in what colours: through the shared
- * 2D layer, its image by the HUD bank's own tables as the game sent it (rac3_hud_image, textures.c),
- * its corners in the whole screen's pixels (rac3_ui_origin), placed by the list's cursor; as the
- * older record when the tables do not give it. False when the window does not draw it. */
-static int hud_send(const Rac3Ui2d* u, int tex, const openrac_game_ui_rect* q) {
     openrac_ui_quad quad;
 
     memset(&quad, 0, sizeof(quad));
 
-    /* Without the HUD bank's tables for the texture, the older record draws it. */
+    /* A bank not loaded yet has no image. */
     if (!rac3_hud_image(u->hud_entries, tex, &quad.image)) {
-        return rac3_ui2d_record(q, u->cursor);
+        return 0;
     }
-    /* From the whole screen's top left, so a split-screen view's HUD lands in its own view. */
-    int ox, oy;
-    rac3_ui_origin(&ox, &oy);
-    const float ofx = (float)ox;
-    const float ofy = (float)oy;
 
-    /* Each corner goes from the chip's 12.4 to pixels from the screen's top left. */
+    int left, top;
+    rac3_ui_origin(&left, &top);
+
+    /* The corners as a strip: left and right, along the top, then along the bottom. */
     for (int i = 0; i < 4; ++i) {
-        quad.x[i] = ((float)(int)q->x[i] - ofx) / 16.0f;
-        quad.y[i] = ((float)(int)q->y[i] - ofy) / 16.0f;
-        quad.u[i] = (float)q->u[i] / 16.0f;
-        quad.v[i] = (float)q->v[i] / 16.0f;
-        quad.rgba[i] = (q->flags & 4u) != 0 ? q->corners[i] : q->rgba;
+        const int right = i & 1, bottom = i >> 1;
+
+        quad.x[i] = (float)(rac3_ui2d_screen_x(at[right ? 2 : 0]) - left) / 16.0f;
+        quad.y[i] = (float)(rac3_ui2d_screen_y(at[bottom ? 3 : 1]) - top) / 16.0f;
+        quad.u[i] = right ? (float)tw : 0.0f;
+        quad.v[i] = bottom ? (float)th : 0.0f;
+        quad.rgba[i] = colours[i];
     }
 
-    quad.flags = (q->flags & 32u) != 0 ? OPENRAC_UI_SHADED : 0u;
+    quad.flags = flags;
     rac3_ui_adapter_install();
-    const gaddr at = GREF(gaddr, u->cursor);
+    const gaddr list = GREF(gaddr, u->cursor);
 
-    openrac_frame_anchor(at < 0x02000000u ? at : 0);
+    openrac_frame_anchor(list < 0x02000000u ? list : 0);
 
-    return rac3_ui2d_draw_quad(&quad) || rac3_ui2d_record(q, u->cursor);
+    return rac3_ui2d_draw_quad(&quad);
 }
 
-/* Returns the TEX0 the game gives HUD texture `tex`. */
-static unsigned long long hud_tex0(int tex) {
-    return (unsigned long long)func_L01_00420080(tex);
+/* hud_quad in one colour. */
+static int hud_flat(
+    const Rac3Ui2d* u, int tex, const int at[4], int tw, int th, int alpha, uint32_t rgb
+) {
+    const uint32_t rgba = ((uint32_t)alpha << 24) | (rgb & 0xFFFFFFu);
+    const uint32_t colours[4] = {rgba, rgba, rgba, rgba};
+
+    return hud_quad(u, tex, at, tw, th, colours, 0);
 }
 
-/* A HUD texture as a sprite at (x, y), w x h pixels, its whole texture, with alpha (Going
- * Commando's func_0028E868). */
-void func_L01_004202A8(int tex, int x, int y, int w, int h, int alpha) {
-    const Rac3Ui2d u = rac3_ui2d_level();
+/* The grey the HUD's sprites are drawn in. */
+#define HUD_GREY 0x7F7F7Fu
+
+/* DrawHudSprite: the whole of a HUD texture at (x, y), w x h pixels, with alpha. */
+static int hud_sprite(const Rac3Ui2d* u, int tex, int x, int y, int w, int h, int alpha) {
+    const int at[4] = {x * 16, y * 16, (x + w) * 16, (y + h) * 16};
 
     int tw, th;
-    openrac_game_ui_rect q;
 
-    rac3_ui2d_hud_size(&u, tex, &tw, &th);
-    hud_common(&u, &q, hud_tex0(tex), alpha);
-    hud_rect(&q, x * 16, y * 16, (x + w) * 16, (y + h) * 16, 0, 0, tw * 16, th * 16);
+    rac3_ui2d_hud_size(u, tex, &tw, &th);
 
-    /* When the window does not draw the sprite, the game's own routine sends it. */
-    if (!hud_send(&u, tex, &q)) {
-        func_L01_004202A8__game(tex, x, y, w, h, alpha);
-    }
+    return hud_flat(u, tex, at, tw, th, alpha, HUD_GREY);
 }
 
-/* func_L01_004202A8 with one texel a pixel, whatever the texture's size: a bar cut to a length
- * (func_0028ECD8). */
-void func_L01_00420720(int tex, int x, int y, int w, int h, int alpha) {
-    const Rac3Ui2d u = rac3_ui2d_level();
-    openrac_game_ui_rect q;
+/* DrawHudBar: hud_sprite with one texel a pixel, whatever the texture's size: a bar cut to a
+ * length. */
+static int hud_bar(const Rac3Ui2d* u, int tex, int x, int y, int w, int h, int alpha) {
+    const int at[4] = {x * 16, y * 16, (x + w) * 16, (y + h) * 16};
 
-    hud_common(&u, &q, hud_tex0(tex), alpha);
-    hud_rect(&q, x * 16, y * 16, (x + w) * 16, (y + h) * 16, 0, 0, w * 16, h * 16);
-
-    /* When the window does not draw the sprite, the game's own routine sends it. */
-    if (!hud_send(&u, tex, &q)) {
-        func_L01_00420720__game(tex, x, y, w, h, alpha);
-    }
+    return hud_flat(u, tex, at, w, h, alpha, HUD_GREY);
 }
+
+/* DrawHudGradient: hud_sprite with a colour for each corner (`colours`: four RGBA words), shaded
+ * between them. */
+static int hud_gradient(const Rac3Ui2d* u, int tex, int x, int y, int w, int h, gaddr colours) {
+    const int at[4] = {x * 16, y * 16, (x + w) * 16, (y + h) * 16};
+    uint32_t corners[4];
+
+    int tw, th;
+
+    /* Each corner takes its own colour word. */
+    for (int i = 0; i < 4; ++i) {
+        corners[i] = GREF(uint32_t, colours + 4u * (gaddr)i);
+    }
+
+    rac3_ui2d_hud_size(u, tex, &tw, &th);
+
+    return hud_quad(u, tex, at, tw, th, corners, OPENRAC_UI_SHADED);
+}
+
+/* A program's copy of one of these: the texture's getter first, as the game's code calls it, which
+ * sends an image not sent yet; then the sprite, by the game's own routine when the window does not
+ * draw it. `last` is the alpha or the colours. */
+#define HUD_COPY(name, draw, copy, tex0_fn, last_type)                                             \
+    void name(int tex, int x, int y, int w, int h, last_type last) {                               \
+        const Rac3Ui2d u = copy();                                                                 \
+        tex0_fn(tex);                                                                              \
+        if (!draw(&u, tex, x, y, w, h, last)) {                                                    \
+            name##__game(tex, x, y, w, h, last);                                                   \
+        }                                                                                          \
+    }
+
+/* The levels' (Going Commando's func_0028E868, func_0028ECD8 and func_0028EA58), the boot program's
+ * and frontbin's. */
+HUD_COPY(func_L01_004202A8, hud_sprite, rac3_ui2d_level, func_L01_00420080, int)
+HUD_COPY(func_L01_00420720, hud_bar, rac3_ui2d_level, func_L01_00420080, int)
+HUD_COPY(func_L01_00420498, hud_gradient, rac3_ui2d_level, func_L01_00420080, gaddr)
+HUD_COPY(func_00397040, hud_sprite, rac3_ui2d_boot, func_00396E18, int)
+HUD_COPY(func_003974B8, hud_bar, rac3_ui2d_boot, func_00396E18, int)
+HUD_COPY(func_00397230, hud_gradient, rac3_ui2d_boot, func_00396E18, gaddr)
+HUD_COPY(func_00396C60__frontbin, hud_sprite, rac3_ui2d_boot, func_00396A38__frontbin, int)
+HUD_COPY(func_003970D8__frontbin, hud_bar, rac3_ui2d_boot, func_00396A38__frontbin, int)
+HUD_COPY(func_00396E50__frontbin, hud_gradient, rac3_ui2d_boot, func_00396A38__frontbin, gaddr)
 
 /* A HUD texture at (x, y), w x h in 16ths of a pixel, in a colour (func_0028F078). */
 void func_L01_004208E0(int tex, int x, int y, int w, int h, int alpha, unsigned int colour) {
     const Rac3Ui2d u = rac3_ui2d_level();
+    const int at[4] = {x, y, x + w, y + h};
 
     int tw, th;
-    openrac_game_ui_rect q;
 
+    func_L01_00420080(tex);
     rac3_ui2d_hud_size(&u, tex, &tw, &th);
-    hud_common(&u, &q, hud_tex0(tex), alpha);
-    q.rgba = ((uint32_t)alpha << 24) | (colour & 0xFFFFFFu);
-    hud_rect(&q, x, y, x + w, y + h, 0, 0, tw * 16, th * 16);
 
     /* When the window does not draw the sprite, the game's own routine sends it. */
-    if (!hud_send(&u, tex, &q)) {
+    if (!hud_flat(&u, tex, at, tw, th, alpha, colour)) {
         func_L01_004208E0__game(tex, x, y, w, h, alpha, colour);
-    }
-}
-
-/* A HUD texture as a sprite with a colour for each corner (colours: four RGBA words), shaded
- * between them: the HUD's gradient bars (func_0028EA58). */
-void func_L01_00420498(int tex, int x, int y, int w, int h, gaddr colours) {
-    const Rac3Ui2d u = rac3_ui2d_level();
-
-    int tw, th;
-    openrac_game_ui_rect q;
-
-    rac3_ui2d_hud_size(&u, tex, &tw, &th);
-    hud_common(&u, &q, hud_tex0(tex), 0x80);
-    q.flags = 4u | 32u;
-    hud_rect(&q, x * 16, y * 16, (x + w) * 16, (y + h) * 16, 0, 0, tw * 16, th * 16);
-
-    /* Each corner takes its own colour word. */
-    for (int i = 0; i < 4; ++i) {
-        q.corners[i] = GREF(uint32_t, colours + 4u * (gaddr)i);
-    }
-
-    /* When the window does not draw the sprite, the game's own routine sends it. */
-    if (!hud_send(&u, tex, &q)) {
-        func_L01_00420498__game(tex, x, y, w, h, colours);
     }
 }
 
@@ -318,37 +307,11 @@ void func_L01_004BB4E0(int kind) {
 }
 
 /* The multiplayer executable's level 39 (the menus, the map's loading screen: the weapons' icons)
- * and the maps (mp/maps.py, host/mp_maps.h): their copies of DrawHudSprite and DrawHudGradient,
- * drawn as the single-player levels' above with level 39's tables relocated to the program loaded
- * (rac3_ui2d_mp_level), their images as each program's SendImage handed them over (textures.c).
- * Unwrapped, their packets reached the window with no texture. */
+ * and the maps (mp/maps.py, host/mp_maps.h): their copies, with level 39's tables relocated to the
+ * program loaded (rac3_ui2d_mp_level). */
 #define MP_HUD(sprite_fn, gradient_fn, tex0_fn)                                                    \
-    void sprite_fn(int tex, int x, int y, int w, int h, int alpha) {                               \
-        const Rac3Ui2d u = rac3_ui2d_mp_level();                                                   \
-        int tw, th;                                                                                \
-        openrac_game_ui_rect q;                                                                    \
-        rac3_ui2d_hud_size(&u, tex, &tw, &th);                                                     \
-        hud_common(&u, &q, (unsigned long long)tex0_fn(tex), alpha);                               \
-        hud_rect(&q, x * 16, y * 16, (x + w) * 16, (y + h) * 16, 0, 0, tw * 16, th * 16);          \
-        if (!hud_send(&u, tex, &q)) {                                                              \
-            sprite_fn##__game(tex, x, y, w, h, alpha);                                             \
-        }                                                                                          \
-    }                                                                                              \
-    void gradient_fn(int tex, int x, int y, int w, int h, gaddr colours) {                         \
-        const Rac3Ui2d u = rac3_ui2d_mp_level();                                                   \
-        int tw, th;                                                                                \
-        openrac_game_ui_rect q;                                                                    \
-        rac3_ui2d_hud_size(&u, tex, &tw, &th);                                                     \
-        hud_common(&u, &q, (unsigned long long)tex0_fn(tex), 0x80);                                \
-        q.flags = 4u | 32u;                                                                        \
-        hud_rect(&q, x * 16, y * 16, (x + w) * 16, (y + h) * 16, 0, 0, tw * 16, th * 16);          \
-        for (int i = 0; i < 4; ++i) {                                                              \
-            q.corners[i] = GREF(uint32_t, colours + 4u * (gaddr)i);                                \
-        }                                                                                          \
-        if (!hud_send(&u, tex, &q)) {                                                              \
-            gradient_fn##__game(tex, x, y, w, h, colours);                                         \
-        }                                                                                          \
-    }
+    HUD_COPY(sprite_fn, hud_sprite, rac3_ui2d_mp_level, tex0_fn, int)                              \
+    HUD_COPY(gradient_fn, hud_gradient, rac3_ui2d_mp_level, tex0_fn, gaddr)
 MP_HUD(mp_func_L39_0059CB38, mp_func_L39_0059CD28, mp_func_L39_0059C910)
 
 /* How far out a match's HUD goes in the view being drawn. A match has the single-player HUD's
@@ -372,7 +335,7 @@ static int match_side(void) {
         return result;                                                                             \
     }
 
-#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image, screens, kills, leavers)                 \
+#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image, picture, screens, kills, leavers)        \
     MP_HUD(mp_func_L##m##_##sprite, mp_func_L##m##_##gradient, mp_func_L##m##_##tex0)              \
     int mp_func_L##m##_##screens(int view) {                                                       \
         rac3_ui2d_split_screens();                                                                 \

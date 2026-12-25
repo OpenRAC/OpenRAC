@@ -15,7 +15,7 @@
 #include "debug/overlay.h"
 #include "frontend/shortcuts.h"
 #include "mods.h"
-#include "renderer/math.h"
+#include "polaris/core/math.h"
 
 namespace openrac::frontend::debug_overlay {
 

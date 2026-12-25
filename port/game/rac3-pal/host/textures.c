@@ -29,6 +29,9 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "exec.h"
+#include "game/common/lib/effect_texture.h"
+#include "game/common/lib/strip_state.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "rac3_version.h"
@@ -168,7 +171,7 @@ int mp_func_L39_0059D6B0(
     return mp_func_L39_0059D6B0__game(data, address, format, log2_width, log2_height, now);
 }
 
-#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image, screens, kills, leavers)                 \
+#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image, picture, screens, kills, leavers)        \
     int mp_func_L##m##_##send_image##__game(                                                       \
         int data, int address, int format, int log2_width, int log2_height, int now                \
     );                                                                                             \
@@ -196,7 +199,8 @@ int mp_func_L39_0059D6B0(
  *   palette in the stored order, 0x14 4-bit with 16 colours), the count at 0x001D9C00. Its negative
  *   numbers are the frame buffer's, no image.
  * - PictureTex0 (0x0039B088, frontbin's 0x0039ACA8, the levels' func_L01_0042D898): a picture by its
- *   header (+8 width, +0xC height, +0x20 the 256-colour palette, +0x420 the 8-bit pixels).
+ *   header (+8 width, +0xC height, +0x20 the 256-colour palette, +0x420 the 8-bit pixels). The
+ *   multiplayer executable's are its core's 0x00287A18, level 39's 0x005A4ED8 and the maps' copies.
  *
  * A handle is a new allocation each pass (the getters' allocator starts again at 0x00389620), so the
  * last image kept for a handle is the one it names now. Kept by the handle's fields that place and
@@ -372,6 +376,63 @@ static int map_image_of(unsigned long long handle, gaddr tables, openrac_game_ui
     return 0;
 }
 
+/* Effect texture n of the table at `table`, its count and base at `count` and `count + 4`. */
+static int effect_image(gaddr table, gaddr count, int n, openrac_game_ui_image* out) {
+    const int32_t entries = GREF(int32_t, count);
+
+    /* A number past the table's count (when it has one) or past 4095 names no texture. */
+    if (n < 0 || (entries > 0 && n >= entries) || n > 4095) {
+        return 0;
+    }
+
+    const gaddr e = table + 16u * (gaddr)n;
+    const gaddr base = GREF(gaddr, count + 4u);
+    const unsigned log2_width = GREF(uint8_t, e + 0xCu);
+    const unsigned log2_height = GREF(uint8_t, e + 0xDu);
+    const int format = GREF(int16_t, e + 0xEu);
+
+    /* Only formats 0x13 and 0x14 are effect textures; a base of 0 means no table is loaded. */
+    if (base == 0 || log2_width > 10 || log2_height > 10 || (format != 0x13 && format != 0x14)) {
+        return 0;
+    }
+
+    out->pixels = base + 64u * (gaddr)GREF(uint16_t, e + 8u);
+    out->palette = base + 64u * (gaddr)GREF(uint16_t, e + 0xAu);
+    out->width = (uint16_t)(1u << log2_width);
+    out->height = (uint16_t)(1u << log2_height);
+    out->bits = format == 0x14 ? 4 : 8;
+    out->swizzled = format == 0x14 ? 0 : 1;
+    out->reserved[0] = out->reserved[1] = 0;
+
+    return 1;
+}
+
+/* The multiplayer menus' and maps' effect textures, level 39's relocated to the program loaded. */
+#define MP_EFFECTS OPENRAC_LDATA(39, RAC3_LADDR(39, 0x0025DDC0u))
+#define MP_EFFECT_COUNT OPENRAC_LDATA(39, RAC3_LADDR(39, 0x0024BA00u))
+
+/* The effect texture whose handle the running multiplayer program's table keeps: its getters
+ * (func_L39_00589890 and the maps' copies) are not wrapped. */
+static int mp_effect_image_of(unsigned long long handle, openrac_game_ui_image* out) {
+    /* The other programs' getters are wrapped. */
+    if (rac3_exec_program() != RAC3_EXEC_MULTIPLAYER) {
+        return 0;
+    }
+
+    const gaddr table = MP_EFFECTS;
+    const int32_t entries = GREF(int32_t, MP_EFFECT_COUNT);
+
+    /* The entry that handed the handle out. */
+    for (int n = 0; handle != 0 && n < entries && n < 4096; ++n) {
+        /* Its handle is its first word. */
+        if (GREF(unsigned long long, table + 16u * (gaddr)n) == handle) {
+            return effect_image(table, MP_EFFECT_COUNT, n, out);
+        }
+    }
+
+    return 0;
+}
+
 int rac3_texture_image(unsigned long long handle, gaddr hud_tables, openrac_game_ui_image* out) {
     const unsigned long long key = handle & HANDLE_KEY_MASK;
 
@@ -414,7 +475,8 @@ int rac3_texture_image(unsigned long long handle, gaddr hud_tables, openrac_game
         }
     }
 
-    return hud_image_of(handle, hud_tables, out) || map_image_of(handle, hud_tables, out);
+    return hud_image_of(handle, hud_tables, out) || map_image_of(handle, hud_tables, out)
+           || mp_effect_image_of(handle, out);
 }
 
 int rac3_effect_image(unsigned long long handle, openrac_game_ui_image* out) {
@@ -437,35 +499,13 @@ int rac3_effect_image(unsigned long long handle, openrac_game_ui_image* out) {
     return 0;
 }
 
-/* Effect texture n of the table at `table`, its count and base at `count` and `count + 4`. */
-static int effect_image(gaddr table, gaddr count, int n, openrac_game_ui_image* out) {
-    const int32_t entries = GREF(int32_t, count);
-
-    /* A number past the table's count (when it has one) or past 4095 names no texture. */
-    if (n < 0 || (entries > 0 && n >= entries) || n > 4095) {
-        return 0;
+int rac3_strip_image(uint64_t handle, openrac_game_ui_image* out) {
+    /* The game's copy of the frame: the window's own picture. */
+    if (openrac_effect_frame_copy(handle)) {
+        return OPENRAC_STRIP_PICTURE;
     }
 
-    const gaddr e = table + 16u * (gaddr)n;
-    const gaddr base = GREF(gaddr, count + 4u);
-    const unsigned log2_width = GREF(uint8_t, e + 0xCu);
-    const unsigned log2_height = GREF(uint8_t, e + 0xDu);
-    const int format = GREF(int16_t, e + 0xEu);
-
-    /* Only formats 0x13 and 0x14 are effect textures; a base of 0 means no table is loaded. */
-    if (base == 0 || log2_width > 10 || log2_height > 10 || (format != 0x13 && format != 0x14)) {
-        return 0;
-    }
-
-    out->pixels = base + 64u * (gaddr)GREF(uint16_t, e + 8u);
-    out->palette = base + 64u * (gaddr)GREF(uint16_t, e + 0xAu);
-    out->width = (uint16_t)(1u << log2_width);
-    out->height = (uint16_t)(1u << log2_height);
-    out->bits = format == 0x14 ? 4 : 8;
-    out->swizzled = format == 0x14 ? 0 : 1;
-    out->reserved[0] = out->reserved[1] = 0;
-
-    return 1;
+    return rac3_effect_image(handle, out) ? OPENRAC_STRIP_IMAGE : OPENRAC_STRIP_NO_IMAGE;
 }
 
 /* A picture by its header, its sides powers of two (as the getter's sizes are). */
@@ -646,6 +686,31 @@ unsigned long long func_L01_0042D898(int header) {
     keep_picture(handle, (gaddr)header);
     return handle;
 }
+
+/* The multiplayer executable's copies: its core's, level 39's and each map's. */
+long long mp_func_00287A18__game(gaddr header);
+unsigned long long mp_func_L39_005A4ED8__game(int header);
+
+/* Returns PictureTex0's handle for the picture at `header` and keeps it: the core's copy. */
+long long mp_func_00287A18(gaddr header) {
+    const long long handle = mp_func_00287A18__game(header);
+    keep_picture((unsigned long long)handle, header);
+    return handle;
+}
+
+/* The same for the copy `name`: the menus' (their backdrop and the maps' pictures) and the maps'. */
+#define MP_PICTURE(name)                                                                           \
+    unsigned long long name(int header) {                                                          \
+        const unsigned long long handle = name##__game(header);                                    \
+        keep_picture(handle, (gaddr)header);                                                       \
+        return handle;                                                                             \
+    }
+MP_PICTURE(mp_func_L39_005A4ED8)
+
+#define MP_MAP_HUD(m, sprite, gradient, tex0, send_image, picture, screens, kills, leavers)        \
+    unsigned long long mp_func_L##m##_##picture##__game(int header);                               \
+    MP_PICTURE(mp_func_L##m##_##picture)
+#include "mp_maps.h"
 
 /* The game's own, which the two wrappers below run. */
 unsigned long long func_L01_0042D9C0__game(

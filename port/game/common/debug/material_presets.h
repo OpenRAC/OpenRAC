@@ -7,10 +7,10 @@
 #include <algorithm>
 #include <array>
 
-#include "enhanced/renderer/fur.h"
-#include "enhanced/renderer/wetness.h"
 #include "materials/catalog.h"
-#include "scene/level.h"
+#include "polaris/enhanced/renderer/fur.h"
+#include "polaris/enhanced/renderer/wetness.h"
+#include "polaris/features/scene/level.h"
 
 namespace openrac::frontend::debug_overlay {
 

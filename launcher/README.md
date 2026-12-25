@@ -215,22 +215,20 @@ row by its grip, or use its menu (for a pad).
 **Enhanced graphics** (experimental) is built in. It is the first row of
 Gameplay mods for Ratchet & Clank (PAL and NTSC-U) and Going Commando
 (NTSC-U, with developer tools on, as its Play is) and adds bounced light,
-modern sun and Ratchet shadows, and ambient occlusion, from the game's Vulkan
-renderer. Its page has:
+modern sun and Ratchet shadows, and ambient occlusion. Its page has:
 
 - the main switch;
 - Probe lighting, Modern shadows, and Ambient occlusion with its quality;
 - Texture upscaling (Normal or Edge-aware 2x);
 - an Advanced fold with the Bounce light slider.
 
-Each change is saved to the game's settings file at once. While it is on,
-Play uses the Vulkan renderer. The bounced light is baked on this computer
+Each change is saved to the game's settings file at once. The bounced light is baked on this computer
 from your own extracted levels, one level per thread. That happens when it is
 first switched on, and again after the levels are read from the disc again.
 **Lighting** on its page shows the progress, with **Prepare lighting**. A
 level without a bake keeps its original lighting. Nothing derived from the
 game is downloaded
-([port/enhanced/lighting/README.md](../port/enhanced/lighting/README.md#in-the-launcher)).
+([port/polaris/enhanced/lighting/README.md](../port/polaris/enhanced/lighting/README.md#in-the-launcher)).
 
 **Add from a link** takes a GitHub repository or release. Before installing
 anything, the launcher shows the mods, their author, and whether this

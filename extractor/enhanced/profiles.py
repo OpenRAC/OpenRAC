@@ -8,8 +8,8 @@ import shutil
 from .emission import apply_materials, level_material_defaults
 
 
-WATER_PROFILE_ROOT = Path(__file__).resolve().parents[2] / "port/enhanced/water/profiles"
-PROFILE_ROOT = Path(__file__).resolve().parents[2] / "port/enhanced/lighting/profiles"
+WATER_PROFILE_ROOT = Path(__file__).resolve().parents[2] / "port/polaris/enhanced/water/profiles"
+PROFILE_ROOT = Path(__file__).resolve().parents[2] / "port/polaris/enhanced/lighting/profiles"
 # Releases that share another release's reviewed profiles: Going Commando's PAL and v2.00 discs.
 # Their levels are v1.01's with few changes (of the 23,224 files of an export, PAL changes 89 and
 # v2.00 1,040, most in level 3's renumbered moby textures), every level's gameplay light bank is

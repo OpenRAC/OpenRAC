@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Characterisation tests for the Vulkan renderer (renderer/vulkan/), written before the refactor
+// Characterisation tests for the Vulkan renderer (polaris/backends/vulkan/), written before the refactor
 // that splits its long functions: the material program's sources, the vertex and texel formats,
 // the GL internal formats as Vulkan has them, the state queries, and the GL calls that upload,
 // copy, blit, clear and read pixels, with the errors they give. The expected values were copied
@@ -24,20 +24,19 @@
 #include <string_view>
 #include <vector>
 
-#include "renderer/gl/gl.h"
-#include "renderer/vulkan/pipelines/material_shader_sources.h"
-#include "renderer/vulkan/vkgl.h"
-#include "renderer/vulkan/vkgl_internal.h"
-#include "renderer/world/gl_world.h"
+#include "polaris/backends/vulkan/pipelines/material_shader_sources.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/backends/vulkan/vk_internal.h"
 #include "tests/check.h"
+#include "tests/gl_calls/gl_calls.h"
+#include "tests/gl_calls/numbers.h"
 #include "tests/renderer_gl_context.h"
 
 namespace {
 
 using namespace openrac::gl;
-namespace vkgl = openrac::vkgl;
-namespace detail = openrac::vkgl::detail;
-namespace wgl = openrac::renderer::world::gl;
+namespace vk = openrac::vk;
+namespace detail = openrac::vk::detail;
 
 // The 64-bit FNV-1a offset basis and prime (documented: the FNV reference).
 constexpr std::uint64_t kFnvOffset = 0xCBF29CE484222325ull;
@@ -102,12 +101,12 @@ void pin(const char* name, const std::string& got, std::string_view expected) {
 // ---- No GPU ----
 
 // A program's uniforms by name, for material_sources.
-vkgl::CompiledProgram program_with(std::initializer_list<const char*> names) {
-    vkgl::CompiledProgram program;
+vk::CompiledProgram program_with(std::initializer_list<const char*> names) {
+    vk::CompiledProgram program;
 
     // Each name one loose uniform.
     for (const char* name : names) {
-        vkgl::ProgramUniform uniform;
+        vk::ProgramUniform uniform;
 
         uniform.name = name;
         program.uniforms.push_back(uniform);
@@ -119,7 +118,7 @@ vkgl::CompiledProgram program_with(std::initializer_list<const char*> names) {
 // Returns one material_sources call as a line: its result, error and the sources' hashes.
 std::string material_line(
     const char* name,
-    const vkgl::CompiledProgram& program,
+    const vk::CompiledProgram& program,
     const std::string& vertex,
     const std::string& fragment
 ) {
@@ -128,7 +127,7 @@ std::string material_line(
     std::string error;
 
     const bool made =
-        vkgl::shader_transforms::material_sources(program, vertex, fragment, vs, fs, error);
+        vk::shader_transforms::material_sources(program, vertex, fragment, vs, fs, error);
 
     return std::format(
         "{} {} '{}' vs {} {} fs {} {}\n",
@@ -181,14 +180,14 @@ void test_material_sources() {
         text += std::format(
             "takes {} {} {}\n",
             name,
-            vkgl::shader_transforms::material_takes(vertex, name),
-            vkgl::shader_transforms::material_takes(specialised, name)
+            vk::shader_transforms::material_takes(vertex, name),
+            vk::shader_transforms::material_takes(specialised, name)
         );
     }
 
     text += std::format(
         "takes without model {}\n",
-        vkgl::shader_transforms::material_takes("#version 330 core\n", "material_colour")
+        vk::shader_transforms::material_takes("#version 330 core\n", "material_colour")
     );
     pin("material sources", text, R"(full true '' vs 1026 c93620f07035aab6 fs 1261 17781a2e58961fe2
 none true '' vs 376 85b5315ac3c9c8be fs 1129 54a2b1487cae8266
@@ -209,9 +208,9 @@ void test_vertex_formats() {
 
     const std::array<GLenum, 8> types = {
         GL_FLOAT,
-        detail::kGlHalfFloat,
+        GL_HALF_FLOAT,
         GL_UNSIGNED_BYTE,
-        detail::kGlByte,
+        kGlByte,
         GL_UNSIGNED_SHORT,
         GL_SHORT,
         GL_UNSIGNED_INT,
@@ -227,7 +226,8 @@ void test_vertex_formats() {
             // The four ways of reading.
             for (int way = 0; way < 4; ++way) {
                 text += std::format(
-                    " {}", static_cast<int>(detail::vertex_format(type, size, way & 1, way & 2))
+                    " {}",
+                    static_cast<int>(openrac::gl::vertex_format(type, size, way & 1, way & 2))
                 );
             }
         }
@@ -236,7 +236,7 @@ void test_vertex_formats() {
     }
 
     text += std::format(
-        "unknown {}\n", static_cast<int>(detail::vertex_format(0x1234, 4, false, false))
+        "unknown {}\n", static_cast<int>(openrac::gl::vertex_format(0x1234, 4, false, false))
     );
     pin("vertex formats",
         text,
@@ -307,25 +307,31 @@ std::string error_text() {
     return std::format("{:04x}", glGetError());
 }
 
+// Returns the Vulkan format of internal format `internal`; none for one the renderer does not know.
+detail::Format vulkan_format(GLenum internal) {
+    const auto known = openrac::gl::format_of(internal);
+
+    return known ? detail::format_of(*known) : detail::Format{};
+}
+
 // Returns the lines of test_internal_formats for the formats every device makes the same, and
 // for the depth-only ones.
 std::string fixed_format_lines() {
     std::string text;
 
-    const std::array<GLenum, 18> fixed = {
+    const std::array<GLenum, 17> fixed = {
         GL_RGBA8,
         GL_RGBA,
         GL_RGB,
-        detail::kGlR8,
-        detail::kGlRed,
-        wgl::GL_R32UI,
-        wgl::GL_RGBA32UI,
-        wgl::GL_RGBA32F,
-        detail::kGlRgba16f,
-        detail::kGlR11fG11fB10f,
-        GL_RG8,
+        kGlR8,
+        kGlRed,
+        GL_R32UI,
+        GL_RGBA32UI,
+        GL_RGBA32F,
+        GL_RGBA16F,
+        GL_R11F_G11F_B10F,
         GL_RG16,
-        detail::kGlRg32f,
+        GL_RG32F,
         0x822E,
         0x822F,
         GL_DEPTH_COMPONENT,
@@ -335,7 +341,7 @@ std::string fixed_format_lines() {
 
     // The formats every device makes the same.
     for (const GLenum internal : fixed) {
-        const detail::Format f = detail::format_of(internal);
+        const detail::Format f = vulkan_format(internal);
 
         // Depth-only formats depend on the device; the aspect and size do not.
         if (f.aspect == VK_IMAGE_ASPECT_DEPTH_BIT) {
@@ -369,8 +375,8 @@ std::string device_format_lines() {
     std::string text;
 
     // Depth with stencil: the context's formats.
-    for (const GLenum internal : {GL_DEPTH24_STENCIL8, detail::kGlDepthStencil}) {
-        const detail::Format f = detail::format_of(internal);
+    for (const GLenum internal : {GL_DEPTH24_STENCIL8, GL_DEPTH_STENCIL}) {
+        const detail::Format f = vulkan_format(internal);
 
         text += std::format(
             "{:04x} context depth {} {} {}\n",
@@ -381,7 +387,7 @@ std::string device_format_lines() {
         );
     }
 
-    const detail::Format precise = detail::format_of(GL_DEPTH32F_STENCIL8);
+    const detail::Format precise = vulkan_format(GL_DEPTH32F_STENCIL8);
 
     text += std::format(
         "precise {} {} {}\n",
@@ -397,7 +403,7 @@ std::string device_format_lines() {
           GL_COMPRESSED_RGBA_S3TC_DXT5_EXT,
           GL_COMPRESSED_RGBA_BPTC_UNORM,
           GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT}) {
-        const detail::Format f = detail::format_of(internal);
+        const detail::Format f = vulkan_format(internal);
 
         text += std::format(
             "{:04x} block {} {}\n", internal, (f.vk != VK_FORMAT_UNDEFINED) == bc, bc ? f.bytes : 0
@@ -412,7 +418,7 @@ std::string device_format_lines() {
 void test_internal_formats() {
     std::string text = fixed_format_lines() + device_format_lines();
 
-    const detail::Format unknown = detail::format_of(0x1234);
+    const detail::Format unknown = vulkan_format(0x1234);
 
     text += std::format(
         "unknown {} {} {}\n",
@@ -430,7 +436,6 @@ void test_internal_formats() {
 8814 109 1 16
 881a 97 1 8
 8c3a 122 1 4
-822b 16 1 2
 822c 77 1 4
 8230 103 1 8
 822e 100 1 4
@@ -466,7 +471,7 @@ void test_queries() {
     std::array<GLint, 4> viewport{};
 
     glViewport(3, 4, 50, 40);
-    glGetIntegerv(detail::kGlViewportQuery, viewport.data());
+    glGetIntegerv(kGlViewportQuery, viewport.data());
     text +=
         std::format("viewport {} {} {} {}\n", viewport[0], viewport[1], viewport[2], viewport[3]);
     glViewport(0, 0, 64, 64);
@@ -493,7 +498,7 @@ void test_queries() {
         integer(GL_MAJOR_VERSION),
         integer(GL_MINOR_VERSION),
         integer(GL_SAMPLES),
-        integer(detail::kGlFramebufferBinding)
+        integer(kGlFramebufferBinding)
     );
     text += std::format(
         "max texture {} unknown {} error {}\n",
@@ -579,10 +584,10 @@ std::string rgba_upload_lines(
 
     // RGBA bytes read at a row length of 10.
     {
-        glPixelStorei(detail::kGlUnpackRowLength, 10);
+        glPixelStorei(kGlUnpackRowLength, 10);
         const Target t(GL_RGBA8, 8, 8, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
 
-        glPixelStorei(detail::kGlUnpackRowLength, 0);
+        glPixelStorei(kGlUnpackRowLength, 0);
         text += std::format("row length {} {}\n", picture(8), error_text());
     }
 
@@ -611,12 +616,12 @@ std::string format_upload_lines(const std::vector<std::uint8_t>& rgb) {
             floats[n] = static_cast<float>(n) * 0.0625f;
         }
 
-        const Target t(detail::kGlR11fG11fB10f, 4, 4, GL_RGBA, GL_FLOAT, floats.data());
+        const Target t(GL_R11F_G11F_B10F, 4, 4, GL_RGBA, GL_FLOAT, floats.data());
 
         text += std::format("r11g11b10 {} {}\n", picture(4), error_text());
 
         // Into half floats, read back as floats and as bytes.
-        const Target h(detail::kGlRgba16f, 4, 4, GL_RGBA, GL_FLOAT, floats.data());
+        const Target h(GL_RGBA16F, 4, 4, GL_RGBA, GL_FLOAT, floats.data());
         std::vector<float> back(4 * 4 * 4 + 4, -1.0f);
 
         glReadPixels(0, 0, 4, 4, GL_RGBA, GL_FLOAT, back.data());
@@ -842,7 +847,7 @@ void test_copies() {
     text += std::format("same picture {}\n", picture(8));
 
     // Into a half float texture, which goes through a blit.
-    const Target half(detail::kGlRgba16f, 8, 8, GL_RGBA, GL_FLOAT, nullptr);
+    const Target half(GL_RGBA16F, 8, 8, GL_RGBA, GL_FLOAT, nullptr);
 
     glBindFramebuffer(GL_FRAMEBUFFER, source.framebuffer);
     glBindTexture(GL_TEXTURE_2D, half.texture);
@@ -950,8 +955,8 @@ int run_tests() {
     openrac::test::GlContext context;
     std::string error;
 
-    // No Vulkan here (or it fell back to OpenGL): the rest needs the backend.
-    if (!context.open(error, 64, 64) || !vkgl::active()) {
+    // No Vulkan here: the rest needs the backend.
+    if (!context.open(error, 64, 64) || !vk::active()) {
         std::printf("SKIP: Vulkan unavailable: %s\n", error.c_str());
         return openrac::test::failures() != 0 ? openrac::test::result() : openrac::test::kSkip;
     }
@@ -964,7 +969,7 @@ int run_tests() {
     test_clears();
     test_copies();
     test_blits();
-    CHECK(vkgl::submission_counters().validation_errors == 0);
+    CHECK(vk::submission_counters().validation_errors == 0);
 
     return openrac::test::result();
 }

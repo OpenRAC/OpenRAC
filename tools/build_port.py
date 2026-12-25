@@ -34,7 +34,7 @@ record of each download): it downloads again only one whose pin changed.
 Delete the folder itself to download them all again.
 
 --probe-baker also builds openrac-enhanced-baker, the offline baker of the
-enhanced rendering's probe lighting (port/enhanced/tools/baker), which the
+enhanced rendering's probe lighting (port/polaris/enhanced/tools/baker), which the
 launcher runs on the player's own extracted levels. It needs Embree 4
 (Apache-2.0): a pinned release's source is downloaded once, checked against
 its SHA-256 and built as a static library in port/build/embree/, so the
@@ -86,7 +86,7 @@ DEFAULT_GAME = "rac1-pal"
 
 # Embree, for the probe baker only (never linked into a game): this release's source, checked
 # against its SHA-256, built static with Embree's own task scheduler (no TBB) and only the
-# triangle geometry the baker traces (port/enhanced/lighting/bake.cpp).
+# triangle geometry the baker traces (port/polaris/enhanced/lighting/bake.cpp).
 EMBREE_VERSION = "4.4.1"
 EMBREE_URL = f"https://github.com/RenderKit/embree/archive/refs/tags/v{EMBREE_VERSION}.tar.gz"
 EMBREE_SHA256 = "dcf338cc61b636c871ccf370e673bfd380c5ecb71ce49ad50f28e1d4ec9995dc"
@@ -143,7 +143,7 @@ EMBREE_RETRY_WAIT = 5.0
 BAKER = "openrac-enhanced-baker"
 # Intel Macs ship without the baker (the maintainers' decision): AppleClang builds Embree's static
 # library for one ISA only, and x86-64 needs several (EMBREE_X86_ISAS), so it cannot be built there.
-# A level without a bake keeps the original lighting (port/enhanced/viewer/probe_lighting.cpp), and
+# A level without a bake keeps the original lighting (port/polaris/enhanced/viewer/probe_lighting.cpp), and
 # the launcher says the same (launcher/core/src/enhanced.rs, NO_BAKER_HERE).
 NO_BAKER_HERE = "Intel Macs ship without the probe baker: their enhanced graphics keep the original lighting."
 

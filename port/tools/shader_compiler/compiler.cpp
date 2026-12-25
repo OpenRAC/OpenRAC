@@ -13,18 +13,18 @@
 #include <thread>
 #include <utility>
 
-#include "renderer/gl/shader_precision.h"
-#include "renderer/gl/shader_sources.h"
-#include "renderer/vulkan/pipelines/clamped_shader_source.h"
-#include "renderer/vulkan/pipelines/draw_uniform_source.h"
-#include "renderer/vulkan/pipelines/mode_shader_sources.h"
-#include "renderer/vulkan/pipelines/shader_backend.h"
+#include "polaris/backends/vulkan/pipelines/clamped_shader_source.h"
+#include "polaris/backends/vulkan/pipelines/draw_uniform_source.h"
+#include "polaris/backends/vulkan/pipelines/mode_shader_sources.h"
+#include "polaris/backends/vulkan/pipelines/shader_backend.h"
+#include "polaris/core/shader_precision.h"
+#include "polaris/core/shader_sources.h"
 #ifdef OPENRAC_SHADER_FSR3
 #include "fsr3_sources.h"
 #endif
 
 namespace openrac::shader_compiler {
-using namespace vkgl;
+using namespace vk;
 
 namespace {
 // Accumulates phase time during both normal completion and exception unwinding.
@@ -191,6 +191,7 @@ void Compiler::recipe(Job& job, const renderer::ShaderRecipe& recipe, bool enhan
 
 std::string Compiler::summary(bool success, std::string_view error) const {
     auto summary = m_report.format(success, error);
+
     summary += std::format(
         "Compiler: {}\nFingerprint: {}\n",
         compiler_detail::compiler_version(),
@@ -208,6 +209,7 @@ std::string Compiler::summary(bool success, std::string_view error) const {
 #endif
     if (!m_output.empty()) {
         const auto path = m_output / "shader-compiler.log";
+
         summary += "Log: " + path.string() + "\n";
     }
 
@@ -258,8 +260,10 @@ void Compiler::family(
     auto& counts = m_report.families[name];
     const ScopedTimer timer(counts.seconds);
     renderer::ShaderRecipes recipes;
+
     collect(recipes);
     const auto& entries = recipes.entries;
+
     counts.recipes += entries.size();
 
     // Workers take recipes in turn; each unique program compiles once (build_once). The requests
@@ -267,6 +271,7 @@ void Compiler::family(
     std::vector<Job> jobs(entries.size());
     std::vector<std::exception_ptr> errors(entries.size());
     std::atomic<std::size_t> next = 0;
+
     const auto work = [&] {
         for (std::size_t at; (at = next++) < entries.size();) {
             try {
@@ -316,6 +321,7 @@ void Compiler::run() {
     m_report.generation_seconds = m_report.elapsed_seconds();
     prune_cache();
     const ScopedTimer timer(m_report.packaging_seconds);
+
     m_report.package_bytes = write_package(m_output, m_results);
 }
 }  // namespace openrac::shader_compiler

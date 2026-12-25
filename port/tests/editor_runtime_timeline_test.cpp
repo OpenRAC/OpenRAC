@@ -1043,7 +1043,7 @@ void test_turns_in_a_joints_own_axes() {
     );
 }
 
-// The port's own composition (scene/moby_animation.cpp): a joint's quaternion q and a mod's
+// The port's own composition (polaris/features/scene/moby_animation.cpp): a joint's quaternion q and a mod's
 // offset r make q*r, its matrix read by rows (the joint's axes in its parent's). A leg whose
 // joints all turn (as a figure's do) reaches the step through it, tick after tick as the player
 // runs it, and is read back to its animation.

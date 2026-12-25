@@ -14,18 +14,18 @@
 #include <string>
 #include <vector>
 
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/shader.h"
-#include "renderer/settings/render_opt.h"
-#include "renderer/vulkan/vkgl.h"
-#include "renderer/world/gl_world.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/backends/vulkan/vk_internal.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/settings/render_opt.h"
+#include "polaris/core/shader.h"
 #include "tests/check.h"
+#include "tests/gl_calls/gl_calls.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 
 using namespace openrac;
 using namespace openrac::gl;
-namespace wgl = openrac::renderer::world::gl;
 
 namespace {
 
@@ -103,7 +103,7 @@ std::array<unsigned, 2> make_role_textures() {
 // change.
 void test_bindless_upscaled_colours(unsigned vertex_array, bool reference) {
     // Drivers without descriptor indexing keep the ordinary sampler path.
-    if (!vkgl::gpu_materials_active()) {
+    if (!vk::gpu_materials_active()) {
         return;
     }
 
@@ -125,7 +125,7 @@ void test_bindless_upscaled_colours(unsigned vertex_array, bool reference) {
     shader.use();
     glUniform1i(shader.uniform("tex_T0"), 0);
     glUniform4f(shader.uniform("material_colour"), 1, 1, 1, 1);
-    const auto before = vkgl::submission_counters();
+    const auto before = vk::submission_counters();
 
     // Readiness changes must preserve each draw even when all ordinary descriptors remain shared.
     for (int n = 0; n < 4; ++n) {
@@ -135,7 +135,7 @@ void test_bindless_upscaled_colours(unsigned vertex_array, bool reference) {
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     }
 
-    const auto after = vkgl::submission_counters();
+    const auto after = vk::submission_counters();
 
     // Dynamic uniform offsets retain one set; the reference allocates a new uniform snapshot for
     // every draw.
@@ -194,7 +194,7 @@ void check_optical_pixel(const std::vector<std::uint8_t>& pixels, unsigned draw)
 // Optical settings belong to immutable material records, rather than draw-wide uniform snapshots.
 void test_material_optical_records(unsigned vertex_array, bool reference) {
     // Material records exist only on the GPU material path; elsewhere there is nothing to check.
-    if (!vkgl::gpu_materials_active()) {
+    if (!vk::gpu_materials_active()) {
         return;
     }
 
@@ -212,8 +212,8 @@ void test_material_optical_records(unsigned vertex_array, bool reference) {
     glDisable(GL_SCISSOR_TEST);
     shader.use();
     glUniform4f(shader.uniform("material_colour"), 1, 1, 1, 1);
-    const auto before = vkgl::submission_counters();
-    const auto records_before = vkgl::gpu_material_counters().records;
+    const auto before = vk::submission_counters();
+    const auto records_before = vk::gpu_material_counters().records;
 
     // Four draws, each with its own dielectric value; the fourth repeats the first.
     for (int draw = 0; draw < 4; ++draw) {
@@ -227,14 +227,14 @@ void test_material_optical_records(unsigned vertex_array, bool reference) {
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, draw * 6, 6);
     }
 
-    const auto after = vkgl::submission_counters();
+    const auto after = vk::submission_counters();
 
     // Off the reference path, the draws share one uniform upload at most.
     if (!reference) {
         CHECK(after.uniform_uploads - before.uniform_uploads <= 1);
     }
 
-    CHECK(vkgl::gpu_material_counters().records - records_before == 3);
+    CHECK(vk::gpu_material_counters().records - records_before == 3);
     const auto pixels = target.read_rgba();
 
     CHECK(pixels.size() == 16);
@@ -336,22 +336,22 @@ void bind_texel_buffers(
     unsigned mode
 ) {
     const char* const names[] = {"floats", "integers", "unsigned_integers"};
-    const GLenum formats[] = {wgl::GL_RGBA32F, 0x8D82 /* GL_RGBA32I */, wgl::GL_RGBA32UI};
+    const GLenum formats[] = {GL_RGBA32F, 0x8D82 /* GL_RGBA32I */, GL_RGBA32UI};
 
     // Each of the float, signed and unsigned buffers.
     for (unsigned unit = 0; unit < textures.size(); ++unit) {
         glActiveTexture(GL_TEXTURE0 + unit);
         glUniform1i(shader.uniform(names[unit]), static_cast<int>(unit));
         // Unbound, texture with no storage, empty buffer, undersized buffer.
-        glBindTexture(wgl::GL_TEXTURE_BUFFER, mode == 0 ? 0 : textures[unit]);
+        glBindTexture(GL_TEXTURE_BUFFER, mode == 0 ? 0 : textures[unit]);
 
         // The last two kinds give the texture a buffer, empty or of one byte.
         if (mode >= 2) {
-            glBindBuffer(wgl::GL_TEXTURE_BUFFER, buffer);
+            glBindBuffer(GL_TEXTURE_BUFFER, buffer);
             const unsigned zero = 0;
 
-            glBufferData(wgl::GL_TEXTURE_BUFFER, mode == 2 ? 0 : 1, &zero, GL_STATIC_DRAW);
-            glTexBuffer(wgl::GL_TEXTURE_BUFFER, formats[unit], buffer);
+            glBufferData(GL_TEXTURE_BUFFER, mode == 2 ? 0 : 1, &zero, GL_STATIC_DRAW);
+            glTexBuffer(GL_TEXTURE_BUFFER, formats[unit], buffer);
         }
     }
 }
@@ -417,11 +417,11 @@ void test_texel_buffer_fallbacks() {
     // Unbind the buffers, so later tests start from none.
     for (unsigned unit = 0; unit < textures.size(); ++unit) {
         glActiveTexture(GL_TEXTURE0 + unit);
-        glBindTexture(wgl::GL_TEXTURE_BUFFER, 0);
+        glBindTexture(GL_TEXTURE_BUFFER, 0);
     }
 
     glActiveTexture(GL_TEXTURE0);
-    glBindBuffer(wgl::GL_TEXTURE_BUFFER, 0);
+    glBindBuffer(GL_TEXTURE_BUFFER, 0);
     glDeleteBuffers(1, &buffer);
     glDeleteTextures(3, textures.data());
     glDeleteVertexArrays(1, &vao);
@@ -589,10 +589,10 @@ void test_a_state_bounce_draws_the_first_state_again(BounceFixture& fixture, Bou
     set_bounce_state(fixture, which, false);
     set_bounce_state(fixture, which, true);
     set_bounce_state(fixture, which, false);
-    const auto before = vkgl::submission_counters();
+    const auto before = vk::submission_counters();
 
     draw_bounce_pixel(2);
-    const auto after = vkgl::submission_counters();
+    const auto after = vk::submission_counters();
     const std::vector<std::uint8_t> pixels = fixture.target.read_rgba();
     constexpr std::size_t kChannels = 4;
 
@@ -679,7 +679,7 @@ void test_state_bounces() {
 
     // Each of those frames ended.
     for (int frame = 0; frame < kFramesUntilDestroyed; ++frame) {
-        vkgl::present();
+        vk::present();
     }
 
     // Each kind of state again, with the fixture's pipelines as they were made.
@@ -856,17 +856,17 @@ void main() {
     const bool libraries = render_opt::enabled(render_opt::Opt::VkPipelineLibrary);
 
     render_opt::set(render_opt::Opt::VkPipelineLibrary, false);
-    const auto before = vkgl::submission_counters().pipelines_created;
+    const auto before = vk::submission_counters().pipelines_created;
 
     render_opt::set(render_opt::Opt::VkExtendedDynamicState, true);
     const std::vector<std::uint8_t> dynamic = draw_cull_cases(target, shader, vao);
     const auto dynamic_depth = draw_depth_stencil_cases(target, shader, vao);
-    const auto middle = vkgl::submission_counters().pipelines_created;
+    const auto middle = vk::submission_counters().pipelines_created;
 
     render_opt::set(render_opt::Opt::VkExtendedDynamicState, false);
     const std::vector<std::uint8_t> baked = draw_cull_cases(target, shader, vao);
     const auto baked_depth = draw_depth_stencil_cases(target, shader, vao);
-    const auto after = vkgl::submission_counters().pipelines_created;
+    const auto after = vk::submission_counters().pipelines_created;
 
     render_opt::set(render_opt::Opt::VkExtendedDynamicState, began);
     render_opt::set(render_opt::Opt::VkPipelineLibrary, libraries);
@@ -875,7 +875,7 @@ void main() {
     CHECK(middle > before);
 
     // Only with extended dynamic state do the dynamic draws share pipelines the baked ones split.
-    if (vkgl::extended_dynamic_state_supported()) {
+    if (vk::extended_dynamic_state_supported()) {
         // The baked path creates distinct pipelines for state that the dynamic draws share.
         CHECK(after - middle > middle - before);
     }
@@ -899,12 +899,13 @@ unsigned one_texel_texture(const std::array<unsigned char, 4>& texel) {
     return texture;
 }
 
-// Draws `texture` into the 1 by 1 `target` with `shader` and returns the pixel.
-std::vector<std::uint8_t> draw_texture(
+// Draws `texture`, bound to `shader`'s sampler `sampler`, into the 1 by 1 `target`.
+void draw_texture_only(
     const renderer::FrameBuffer& target,
     const renderer::Shader& shader,
     unsigned vao,
-    unsigned texture
+    unsigned texture,
+    const char* sampler
 ) {
     glBindFramebuffer(GL_FRAMEBUFFER, target.id());
     glBindVertexArray(vao);
@@ -915,8 +916,19 @@ std::vector<std::uint8_t> draw_texture(
     shader.use();
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, texture);
-    glUniform1i(shader.uniform("picture"), 0);
+    glUniform1i(shader.uniform(sampler), 0);
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
+}
+
+// Draws `texture` as draw_texture_only does and returns the pixel.
+std::vector<std::uint8_t> draw_texture(
+    const renderer::FrameBuffer& target,
+    const renderer::Shader& shader,
+    unsigned vao,
+    unsigned texture,
+    const char* sampler
+) {
+    draw_texture_only(target, shader, vao, texture, sampler);
 
     return target.read_rgba();
 }
@@ -942,15 +954,56 @@ void main() {
     );
 }
 
+// Builds into `shader` a mesh-material program (the native material path, where the device has
+// it) that shows its texture's middle; returns whether it built.
+bool build_material_picture_shader(renderer::Shader& shader, std::string& error) {
+    return shader.build(
+        "deleted material texture fixture",
+        R"(#version 410 core
+in mat4 model;
+void main() {
+    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    gl_Position = vec4(p * 2.0 - 1.0, 0, 1) + vec4(model[0].xyz, 0);
+}
+)",
+        R"(#version 410 core
+uniform sampler2D tex_T0;
+uniform vec4 material_colour;
+layout(location = 0) out vec4 result;
+void main() {
+    result = texture(tex_T0, vec2(0.5)) * material_colour;
+}
+)",
+        error
+    );
+}
+
 // Tests that a texture deleted and replaced by a new one, which may get the same Vulkan handles,
-// never draws through the old texture's descriptor set: each round draws texture A, lets frames
-// pass so that A's image and views are destroyed, makes texture B of another colour and draws it,
-// and requires B's colour.
-void test_a_deleted_texture_s_set_is_never_drawn_again() {
+// never draws through the old texture's descriptor: each round draws texture A, lets frames pass
+// so that A's image and views are destroyed, makes texture B of another colour and draws it, and
+// requires B's colour. With `material`, through a material page's texture slots, which are kept
+// across frames (vk-material-textures-kept); else through a kept descriptor set (R-14).
+void test_a_deleted_texture_is_never_drawn_again(bool material) {
     renderer::Shader shader;
     std::string error;
 
-    CHECK(build_picture_shader(shader, error));
+    // The material path only where the device has it.
+    if (material && !vk::gpu_materials_active()) {
+        return;
+    }
+
+    CHECK(
+        material ? build_material_picture_shader(shader, error)
+                 : build_picture_shader(shader, error)
+    );
+    const char* sampler = material ? "tex_T0" : "picture";
+
+    // The material's colour leaves the texture's as it is.
+    if (material) {
+        shader.use();
+        glUniform4f(shader.uniform("material_colour"), 1, 1, 1, 1);
+    }
+
     renderer::FrameBuffer target;
 
     CHECK(target.create(1, 1, error));
@@ -970,23 +1023,116 @@ void test_a_deleted_texture_s_set_is_never_drawn_again() {
     // Each round: A drawn, A deleted and destroyed, B made and drawn.
     for (int round = 0; round < kRounds; ++round) {
         const unsigned first = one_texel_texture(kRed);
-        const std::vector<std::uint8_t> red = draw_texture(target, shader, vao, first);
+        const std::uint64_t material_draws = vk::gpu_material_counters().draws;
+        const std::vector<std::uint8_t> red = draw_texture(target, shader, vao, first, sampler);
+
+        // The material case really drew through a material page.
+        CHECK(!material || vk::gpu_material_counters().draws > material_draws);
 
         CHECK(red.size() == 4 && red[0] == 255 && red[2] == 0);
-        vkgl::present();
+        vk::present();
         glDeleteTextures(1, &first);
 
         // The frames after which A's image and views are gone.
         for (int frame = 0; frame < kFramesUntilDestroyed; ++frame) {
-            vkgl::present();
+            vk::present();
         }
 
         const unsigned second = one_texel_texture(kBlue);
-        const std::vector<std::uint8_t> blue = draw_texture(target, shader, vao, second);
+        const std::vector<std::uint8_t> blue = draw_texture(target, shader, vao, second, sampler);
 
         CHECK(blue.size() == 4 && blue[0] == 0 && blue[2] == 255);
-        vkgl::present();
+        vk::present();
         glDeleteTextures(1, &second);
+    }
+
+    glDeleteVertexArrays(1, &vao);
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+// Tests that a material page full of texture slots kept from earlier frames forgets the unused
+// ones instead of taking another page: frames draw three sets of textures in turn, each three
+// quarters of a page, so a frame slot (there are two) never sees the same set twice running.
+// After the first round no material page is made, and the last texture of each set still
+// draws in its own colour through a slot given out again.
+void test_kept_material_slots_make_room_without_a_new_page() {
+    // Without material pages there is nothing to check.
+    if (!vk::gpu_materials_active()) {
+        return;
+    }
+
+    renderer::Shader shader;
+    std::string error;
+
+    CHECK(build_material_picture_shader(shader, error));
+    shader.use();
+    glUniform4f(shader.uniform("material_colour"), 1, 1, 1, 1);
+    renderer::FrameBuffer target;
+
+    CHECK(target.create(1, 1, error));
+    unsigned vao = 0;
+
+    glGenVertexArrays(1, &vao);
+    const unsigned count = openrac::vk::detail::g->material_texture_capacity / 4 * 3;
+
+    constexpr std::array<std::array<unsigned char, 4>, 3> kColours = {
+        {{255, 0, 0, 255}, {0, 255, 0, 255}, {0, 0, 255, 255}}
+    };
+    std::array<std::vector<unsigned>, 3> sets;
+
+    // Each set has a colour of its own.
+    for (std::size_t set = 0; set < sets.size(); ++set) {
+        // Every texture is a separate one, so each takes a slot.
+        for (unsigned n = 0; n < count; ++n) {
+            sets[set].push_back(one_texel_texture(kColours[set]));
+        }
+    }
+
+    // The first round fills both frame slots' pages; the rounds after it may make no page.
+    constexpr int kRounds = 4;
+
+    const auto pages = [] {
+        std::size_t count = 0;
+
+        // Both frame slots keep pages of their own.
+        for (const auto& frame : openrac::vk::detail::g->frames) {
+            count += frame.material_pages.size();
+        }
+
+        return count;
+    };
+    std::size_t made = 0;
+
+    // Each round draws the three sets, a frame each.
+    for (int round = 0; round < kRounds; ++round) {
+        // The first round is over: its pages are all there may be.
+        if (round == 1) {
+            made = pages();
+        }
+
+        // One frame a set.
+        for (std::size_t set = 0; set < sets.size(); ++set) {
+            const std::uint64_t material_draws = vk::gpu_material_counters().draws;
+
+            // All but the last are only drawn; the last one's picture is read back.
+            for (unsigned n = 0; n + 1 < count; ++n) {
+                draw_texture_only(target, shader, vao, sets[set][n], "tex_T0");
+            }
+
+            const auto last = draw_texture(target, shader, vao, sets[set].back(), "tex_T0");
+
+            CHECK(last.size() == 4 && last[0] == kColours[set][0] && last[1] == kColours[set][1]);
+            // The draws really went through material pages.
+            CHECK(vk::gpu_material_counters().draws >= material_draws + count);
+            vk::present();
+        }
+    }
+
+    CHECK(pages() == made);
+
+    // The textures are the test's own.
+    for (auto& set : sets) {
+        glDeleteTextures(static_cast<int>(set.size()), set.data());
     }
 
     glDeleteVertexArrays(1, &vao);
@@ -1043,7 +1189,7 @@ std::vector<std::uint8_t> draw_selection_frame(
     const std::array<float, 16> palette = {1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1, 1, 1};
 
     glUniform4fv(shader.uniform("palette"), 4, palette.data());
-    const auto before = vkgl::submission_counters();
+    const auto before = vk::submission_counters();
 
     // Eight draws, each with its own selection, one pixel each.
     for (unsigned i = 0; i < selections.size(); ++i) {
@@ -1057,7 +1203,7 @@ std::vector<std::uint8_t> draw_selection_frame(
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     }
 
-    const auto after = vkgl::submission_counters();
+    const auto after = vk::submission_counters();
 
     CHECK(after.uniform_uploads - before.uniform_uploads == (separate ? 2u : 8u));
     const auto pixels = target.read_rgba();
@@ -1098,12 +1244,12 @@ void test_separate_draw_uniform(unsigned vao) {
             // The reference frame is kept; the separate path must match it.
             keep_or_compare(separate, pixels, reference_pixels);
 
-            vkgl::present();
+            vk::present();
         }
     }
 
     renderer::render_opt::reset();
-    CHECK(vkgl::submission_counters().validation_errors == 0);
+    CHECK(vk::submission_counters().validation_errors == 0);
 }
 
 // Returns the vertex stage of layout `kind`: a lone integer, one shared with the fragment stage, or
@@ -1153,7 +1299,7 @@ std::vector<std::uint8_t> draw_layout_pixels(
     glBindFramebuffer(GL_FRAMEBUFFER, target.id());
     glBindVertexArray(vao);
     shader.use();
-    const auto before = vkgl::submission_counters();
+    const auto before = vk::submission_counters();
 
     // Four draws, one a pixel, each selecting its own value.
     for (int i = 0; i < 4; ++i) {
@@ -1162,7 +1308,7 @@ std::vector<std::uint8_t> draw_layout_pixels(
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     }
 
-    const auto after = vkgl::submission_counters();
+    const auto after = vk::submission_counters();
 
     CHECK(after.uniform_uploads - before.uniform_uploads == (separate && kind == 0 ? 0u : 4u));
     const auto pixels = target.read_rgba();
@@ -1192,12 +1338,12 @@ void test_draw_uniform_layouts(unsigned vao) {
             // The reference picture is kept; the separate path must match it.
             keep_or_compare(separate, pixels, reference);
 
-            vkgl::present();
+            vk::present();
         }
     }
 
     renderer::render_opt::reset();
-    CHECK(vkgl::submission_counters().validation_errors == 0);
+    CHECK(vk::submission_counters().validation_errors == 0);
 }
 
 // One draw's mode constants: its side, its tint and its count.
@@ -1301,7 +1447,7 @@ void test_mode_constants(unsigned vao) {
     const std::vector<std::uint8_t> expected = {0,   0,   255, 255, 255, 0,   0, 219, 0,   128, 255,
                                                 182, 255, 128, 0,   146, 0,   0, 255, 109, 255, 255,
                                                 0,   73,  255, 0,   0,   255, 0, 128, 255, 255};
-    const auto before = vkgl::submission_counters();
+    const auto before = vk::submission_counters();
 
     // Each first-use key creates one exact variant; subsequent frames reuse every key.
     for (unsigned frame = 0; frame < 3; ++frame) {
@@ -1309,23 +1455,22 @@ void test_mode_constants(unsigned vao) {
         const auto pixels = target.read_rgba();
 
         CHECK(pixels == expected);
-        const auto current = vkgl::submission_counters();
+        const auto current = vk::submission_counters();
 
         CHECK(current.mode_pipelines - before.mode_pipelines == draws.size());
         CHECK(current.pipelines_created - before.pipelines_created == draws.size());
-        vkgl::present();
-        vkgl::wait_for_pipeline_prewarm();
+        vk::present();
+        vk::wait_for_pipeline_prewarm();
     }
 
-    const auto after = vkgl::submission_counters();
+    const auto after = vk::submission_counters();
 
     CHECK(after.mode_pipelines - before.mode_pipelines == draws.size());
     renderer::render_opt::set(Opt::VkPipelineLibrary, libraries);
-    CHECK(vkgl::submission_counters().validation_errors == 0);
+    CHECK(vk::submission_counters().validation_errors == 0);
 }
 
 // The program uniform snapshots are checked with, as its glUniform1ui pointer reaches it.
-using UniformUi = void(OPENRAC_GLAPI*)(GLint, GLuint);
 
 // The objects the snapshot, timing and rollover checks draw with, and the values they upload.
 struct SnapshotFixture {
@@ -1338,13 +1483,10 @@ struct SnapshotFixture {
     // A white texture, then a green one.
     std::array<unsigned, 2> textures{};
     // The backend's glUniform1ui.
-    UniformUi uniform_ui = nullptr;
     // Whether uniform reuse is off (OPENRAC_VK_UNIFORM_REUSE_OFF), the reference path.
     bool reference = false;
-    // Two matrices, as uploaded untransposed.
+    // Two matrices, as uploaded.
     std::array<float, 32> matrices{};
-    // The same two matrices, transposed for the draws that upload them so.
-    std::array<float, 32> transposed{};
     // The two vec4 values uploaded.
     std::array<float, 8> values{9, 0, 0, 0, 10, 0, 0, 0};
 };
@@ -1425,42 +1567,18 @@ std::array<float, 32> two_matrices() {
     return matrices;
 }
 
-// Returns each of the two matrices of `matrices` transposed.
-std::array<float, 32> transposed_pair(const std::array<float, 32>& matrices) {
-    std::array<float, 32> transposed{};
-
-    // The same two matrices, transposed for the draws that upload them so.
-    for (unsigned i = 0; i < 2; ++i) {
-        // Each row of the matrix.
-        for (unsigned r = 0; r < 4; ++r) {
-            // Each column of the row.
-            for (unsigned c = 0; c < 4; ++c) {
-                transposed[i * 16 + c * 4 + r] = matrices[i * 16 + r * 4 + c];
-            }
-        }
-    }
-
-    return transposed;
-}
-
-// Uses the snapshot program and uploads every uniform, the colour's red `red` and the matrices
-// transposed when `transpose`.
-void set_constants(const SnapshotFixture& f, float red, bool transpose) {
+// Uses the snapshot program and uploads every uniform, the colour's red `red`.
+void set_constants(const SnapshotFixture& f, float red) {
     f.shader.use();
     glUniform1i(f.shader.uniform("tex_T0"), 0);
     glUniform1i(f.shader.uniform("control"), 1);
-    f.uniform_ui(f.shader.uniform("unsigned_control"), 2);
+    glUniform1ui(f.shader.uniform("unsigned_control"), 2);
     glUniform1f(f.shader.uniform("scalar"), 3);
     glUniform2f(f.shader.uniform("pair_value"), 4, 5);
     glUniform3f(f.shader.uniform("triple"), 6, 7, 8);
     glUniform4f(f.shader.uniform("colour"), red, 0.25f, 0.125f, 1);
     glUniform4fv(f.shader.uniform("values"), 2, f.values.data());
-    glUniformMatrix4fv(
-        f.shader.uniform("matrices"),
-        2,
-        transpose ? GL_TRUE : GL_FALSE,
-        transpose ? f.transposed.data() : f.matrices.data()
-    );
+    glUniformMatrix4fv(f.shader.uniform("matrices"), 2, GL_FALSE, f.matrices.data());
     // Ignored locations must remain ignored across the entire array.
     glUniform4fv(-1, 2, f.values.data());
     glUniformMatrix4fv(-1, 2, GL_FALSE, f.matrices.data());
@@ -1511,17 +1629,17 @@ void check_snapshot_pixels(const std::vector<std::uint8_t>& pixels) {
 // returns the pixels.
 std::vector<std::uint8_t> draw_snapshot_round(const SnapshotFixture& f) {
     setup_draws(f);
-    const auto before = vkgl::submission_counters();
+    const auto before = vk::submission_counters();
 
     // Five draws, one a pixel, each with its own constants and texture.
     for (unsigned i = 0; i < 5; ++i) {
-        set_constants(f, i == 2 || i == 3 ? 0.25f : 0.5f, i % 2 != 0);
+        set_constants(f, i == 2 || i == 3 ? 0.25f : 0.5f);
         glBindTexture(GL_TEXTURE_2D, f.textures[i == 3 ? 1 : 0]);
         glViewport(static_cast<int>(i), 0, 1, 1);
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     }
 
-    const auto after = vkgl::submission_counters();
+    const auto after = vk::submission_counters();
 
     CHECK(after.uniform_uploads - before.uniform_uploads == (f.reference ? 5u : 3u));
     // Two sets for the two textures; with vk-persistent-descriptors (R-14) a later round may
@@ -1548,7 +1666,7 @@ void test_snapshot_rounds(const SnapshotFixture& f, test::GlContext& context) {
         // Readback flushes and restarts command recording in the same frame.
         // Rebinding a cached descriptor must still work afterwards.
         setup_draws(f);
-        set_constants(f, 0.5f, false);
+        set_constants(f, 0.5f);
         glBindTexture(GL_TEXTURE_2D, f.textures[0]);
         glViewport(0, 0, 1, 1);
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
@@ -1571,12 +1689,12 @@ void time_submission(const SnapshotFixture& f, test::GlContext& context) {
     for (unsigned round = 0; round < kRounds; ++round) {
         setup_draws(f);
         glViewport(0, 0, 5, 1);
-        const auto before = vkgl::submission_counters();
+        const auto before = vk::submission_counters();
         const auto start = std::chrono::steady_clock::now();
 
         // The constants change every 8 draws and the texture every 16.
         for (unsigned i = 0; i < kDraws; ++i) {
-            set_constants(f, (i / 8) % 2 ? 0.25f : 0.5f, false);
+            set_constants(f, (i / 8) % 2 ? 0.25f : 0.5f);
             glBindTexture(GL_TEXTURE_2D, f.textures[(i / 16) % 2]);
             openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         }
@@ -1584,7 +1702,7 @@ void time_submission(const SnapshotFixture& f, test::GlContext& context) {
         const auto elapsed =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
                 .count();
-        const auto after = vkgl::submission_counters();
+        const auto after = vk::submission_counters();
 
         // The first two rounds warm up and are not counted.
         if (round >= 2) {
@@ -1675,7 +1793,7 @@ void test_ring_rollover(const SnapshotFixture& f, renderer::Shader& rollover, st
     setup_draws(f);
     rollover.use();
     glUniform4fv(rollover.uniform("payload"), 512, payload.data());
-    const auto before_rollover = vkgl::submission_counters();
+    const auto before_rollover = vk::submission_counters();
 
     // 1200 draws through 512 selections, enough to cross the ring's chunk.
     for (unsigned i = 0; i < 1200; ++i) {
@@ -1684,7 +1802,7 @@ void test_ring_rollover(const SnapshotFixture& f, renderer::Shader& rollover, st
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     }
 
-    const auto after_rollover = vkgl::submission_counters();
+    const auto after_rollover = vk::submission_counters();
 
     // Off the reference path, each new chunk takes a new set, but only a few.
     if (!f.reference) {
@@ -1711,15 +1829,12 @@ int main() {
     std::string error;
 
     // Without Vulkan there is no snapshot to test, so the test is skipped.
-    if (!context.open(error) || !vkgl::active()) {
+    if (!context.open(error) || !vk::active()) {
         std::printf("SKIP: Vulkan unavailable: %s\n", error.c_str());
         return test::kSkip;
     }
 
     SnapshotFixture f;
-
-    f.uniform_ui = reinterpret_cast<UniformUi>(vkgl::get_proc("glUniform1ui"));
-    CHECK(f.uniform_ui != nullptr);
 
     // Without the fixture's program nothing else can be drawn.
     if (!build_snapshot_shader(f.shader, error)) {
@@ -1739,7 +1854,6 @@ int main() {
 
     f.reference = off != nullptr;
     f.matrices = two_matrices();
-    f.transposed = transposed_pair(f.matrices);
     test_snapshot_rounds(f, context);
     time_submission(f, context);
     renderer::Shader rollover;
@@ -1757,7 +1871,9 @@ int main() {
     test_texel_buffer_fallbacks();
     test_state_bounces();
     test_fixed_state_toggled_in_one_pass();
-    test_a_deleted_texture_s_set_is_never_drawn_again();
+    test_a_deleted_texture_is_never_drawn_again(false);
+    test_a_deleted_texture_is_never_drawn_again(true);
+    test_kept_material_slots_make_room_without_a_new_page();
 
     return test::result();
 }

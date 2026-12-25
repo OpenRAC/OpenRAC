@@ -72,12 +72,25 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 #define RAC1_TYPE_func_0012DA38_result gaddr
 /* DrawTexturedQuad's colour and TEX0. */
 #define RAC1_TYPE_func_001F5800_u64 unsigned long long
+/* The boxes' colour, the box's depth, and the quad's colour and TEX0 (ui_rects.c). */
+#define RAC1_TYPE_func_00201640_rgba long long
+#define RAC1_TYPE_func_002014B8_rgba long long
+#define RAC1_TYPE_func_002017C8_rgba long long
+#define RAC1_TYPE_func_00234B48_data gaddr
+#define RAC1_TYPE_func_002017C8_z int
+#define RAC1_TYPE_func_001F5988_u64 unsigned long long
 /* The text lookup's result, a string's address. */
 #define RAC1_TYPE_func_001FE540_result gaddr
 /* The sprite's TEX0 (func_00200CA0). */
 #define RAC1_TYPE_func_00200CA0_tex0 long long
 /* UpdateWorldObjectAnimation's parameter (scene_actors.c): the chunk's slot, which it does not read. */
 #define RAC1_TYPE_func_00204FC0_params gaddr chunk __attribute__((unused))
+#define RAC1_TYPE_novalis_draw_params gaddr moby
+#define RAC1_TYPE_novalis_draw_args moby
+/* draw_level09_scrolling_textured_strips' parameters (strips.c), whose order the releases differ in. */
+#define RAC1_TYPE_gaspar_strips_params                                                             \
+    gaddr list, float fraction, int count, long long first, long long second
+#define RAC1_TYPE_gaspar_strips_args list, fraction, count, first, second
 /* memcard_RestoreGame's save, read through its address (options.c). */
 #define RAC1_TYPE_func_00209CE8_save int
 

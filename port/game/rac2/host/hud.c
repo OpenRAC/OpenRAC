@@ -158,42 +158,16 @@ void func_L00_003A09F8(gaddr actor) {
     openrac_frame_wide(0);
 }
 
-/* The direct renderer's unclipped marker (GifInterpreter::kUnclippedMarker), its value in the
- * top 16 bits of the NOP write. */
-#define UNCLIPPED_MARKER 0x5543ull
-
-/* Writes the unclipped marker, `on` or off, at the display list's cursor. 0 when the cursor is not
- * in game memory with room for it: then nothing is written and the flare keeps the picture's cut. */
-static int unclipped_marker(int on) {
-    const gaddr list = GREF(gaddr, RAC2_LIST_CURSOR);
-    const gaddr at = openrac_frame_ram_cursor(list);
-
-    /* A marker is 48 bytes; a cursor outside game memory is the game's to keep. */
-    if (at == UINT32_MAX || openrac_guest_ram_size - at < 48u) {
-        return 0;
-    }
-
-    /* The cursor keeps the game's own address form (it may name RAM through an alias). */
-    const gaddr after = openrac_list_marker(at, (UNCLIPPED_MARKER << 48) | (on != 0 ? 1u : 0u));
-
-    GREF(gaddr, RAC2_LIST_CURSOR) = list + (after - at);
-
-    return 1;
-}
-
 /* DrawLensFlare: the sun's 16 flare discs, 2D quads on the line from the sun through the middle of
  * the game's screen (seen in game code: DrawLensFlare). A ghost on the far side can land past the
- * game's 4:3 picture. Between unclipped markers, each disc keeps its place in the picture and is
- * cut at the target's sides, not at the picture's, whatever the HUD setting. */
+ * game's 4:3 picture. Unclipped, each disc keeps its place in the picture and is cut at the
+ * target's sides, not at the picture's, whatever the HUD setting. */
 void func_002725E0(void) {
-    const int marked = unclipped_marker(1);
-
+    rac2_anchor();
+    openrac_frame_unclipped(1);
     func_002725E0__game();
-
-    /* The closing marker only when the opening one was written. */
-    if (marked) {
-        unclipped_marker(0);
-    }
+    rac2_anchor();
+    openrac_frame_unclipped(0);
 }
 
 /* Draws the HUD's widget tree `object` with what lies off the middle sent to its side, then the

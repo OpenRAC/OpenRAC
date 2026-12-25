@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Joint names (scene/joint_name.h): joint_ and digits give the number (what follows the digits is
+// Joint names (polaris/features/scene/joint_name.h): joint_ and digits give the number (what follows the digits is
 // ignored); any other name gives the fallback, the joint's place in its skin.
 // The expected values are the naming rule above, applied by hand to each name.
 
@@ -9,7 +9,7 @@
 #include <string>
 
 #include "check.h"
-#include "scene/joint_name.h"
+#include "polaris/features/scene/joint_name.h"
 
 using namespace openrac;
 using scene::joint_number;

@@ -3,7 +3,7 @@
 //
 // The synthetic scene the render benchmark (tests/render_bench.cpp) and the equivalence test
 // (tests/render_equivalence_test.cpp) draw: a level built in memory from a seed, with no clock and
-// no retail data, drawn through the scene's renderer (scene/level_renderer.h) as the frontend
+// no retail data, drawn through the scene's renderer (polaris/features/scene/level_renderer.h) as the frontend
 // draws a level, and the camera paths and moby movement each frame takes.
 //
 // The default scene is about a large level's size: 4,000 static instances whose meshes add up to
@@ -33,16 +33,17 @@
 #include <string_view>
 #include <vector>
 
-#include "enhanced/renderer/gtao.h"
-#include "enhanced/tests/probe_fixture.h"
-#include "enhanced/viewer/scene_lighting.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/math.h"
-#include "renderer/renderer.h"
-#include "renderer/settings/render_opt.h"
-#include "scene/level.h"
-#include "scene/level_renderer.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/math.h"
+#include "polaris/core/renderer.h"
+#include "polaris/core/settings/render_opt.h"
+#include "polaris/enhanced/renderer/gtao.h"
+#include "polaris/enhanced/tests/probe_fixture.h"
+#include "polaris/enhanced/viewer/scene_lighting.h"
+#include "polaris/features/scene/layer_renderer.h"
+#include "polaris/features/scene/level.h"
+#include "polaris/features/scene/level_renderer.h"
+#include "tests/gl_calls/gl_calls.h"
 
 namespace openrac::test::render {
 
@@ -687,8 +688,9 @@ inline MobyFrame mobys_at(
 struct DrawOptions {
     int width = 640;  // The picture, in pixels.
     int height = 360;
-    int samples = 1;        // MSAA samples of the picture's framebuffer.
-    bool enhanced = false;  // Sun shadows and GTAO (port/enhanced), where the build has them.
+    int samples = 1;  // MSAA samples of the picture's framebuffer.
+    bool enhanced =
+        false;  // Sun shadows and GTAO (port/polaris/enhanced), where the build has them.
 };
 
 // The level on the GPU, drawn as the frontend draws one: the scene's five layers as bucket
@@ -720,7 +722,7 @@ public:
             return false;
         }
 
-        // Enhanced: the sun's cascades need a probe volume to read (enhanced/tests/probe_fixture.h).
+        // Enhanced: the sun's cascades need a probe volume to read (polaris/enhanced/tests/probe_fixture.h).
         if (options.enhanced
             && (!shadow_probe_fixture(m_scene, error) || !m_scene.enable_sun_shadow(true, error))) {
             return false;
@@ -783,7 +785,7 @@ public:
 
         // A synchronous readback splits the recording between depth and colour, expiring batches.
         if (readback_after_depth) {
-            input.after_world_depth = [&](renderer::WorldDepth) {
+            input.passes.light_selection.run = [&](renderer::WorldDepth) {
                 (void)m_frame.read_rgba();
             };
         }
@@ -791,7 +793,6 @@ public:
         renderer::RenderTarget target{m_frame.id(), m_options.width, m_options.height};
 
         target.resolve_framebuffer = m_frame.resolve_target();
-        target.resolves_itself = m_frame.resolves_itself();
         m_renderer.render(input, target);
         selftest_reference_path();
     }

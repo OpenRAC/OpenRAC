@@ -7,10 +7,9 @@
 #include <cstring>
 
 #include "common/stats.h"
-#include "renderer/gl/gl.h"
-#if defined(OPENRAC_VULKAN)
-#include "renderer/vulkan/vkgl.h"
-#endif
+#include "polaris/backends/vulkan/vk.h"
+#include "tests/gl_calls/gl_calls.h"
+
 namespace openrac::test {
 // Turns the legacy material shader reference on when `legacy`, through its stats probe.
 inline void gpu_material_reference(bool legacy) {
@@ -40,10 +39,6 @@ inline void gpu_draw_reference(bool cpu) {
 
 // Returns whether the renderer draws GPU-driven now; never without Vulkan.
 inline bool gpu_draw_active() {
-#if defined(OPENRAC_VULKAN)
-    return vkgl::gpu_driven_active();
-#else
-    return false;
-#endif
+    return vk::gpu_driven_active();
 }
 }  // namespace openrac::test

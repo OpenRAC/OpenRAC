@@ -24,7 +24,7 @@
  * crash_state.c, has advanced and built the figure's), each tick: rac1_figure_items_tick. A loose
  * piece (a thrown wrench) is where the other game says. A figure's glove is posed from the
  * figure's hand the same way, into a buffer in the game's memory, where the renderer reads a moby's
- * keys (scene/moby_pose.cpp: main RAM only, so not the port's statics): one of the game's sixteen
+ * keys (polaris/features/scene/moby_pose.cpp: main RAM only, so not the port's statics): one of the game's sixteen
  * blend slots (0x800 bytes from D_001AAF40, the ones MobyBlendAnimation parks a pose in), taken for
  * the glove's moby with find_or_allocate_id_slot (func_0020DA68) and kept as the game keeps a
  * blending moby's (seq 0xFF, frame the slot: prune_moby_references, func_0020DAB0, frees the

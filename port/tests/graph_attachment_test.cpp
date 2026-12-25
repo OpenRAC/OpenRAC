@@ -10,14 +10,14 @@
 #include <exception>
 #include <string>
 
-#include "renderer/frame/colour_graph.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/gl/shader.h"
-#include "renderer/renderer.h"
-#include "renderer/vulkan/graph/graph_execution.h"
-#include "renderer/vulkan/vkgl.h"
+#include "polaris/backends/vulkan/graph/graph_execution.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/frame/colour_graph.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/renderer.h"
+#include "polaris/core/shader.h"
 #include "tests/check.h"
+#include "tests/gl_calls/gl_calls.h"
 #include "tests/renderer_gl_context.h"
 
 namespace {
@@ -109,7 +109,7 @@ void record(Operation operation) {
 void test_undeclared_and_readonly(Fixture& fixture) {
     // Both writers are refused, with no attachment and with a read-only one.
     for (const auto operation : {Operation::Draw, Operation::Clear}) {
-        vkgl::GraphExecution missing;
+        vk::GraphExecution missing;
         graph::Pass pass{"missing attachment"};
 
         pass.execution = operation == Operation::Clear ? graph::Stage::ComputeShader
@@ -120,7 +120,7 @@ void test_undeclared_and_readonly(Fixture& fixture) {
         CHECK(!result && result.error().message.find("attachment access") != std::string::npos);
         fixture.check_pixels({0, 0, 255, 255});
 
-        vkgl::GraphExecution read_only;
+        vk::GraphExecution read_only;
 
         const auto image = read_only.import_attachment(
             "read-only target", fixture.target.id(), graph::Aspect::Colour
@@ -142,7 +142,7 @@ void test_undeclared_and_readonly(Fixture& fixture) {
 void test_declared_writes(Fixture& fixture) {
     // Both writers run when the target is declared writable.
     for (const auto operation : {Operation::Draw, Operation::Clear}) {
-        vkgl::GraphExecution execution;
+        vk::GraphExecution execution;
 
         const auto image = execution.import_attachment(
             "declared target", fixture.target.id(), graph::Aspect::Colour
@@ -168,7 +168,7 @@ void test_declared_writes(Fixture& fixture) {
 // A masked clear touches no attachment and needs no write declaration.
 void test_masked_clear(Fixture& fixture) {
     glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
 
     execution.add_pass({"masked clear"});
     CHECK(execution.run([](unsigned) { record(Operation::Clear); }));
@@ -187,7 +187,7 @@ void test_readonly_depth(Fixture& fixture) {
     // Depth writes off pass with read-only depth; depth writes on are refused.
     for (const bool write : {false, true}) {
         glDepthMask(write ? GL_TRUE : GL_FALSE);
-        vkgl::GraphExecution execution;
+        vk::GraphExecution execution;
 
         const auto colour =
             execution.import_attachment("colour", fixture.target.id(), graph::Aspect::Colour);
@@ -227,7 +227,7 @@ void test_clear_aspect_declarations() {
     glDepthMask(GL_TRUE);
     glStencilMask(0xff);
     glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-    vkgl::GraphExecution execution;
+    vk::GraphExecution execution;
     const auto image = execution.import_attachment("depth only", target.id(), graph::Aspect::Depth);
 
     CHECK(image);
@@ -267,7 +267,7 @@ int main() {
         std::string error;
 
         // The test needs a GL context with the Vulkan layer; without one it is skipped.
-        if (!context.open(error) || !vkgl::active()) {
+        if (!context.open(error) || !vk::active()) {
             return test::kSkip;
         }
 
@@ -278,7 +278,7 @@ int main() {
         test_masked_clear(fixture);
         test_readonly_depth(fixture);
         test_clear_aspect_declarations();
-        CHECK(vkgl::submission_counters().validation_errors == 0);
+        CHECK(vk::submission_counters().validation_errors == 0);
         return test::result();
     } catch (const std::exception& error) {
         std::fprintf(stderr, "attachment graph work: %s\n", error.what());

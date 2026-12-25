@@ -15,7 +15,7 @@
 
 #include "check.h"
 #include "game/common/frontend/effects_dump.h"
-#include "renderer/renderer.h"
+#include "polaris/core/renderer.h"
 
 namespace {
 
@@ -40,14 +40,13 @@ struct Frame {
 
 // Returns the made-up frame's strips: one near, one far, and one that runs past the vertices.
 std::vector<EffectStrip> made_up_strips() {
-    // A strip through the origin, with fog and its GS state.
+    // A strip through the origin, with fog and an image.
     EffectStrip near{};
 
     near.first = 0;
     near.count = 2;
     near.surface = 7;
-    near.tex0 = 0xABC;
-    near.clamp = 0x5;
+    near.image = 3;
     near.fogged = true;
     near.fog = {1.0f, 0.5f, 0.0f, 255.0f};
     near.fog_colour = 0x123456;
@@ -82,10 +81,9 @@ std::vector<EffectQuad> made_up_quads() {
         quad.rgba[k] = 0x01020304u;
     }
 
-    quad.tex0 = 0x1;
-    quad.alpha = 0x2;
-    quad.clamp = 0x3;
-    quad.tbp = 9;
+    quad.texture = 0x1a;
+    quad.image = 2;
+    quad.state.alpha_test = {openrac::renderer::Compare::GreaterEqual, 0x60, {}};
 
     // A quad 100 units away.
     EffectQuad distant{};
@@ -123,13 +121,14 @@ Frame made_up_frame() {
 std::string expected_snapshot(int frame) {
     return "{\"frame\":" + std::to_string(frame)
            + ",\"hero\":[0,0,0],\"camera\":[1,2,3],\"strip_count\":3,\"quad_count\":2,\"strips\":["
-             "{\"i\":0,\"surface\":7,\"count\":2,\"tex0\":\"abc\",\"alpha\":\"44\",\"clamp\":\"5\","
-             "\"test\":\"0\",\"fog\":[1,0.5,0,255],\"fog_colour\":\"123456\",\"uv_motion\":0,"
+             "{\"i\":0,\"surface\":7,\"count\":2,\"image\":3,\"before_mobys\":0,\"depth_write\":0,"
+             "\"fog\":[1,0.5,0,255],\"fog_colour\":\"123456\",\"uv_motion\":0,"
              "\"min\":[0,0,0],\"max\":[1,2,2],\"nearest\":0,\"rgba\":[\"40000000\",\"80ff0000\"]},"
-             "{\"i\":2,\"surface\":0,\"count\":10,\"tex0\":\"0\",\"alpha\":\"44\",\"clamp\":\"0\","
-             "\"test\":\"0\",\"fog\":null,\"fog_colour\":\"000000\",\"uv_motion\":0,"
+             "{\"i\":2,\"surface\":0,\"count\":10,\"image\":0,\"before_mobys\":0,\"depth_write\":0,"
+             "\"fog\":null,\"fog_colour\":\"000000\",\"uv_motion\":0,"
              "\"min\":[1,0,0],\"max\":[10,2,2],\"nearest\":3,\"rgba\":[\"10203040\",\"40000000\"]}"
-             "],\"quads\":[{\"i\":0,\"tex0\":\"1\",\"alpha\":\"2\",\"clamp\":\"3\",\"tbp\":9,"
+             "],\"quads\":[{\"i\":0,\"look\":\"texture 1a image 2 key 0 "
+             "blend 1 0 -1 1 by 0 0 test 5 96 depth 0\","
              "\"nearest\":0,\"corners\":[[2,4,4,2,0.25,0.5,\"01020304\"],"
              "[2,4,4,2,0.25,0.5,\"01020304\"],[2,4,4,2,0.25,0.5,\"01020304\"],"
              "[0,0,0,0,0,0,\"00000000\"]]}],\"game\":{\"a\":1},\"particles\":[1]}";

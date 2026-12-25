@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Interface texture runs (renderer/textures/interface_run.h) and the WAD streams they find blobs
+// Interface texture runs (polaris/assets/textures/interface_run.h) and the WAD streams they find blobs
 // in (common/wad.h): a texture noted while the pool converts it is rebuilt from its recipe into the
 // same picture under the same name, and a recipe with a missing or changed blob makes none.
 // The expected values are worked out by hand from the streams and pictures made here.
@@ -14,9 +14,9 @@
 
 #include "check.h"
 #include "common/wad.h"
-#include "renderer/textures/interface_run.h"
-#include "renderer/textures/texture_pack.h"
-#include "renderer/textures/texture_pool.h"
+#include "polaris/assets/textures/interface_run.h"
+#include "polaris/assets/textures/texture_pack.h"
+#include "polaris/assets/textures/texture_pool.h"
 
 namespace {
 

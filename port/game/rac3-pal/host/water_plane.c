@@ -62,7 +62,9 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "game/common/lib/strip_state.h"
 #include "game_protos.h"
+#include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "rac3_screen.h"
@@ -73,9 +75,8 @@
 void rac3_anchor_levels(int multiplayer);
 
 /* The strip routine (func_003D3A24, hand-written: count, positions, colours, ST, 1), translated from
- * its instructions; game_protos.h may declare it without its parameters. */
-typedef void (*StripRoutine)(int count, int positions, int colours, int uvs, int flag);
-#define STRIP_ROUTINE ((StripRoutine)func_L01_00408AAC)
+ * its instructions. */
+void func_L01_00408AAC__game(int count, int positions, int colours, int uvs, int flag);
 /* The VU1 upload (func_003A9390: VU address, source, quadwords). */
 #define VU_UPLOAD func_L01_004C5A98
 
@@ -568,13 +569,24 @@ static int frame_grid(
     return 1;
 }
 
+/* Sets register `reg` for the strips after this: through the single-player levels' list, or on a
+ * multiplayer map, whose copies of the game's routines have other names, only for the window. */
+static void set_state(int reg, uint64_t value) {
+    /* A map's strips are only the window's. */
+    if (s_map_copy != 0) {
+        openrac_strip_state_set((uint32_t)reg, value);
+    } else {
+        func_L01_004C5B90(reg, value);
+    }
+}
+
 /* Gives the GS one layer's texture, blend, test and filter in the first context. */
 static void set_layer(uint64_t tex0, uint64_t alpha, uint64_t test, uint64_t tex1) {
-    func_L01_004C5B90(GS_ALPHA_1, alpha);
-    func_L01_004C5B90(GS_CLAMP_1, 0);
-    func_L01_004C5B90(GS_TEX1_1, tex1);
-    func_L01_004C5B90(GS_TEST_1, test);
-    func_L01_004C5B90(GS_TEX0_1, tex0);
+    set_state(GS_ALPHA_1, alpha);
+    set_state(GS_CLAMP_1, 0);
+    set_state(GS_TEX1_1, tex1);
+    set_state(GS_TEST_1, test);
+    set_state(GS_TEX0_1, tex0);
 }
 
 /* The strip program's fog line (VU 0x3AC..0x3AF) as its set-up unpacks it, with the given F
@@ -596,35 +608,28 @@ static void upload_fog_line(
     VU_UPLOAD(FOG_LINE, (int)block, 4);
 }
 
-/* The two layers' native materials (docs/port/TEXTURES.md section 4), from the state this routine
- * itself gives the GS above: the surface blends by its FIX (mix, or added when pv[0x39] is set), tests
- * depth against the world and writes it; the reflection mixes by its FIX over the world, tested
- * and never written (its alpha test fails every pixel to the frame buffer only). Both are
- * bilinear, repeated, the surface through a mip chain the window makes. */
-static void layer_material(openrac_material* m, int surface, uint8_t fix, int additive) {
-    memset(m, 0, sizeof *m);
-    m->source_k = 1;
-    m->source_m = 0;
-    m->dest_k = additive ? 0 : -1;
-    m->dest_m = 1;
-    m->weight = OPENRAC_MATERIAL_WEIGHT_CONSTANT;
-    m->constant = fix;
-    m->depth_test = OPENRAC_MATERIAL_DEPTH_NEARER_OR_EQUAL;
-    m->combine = OPENRAC_MATERIAL_MODULATE;
-    m->writes = OPENRAC_MATERIAL_WRITE_COLOUR;
-    m->flags = OPENRAC_MATERIAL_BLEND | OPENRAC_MATERIAL_TEXTURE_ALPHA | OPENRAC_MATERIAL_LINEAR_MAG
-               | OPENRAC_MATERIAL_LINEAR_MIN | OPENRAC_MATERIAL_REPEAT_S
-               | OPENRAC_MATERIAL_REPEAT_T;
-
-    /* The surface writes depth through a mip chain; the reflection's alpha test sends colour only.
-     */
-    if (surface) {
-        m->alpha_test = OPENRAC_MATERIAL_TEST_ALWAYS;
-        m->flags |= OPENRAC_MATERIAL_DEPTH_WRITE | OPENRAC_MATERIAL_MIPMAP;
-    } else {
-        m->alpha_test = OPENRAC_MATERIAL_TEST_NEVER;
-        m->alpha_fail = OPENRAC_MATERIAL_FAIL_COLOUR;
+/* Gives the strips after this the given F line. */
+static void set_water_fog(
+    gaddr block, gaddr context, float slope, float offset, float bound0, float bound1
+) {
+    /* Only a single-player level's list has the strip program's set-up to follow. */
+    if (s_map_copy == 0) {
+        upload_fog_line(block, context, slope, offset, bound0, bound1);
     }
+
+    rac3_anchor_levels(s_map_copy != 0);
+    openrac_strip_state_fog((const float[4]){slope, offset, bound0, bound1});
+}
+
+/* Returns the texture word of effect texture `n`; on a multiplayer map `n` itself, which
+ * map_strip_image reads (EffectTex0 also pages the image into the list; the window needs none). */
+static uint64_t effect_handle(int n) {
+    return s_map_copy != 0 ? (uint64_t)(uint32_t)n : (uint64_t)func_L01_00404040(n);
+}
+
+/* The image of effect texture `n` of the map loaded: an openrac_strip_image. */
+static int map_strip_image(uint64_t n, openrac_game_ui_image* image) {
+    return rac3_effect_image_of_map((int)n, image) ? OPENRAC_STRIP_IMAGE : OPENRAC_STRIP_NO_IMAGE;
 }
 
 /* Draws the water plane of `moby` (its pvar at +0x68) in the view drawn now. */
@@ -727,61 +732,25 @@ static void draw_water_plane(int moby) {
     const gaddr uvs = colours + 4u * STRIP;
     const gaddr fog_block = (uvs + 8u * STRIP + 15u) & ~15u;
 
-    /* The effect textures' handles (EffectTex0 also pages the images into the list), and, when the
-     * window draws natively, the images they name. */
-    uint64_t reflection_tex0 = 0, surface_tex0 = 0;
-    int native = openrac_frame_native();
-
-    openrac_game_ui_image reflection_image, surface_image;
-
-    /* A multiplayer map names its images by its own table; without them, or a window that draws
-     * natively, there is nothing to draw with (the GS path below is the single-player levels'). */
-    if (s_map_copy != 0) {
-        /* Both layers' images, the white one for a layer with no texture. */
-        if (!native
-            || !rac3_effect_image_of_map(
-                reflection_texture >= 0 ? reflection_texture + EFFECT_BASE : WHITE_TEXTURE,
-                &reflection_image
-            )
-            || !rac3_effect_image_of_map(
-                surface_texture >= 0 ? surface_texture + EFFECT_BASE : WHITE_TEXTURE, &surface_image
-            )) {
-            return;
-        }
-    } else if (native) {
-        /* The window draws natively only when it has both layers' images. */
-        reflection_tex0 = (uint64_t)func_L01_00404040(
-            reflection_texture >= 0 ? reflection_texture + EFFECT_BASE : WHITE_TEXTURE
-        );
-        surface_tex0 = (uint64_t)func_L01_00404040(
-            surface_texture >= 0 ? surface_texture + EFFECT_BASE : WHITE_TEXTURE
-        );
-        native = rac3_effect_image(reflection_tex0, &reflection_image)
-                 && rac3_effect_image(surface_tex0, &surface_image);
+    /* The strip routine's setup: its program, the view and the level's fog. The water's own fog and
+     * its colour go over the level's. */
+    if (s_map_copy == 0) {
+        func_L01_00407588();
     }
 
-    /* The GS path: the strip routine's setup, then the water's own fog over the level's. */
-    if (!native) {
-        func_L01_00407588(); /* the strip routine's setup: its program, the view and the level's fog */
-        /* the water's own fog: its F line and colour */
-        upload_fog_line(
-            fog_block,
-            context,
-            f32_at(WATER_FOG_SLOPE),
-            f32_at(WATER_FOG_OFFSET),
-            f32_at(WATER_FOG_FAR),
-            f32_at(WATER_FOG_NEAR)
-        );
-        func_L01_004C5B90(
-            GS_FOGCOL, (uint64_t)pv[0x3A] | (uint64_t)pv[0x3B] << 8 | (uint64_t)pv[0x3C] << 16
-        );
-        reflection_tex0 = (uint64_t)func_L01_00404040(
-            reflection_texture >= 0 ? reflection_texture + EFFECT_BASE : WHITE_TEXTURE
-        );
-        surface_tex0 = (uint64_t)func_L01_00404040(
-            surface_texture >= 0 ? surface_texture + EFFECT_BASE : WHITE_TEXTURE
-        );
-    }
+    set_water_fog(
+        fog_block,
+        context,
+        f32_at(WATER_FOG_SLOPE),
+        f32_at(WATER_FOG_OFFSET),
+        f32_at(WATER_FOG_FAR),
+        f32_at(WATER_FOG_NEAR)
+    );
+    set_state(GS_FOGCOL, (uint64_t)pv[0x3A] | (uint64_t)pv[0x3B] << 8 | (uint64_t)pv[0x3C] << 16);
+    const uint64_t reflection_tex0 =
+        effect_handle(reflection_texture >= 0 ? reflection_texture + EFFECT_BASE : WHITE_TEXTURE);
+    const uint64_t surface_tex0 =
+        effect_handle(surface_texture >= 0 ? surface_texture + EFFECT_BASE : WHITE_TEXTURE);
 
     const uint64_t reflection_alpha = (uint64_t)pv[0x37] << 32 | 0x64u;
     const uint64_t surface_alpha = (uint64_t)pv[0x33] << 32 | (pv[0x39] ? 0x68u : 0x64u);
@@ -795,36 +764,23 @@ static void draw_water_plane(int moby) {
                           | (uint32_t)(pv[0x36] >> 1) << 16 | 0x80u << 24;
     }
 
-    openrac_frame_strip_desc desc;
-
-    memset(&desc, 0, sizeof desc);
-    desc.position = (const float*)G(positions);
-    desc.st = (const float*)G(uvs);
-    desc.rgba = (const uint32_t*)G(colours);
-    desc.flags = OPENRAC_STRIP_LIQUID | OPENRAC_STRIP_FOG;
-    desc.fog[0] = f32_at(WATER_FOG_SLOPE);
-    desc.fog[1] = f32_at(WATER_FOG_OFFSET);
-    desc.fog[2] = f32_at(WATER_FOG_FAR);
-    desc.fog[3] = f32_at(WATER_FOG_NEAR);
-    desc.fog_colour = (uint32_t)pv[0x3A] | (uint32_t)pv[0x3B] << 8 | (uint32_t)pv[0x3C] << 16;
-
-    /* Native strips go into the levels' display list, at the recorder's place. */
-    if (native) {
-        rac3_anchor_levels(s_map_copy != 0);
-    }
+    const openrac_strip strip =
+        {.count = STRIP,
+         .positions = positions,
+         .colours = colours,
+         .coordinates = uvs,
+         .flags = OPENRAC_STRIP_LIQUID,
+         .image = s_map_copy != 0 ? map_strip_image : rac3_strip_image};
 
     /* each pair of rows: the reflection, then the surface over it */
     for (int r = 1; r < row_count; ++r) {
         /* The reflection first, then the surface over it. */
         for (int layer = 0; layer < 2; ++layer) {
-            /* The GS path sets the layer's registers before each strip. */
-            if (!native) {
-                /* Layer 0 is the reflection, layer 1 the surface. */
-                if (layer == 0) {
-                    set_layer(reflection_tex0, reflection_alpha, kTestReflection, kTex1Reflection);
-                } else {
-                    set_layer(surface_tex0, surface_alpha, kTestSurface, kTex1);
-                }
+            /* Layer 0 is the reflection, layer 1 the surface. */
+            if (layer == 0) {
+                set_layer(reflection_tex0, reflection_alpha, kTestReflection, kTex1Reflection);
+            } else {
+                set_layer(surface_tex0, surface_alpha, kTestSurface, kTex1);
             }
 
             /* Each column gives two vertices, so the strip zigzags between the two rows. */
@@ -841,35 +797,25 @@ static void draw_water_plane(int moby) {
                 }
             }
 
-            /* The window draws the strip itself, with the layer's material. */
-            if (native) {
-                desc.count = STRIP;
-                layer_material(
-                    &desc.material, layer, (uint8_t)(layer ? pv[0x33] : pv[0x37]), layer && pv[0x39]
-                );
-                desc.image = layer ? surface_image : reflection_image;
-                /* A strip the window does not take (the call checked what it was given) is left out. */
-                (void)openrac_frame_strip(&desc);
-                continue;
-            }
+            /* The window took it with the world's liquids, or the game's routine draws it. */
+            rac3_anchor_levels(s_map_copy != 0);
 
-            STRIP_ROUTINE(STRIP, (int)positions, (int)colours, (int)uvs, 1);
+            if (!openrac_strip_draw(&strip) && s_map_copy == 0) {
+                func_L01_00408AAC__game(STRIP, (int)positions, (int)colours, (int)uvs, 1);
+            }
         }
     }
 
-    /* The GS path puts back the TEST and the fog line the callbacks after this expect. */
-    if (!native) {
-        func_L01_004C5B90(GS_TEST_1, kTestRestore);
-        /* the level's fog line back for the strips after this */
-        upload_fog_line(
-            fog_block,
-            context,
-            f32_at(context + 0x220),
-            f32_at(context + 0x1AC),
-            f32_at(context + 0x23C),
-            f32_at(context + 0x238)
-        );
-    }
+    set_state(GS_TEST_1, kTestRestore);
+    /* the level's fog line back for the strips after this */
+    set_water_fog(
+        fog_block,
+        context,
+        f32_at(context + 0x220),
+        f32_at(context + 0x1AC),
+        f32_at(context + 0x23C),
+        f32_at(context + 0x238)
+    );
 }
 
 /* The water plane's draw callback (class 2871's on Florana, the same routine in twelve

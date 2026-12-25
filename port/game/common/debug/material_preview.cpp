@@ -9,8 +9,8 @@
 
 #include "debug/material_widgets.h"
 #include "debug/menu_ui.h"
-#include "enhanced/renderer/material_runtime.h"
-#include "renderer/gl/gl.h"
+#include "polaris/enhanced/renderer/material_runtime.h"
+#include "polaris/gpu/target.h"
 
 namespace openrac::frontend::debug_overlay {
 namespace {
@@ -206,8 +206,7 @@ void material_preview(const scene::MaterialBindings& bindings, const Shown& show
         orbit
     );
     // The preview drew into its own target, so the window's framebuffer and viewport come back.
-    gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, 0);
-    gl::glViewport(0, 0, shown.window_width, shown.window_height);
+    renderer::gpu::set_target(0, {.width = shown.window_width, .height = shown.window_height});
 
     // A failed draw shows its error instead of the image.
     if (!result) {

@@ -14,7 +14,7 @@
 #include <string_view>
 
 #include "key_labels.h"
-#include "renderer/textures/sharp_cells.h"
+#include "polaris/assets/textures/sharp_cells.h"
 
 namespace openrac::key_prompts {
 namespace {
@@ -2440,6 +2440,7 @@ renderer::sharp_cells::Cell paint_cell(
     const Picture& p, const Key& key, const Canvas& to, int w, const std::uint8_t* palette
 ) {
     renderer::sharp_cells::Cell cell{to.x, to.y + to.top, w, kCellH, {}, {}, {}, {}, {}};
+
     cell.rgb.reserve(static_cast<std::size_t>(w) * kCellH * 3);
     cell.game.reserve(static_cast<std::size_t>(w) * kCellH * 4);
 
@@ -3599,6 +3600,7 @@ bool paint_sheets(
 
     std::shared_ptr<const renderer::sharp_cells::GlyphFont> font;
     const std::unique_ptr<GlyphSet> set = sheet_glyphs(letters, font);
+
     // The first font's keys, drawn in the atlas a dump shows.
     const auto shown = shown_atlas(
         keys[0].wide, keys[0].narrow, keys[0].palette.data(), set.get(), keys[0].tab, keys[0].thin

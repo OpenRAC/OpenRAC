@@ -224,7 +224,7 @@ private:
 
     // When a frame begun now is shown, by the frontend's estimate (next_display, VSync off).
     [[nodiscard]] Clock::time_point shown_at() const {
-        const auto drawn = frontend::shown_at(m_now, m_cost, 0.0, {});
+        const auto drawn = frontend::shown_at(m_now, m_cost);
 
         return m_edge == CapEdge::Present && m_due.time_since_epoch().count() != 0
                    ? std::max(drawn, m_due)

@@ -12,10 +12,8 @@
 #include <string_view>
 
 #include "common/log.h"
-#include "renderer/gl/gl.h"
-#if defined(OPENRAC_VULKAN)
-#include "renderer/vulkan/vkgl.h"
-#endif
+#include "polaris/backends/vulkan/vk.h"
+#include "tests/gl_calls/gl_calls.h"
 
 namespace openrac::test {
 
@@ -29,30 +27,22 @@ public:
     void lap(std::string_view phase) {
         const auto now = std::chrono::steady_clock::now();
         const double wall = std::chrono::duration<double>(now - m_start).count();
-#if defined(OPENRAC_VULKAN)
-        // OpenGL builds and unavailable Vulkan contexts have no Vulkan counters.
-        if (gl::is_vulkan()) {
-            const auto counters = vkgl::submission_counters();
+        const auto counters = vk::submission_counters();
 
-            log::info(
-                "test timing {} {}: wall={:.6f}s glslang={:.6f}s driver={:.6f}s "
-                "compiles={} driver_calls={} pipelines={} program_reuses={}",
-                m_name,
-                phase,
-                wall,
-                counters.shader_compile_s - m_counters.shader_compile_s,
-                counters.pipeline_compile_s - m_counters.pipeline_compile_s,
-                counters.shader_compiles - m_counters.shader_compiles,
-                counters.pipeline_creation_calls - m_counters.pipeline_creation_calls,
-                counters.pipelines_created - m_counters.pipelines_created,
-                counters.test_program_reuses - m_counters.test_program_reuses
-            );
-            m_counters = counters;
-        } else
-#endif
-        {
-            log::info("test timing {} {}: wall={:.6f}s", m_name, phase, wall);
-        }
+        log::info(
+            "test timing {} {}: wall={:.6f}s glslang={:.6f}s driver={:.6f}s "
+            "compiles={} driver_calls={} pipelines={} program_reuses={}",
+            m_name,
+            phase,
+            wall,
+            counters.shader_compile_s - m_counters.shader_compile_s,
+            counters.pipeline_compile_s - m_counters.pipeline_compile_s,
+            counters.shader_compiles - m_counters.shader_compiles,
+            counters.pipeline_creation_calls - m_counters.pipeline_creation_calls,
+            counters.pipelines_created - m_counters.pipelines_created,
+            counters.test_program_reuses - m_counters.test_program_reuses
+        );
+        m_counters = counters;
 
         m_start = std::chrono::steady_clock::now();
     }
@@ -61,9 +51,7 @@ private:
     std::string_view m_name;  // Borrowed for the timing object's lifetime.
     std::chrono::steady_clock::time_point m_start =
         std::chrono::steady_clock::now();  // Start of the current host phase.
-#if defined(OPENRAC_VULKAN)
-    vkgl::SubmissionCounters m_counters = vkgl::submission_counters();  // Previous phase totals.
-#endif
+    vk::SubmissionCounters m_counters = vk::submission_counters();  // Previous phase totals.
 };
 
 }  // namespace openrac::test

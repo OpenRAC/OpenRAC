@@ -12,7 +12,8 @@
 
 #include "frame_list_owner.h"
 #include "openrac/frame.h"
-#include "renderer/frame/frame_record.h"
+#include "polaris/core/frame/frame_record.h"
+#include "standalone_recording.h"
 #include "tests/check.h"
 
 namespace {
@@ -22,6 +23,10 @@ constexpr gaddr kCursorWord = 0x10;
 constexpr gaddr kA = 0x16000;
 constexpr gaddr kB = 0x17000;
 constexpr gaddr kFill = kA + 0x90;
+
+// The list whose settings are followed, and whether it was told of as the other of the two.
+gaddr g_followed = 0;
+int g_swapped = 0;
 
 struct Fixture;
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): C callbacks get no context
@@ -75,9 +80,10 @@ void synthetic_rebuild() {
 void test_helper_runs_the_operation_once_and_announces_its_root() {
     Fixture fixture;
 
-    rac3_frame_list_rebuilt(synthetic_rebuild, kCursorWord);
+    rac3_frame_list_rebuilt(synthetic_rebuild, kCursorWord, 1);
     CHECK(fixture.calls == 1);
     CHECK(fixture.recorder.open().list_root == kA);
+    CHECK(g_followed == kA && g_swapped == 1);
 }
 
 // A fill recorded for a buffer is retired when the game rebuilds that buffer, even though the new
@@ -86,14 +92,14 @@ void test_a_rebuilt_buffers_old_fill_is_retired() {
     Fixture fixture;
     const std::uint32_t tags[]{kA, kFill};
 
-    rac3_frame_list_rebuilt(synthetic_rebuild, kCursorWord);
+    rac3_frame_list_rebuilt(synthetic_rebuild, kCursorWord, 1);
     fixture.record_fill();
     CHECK(fixture.recorder.match(kA, tags) != nullptr);
-    rac3_frame_list_rebuilt(synthetic_rebuild, kCursorWord);
+    rac3_frame_list_rebuilt(synthetic_rebuild, kCursorWord, 1);
     fixture.recorder.close();
     CHECK(fixture.calls == 2);
     CHECK(fixture.recorder.match(kA, tags) == nullptr);
-    CHECK(fixture.recorder.latest_unanchored() == nullptr);
+    CHECK(openrac::test::standalone_recording(fixture.recorder) == nullptr);
 }
 
 // The other buffer's recording survives the swap to a new one: a late list still matches it.
@@ -101,10 +107,10 @@ void test_swap_keeps_the_submitted_buffer() {
     Fixture fixture;
     const std::uint32_t tags[]{kA, kFill};
 
-    rac3_frame_list_rebuilt(synthetic_rebuild, kCursorWord);
+    rac3_frame_list_rebuilt(synthetic_rebuild, kCursorWord, 1);
     fixture.record_fill();
     fixture.next = kB;
-    rac3_frame_list_rebuilt(synthetic_rebuild, kCursorWord);
+    rac3_frame_list_rebuilt(synthetic_rebuild, kCursorWord, 1);
     fixture.recorder.close();
     CHECK(fixture.recorder.open().list_root == kB);
     CHECK(fixture.recorder.match(kA, tags) != nullptr);
@@ -131,7 +137,7 @@ gaddr split_picture(Fixture& fixture, rac3_map_lists& lists, int views, gaddr he
     for (int view = 0; view < views; ++view) {
         list = list == kA ? kB : kA;
         fixture.next = list;
-        rac3_map_list_rebuilt(&lists, synthetic_rebuild, kCursorWord);
+        rac3_map_list_rebuilt(&lists, synthetic_rebuild, kCursorWord, 1);
         rac3_map_views_begin(&lists, views);
         record_view(fixture, static_cast<std::uint32_t>(view), list);
     }
@@ -153,7 +159,7 @@ void test_a_split_picture_is_one_recording() {
         gaddr header = kA;
 
         fixture.next = header;
-        rac3_map_list_rebuilt(&lists, synthetic_rebuild, kCursorWord);
+        rac3_map_list_rebuilt(&lists, synthetic_rebuild, kCursorWord, 1);
 
         // Two pictures in a row.
         for (int picture = 0; picture < 2; ++picture) {
@@ -169,7 +175,7 @@ void test_a_split_picture_is_one_recording() {
 
             header = last == kA ? kB : kA;
             fixture.next = header;
-            rac3_map_list_rebuilt(&lists, synthetic_rebuild, kCursorWord);
+            rac3_map_list_rebuilt(&lists, synthetic_rebuild, kCursorWord, 1);
             CHECK(fixture.recorder.open().list_root == header);
         }
     }
@@ -180,15 +186,21 @@ void test_one_screen_announces_every_swap() {
     Fixture fixture;
     rac3_map_lists lists{};
 
-    rac3_map_list_rebuilt(&lists, synthetic_rebuild, kCursorWord);
+    rac3_map_list_rebuilt(&lists, synthetic_rebuild, kCursorWord, 1);
     CHECK(fixture.recorder.open().list_root == kA);
     fixture.next = kB;
-    rac3_map_list_rebuilt(&lists, synthetic_rebuild, kCursorWord);
+    rac3_map_list_rebuilt(&lists, synthetic_rebuild, kCursorWord, 1);
     CHECK(fixture.recorder.open().list_root == kB);
     CHECK(fixture.calls == 2);
 }
 
 }  // namespace
+
+// Notes the list whose settings are followed from now on.
+extern "C" void openrac_ui_state_list(gaddr from, int swapped) {
+    g_followed = from;
+    g_swapped = swapped;
+}
 
 extern "C" {
 

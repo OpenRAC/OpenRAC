@@ -37,18 +37,19 @@
 #include <SDL3/SDL.h>
 
 #include "common/log.h"
-#include "enhanced/renderer/texture_upscale.h"
-#include "enhanced/viewer/scene_lighting.h"
 #include "game/rac1/game_state.h"
 #include "platform/clock.h"
 #include "platform/window.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/renderer.h"
-#include "scene/level.h"
-#include "scene/level_renderer.h"
-#include "scene/screenshot.h"
-#include "viewer/camera.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/renderer.h"
+#include "polaris/core/settings/enhanced_rendering.h"
+#include "polaris/enhanced/renderer/texture_upscale.h"
+#include "polaris/enhanced/viewer/scene_lighting.h"
+#include "polaris/features/scene/fly_camera.h"
+#include "polaris/features/scene/layer_renderer.h"
+#include "polaris/features/scene/level.h"
+#include "polaris/features/scene/level_renderer.h"
+#include "polaris/features/scene/screenshot.h"
 
 namespace openrac::viewer {
 namespace {
@@ -83,8 +84,8 @@ struct Options {
 
 // The free camera and what the player does with it, carried from frame to frame.
 struct Flight {
-    FlyCamera camera;      // The camera the frame is drawn from without a memory picture.
-    FlyControls controls;  // This frame's movement keys and mouse look.
+    scene::FlyCamera camera;      // The camera the frame is drawn from without a memory picture.
+    scene::FlyControls controls;  // This frame's movement keys and mouse look.
     bool looking = false;  // True while the right mouse button is held.
     bool running = true;   // False once the player quits or the screenshot is written.
 };
@@ -397,8 +398,8 @@ bool load_game_state(
 }
 
 // Returns the free camera framing `level`, or where --camera put it.
-FlyCamera start_camera(const Options& options, const scene::LevelData& level) {
-    FlyCamera camera;
+scene::FlyCamera start_camera(const Options& options, const scene::LevelData& level) {
+    scene::FlyCamera camera;
 
     camera.frame(level.bounds_min, level.bounds_max);
 
@@ -480,7 +481,7 @@ void handle_event(const SDL_Event& event, Session& session, Flight& flight) {
 }
 
 // Reads the movement keys held now into `controls`.
-void read_movement_keys(FlyControls& controls) {
+void read_movement_keys(scene::FlyControls& controls) {
     const bool* keys = SDL_GetKeyboardState(nullptr);
 
     controls.forward = keys[SDL_SCANCODE_W];
@@ -496,7 +497,7 @@ void read_movement_keys(FlyControls& controls) {
 // is one, for a frame of `width` by `height` pixels.
 void set_frame_camera(
     renderer::FrameInput& input,
-    const FlyCamera& camera,
+    const scene::FlyCamera& camera,
     const std::optional<host::GameState>& game,
     int width,
     int height
@@ -548,11 +549,11 @@ void render_frame(
     int width,
     int height
 ) {
-    // This hook only prepares declared probe/light selection kernels and stable uploads.
-    input.prepares_world_depth = true;
+    // It only declares probe and light selection kernels and stable uploads.
+    input.passes.light_selection.prepares = true;
     // render() calls this once the world's depth is drawn, so the probes are chosen on the GPU;
-    // without GPU selection there is no hook.
-    input.after_world_depth =
+    // without GPU selection there is no pass.
+    input.passes.light_selection.run =
         session.scene.needs_local_light_selection()
             ? std::function<void(renderer::WorldDepth)>([&scene = session.scene,
                                                          &input](renderer::WorldDepth world_depth) {
@@ -607,8 +608,9 @@ int draw_frames(Session& session, const scene::LevelData& level, Flight& flight)
     renderer::FrameInput input;
 
     // The edge-aware filter needs enhanced rendering; without it the filter is the normal one.
-    input.texture_filter = gl::enhanced_rendering_available() ? options.texture_filter
-                                                              : renderer::TextureFilter::Normal;
+    input.texture_filter = renderer::enhanced_rendering_available()
+                               ? options.texture_filter
+                               : renderer::TextureFilter::Normal;
     input.clear_colour = {level.background[0], level.background[1], level.background[2], 1.0f};
     int status = 0;
     platform::Nanoseconds last = platform::now_ns();
@@ -673,14 +675,6 @@ int show(const Options& options, const scene::LevelData& level) {
     // No window, or no graphics context in it.
     if (!window) {
         log::error("{}", error);
-        return 1;
-    }
-
-    std::string missing;
-
-    // The renderer needs every GL function it calls.
-    if (!gl::load(platform::Window::gl_loader(), missing)) {
-        log::error("OpenGL functions missing: {}", missing);
         return 1;
     }
 

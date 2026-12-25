@@ -91,11 +91,6 @@ class DriverArgs {
   var id: String? = null
 }
 
-@InvokeArg
-class RendererArgs {
-  var renderer: String? = null
-}
-
 /** A game's own GPU driver pick in the Play action's environment (core actions.rs GPU_DRIVER_ENV). */
 private const val GPU_DRIVER_ENV = "OPENRAC_LAUNCHER_GPU_DRIVER"
 
@@ -174,8 +169,6 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
 
   private val drivers: File get() = File(activity.filesDir, "gpu_drivers")
   private val selectedFile: File get() = File(drivers, "selected")
-  // The player's renderer: "gles" or "vulkan". Absent: the device's default (renderer()).
-  private val rendererFile: File get() = File(activity.filesDir, "renderer")
   // The library of the game started last, while it runs.
   @Volatile private var playing: String? = null
 
@@ -458,11 +451,10 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
       environment["OPENRAC_GPU_DRIVER_DIR"] = dir.path
       environment["OPENRAC_GPU_DRIVER_LIBRARY"] = meta.getString("libraryName")
     }
-    // The renderer (renderer()): Vulkan's falls back to OpenGL ES by itself where the device has
-    // no Vulkan 1.3 (port/platform/window.cpp).
-    if (renderer() == "vulkan") environment["OPENRAC_GL_API"] = "vulkan"
-    // What the launcher's action adds; Enhanced graphics' OPENRAC_GL_API=vulkan among them, as
-    // only the Vulkan renderer has it.
+    // Vulkan crashed in Mali's compiler, and Samsung's Xclipse driver crashes and hangs in other
+    // apps; their OpenGL ES runs the game. A pick on the game's page comes after this and wins.
+    if (gpu() == "mali" || gpu() == "xclipse") environment["OPENRAC_GL_API"] = "es"
+    // What the launcher's action adds.
     args.env.forEach { entry ->
       val at = entry.indexOf('=')
       if (at > 0 && entry.substring(0, at) != GPU_DRIVER_ENV) {
@@ -548,7 +540,6 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
     val out = JSObject()
     out.put("drivers", list)
     out.put("selected", selectedDriver()?.first?.name)
-    out.put("renderer", renderer())
     out.put("device", device())
     invoke.resolve(out)
   }
@@ -589,17 +580,6 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
       val dir = driverDir(id) ?: return invoke.reject("no driver package $id")
       drivers.mkdirs()
       selectedFile.writeText(dir.name)
-    }
-    invoke.resolve()
-  }
-
-  /** {renderer}: "vulkan" or "gles", what the game draws with from its next start. */
-  @Command
-  fun selectRenderer(invoke: Invoke) {
-    when (invoke.parseArgs(RendererArgs::class.java).renderer) {
-      "vulkan" -> rendererFile.writeText("vulkan")
-      "gles" -> rendererFile.writeText("gles")
-      else -> return invoke.reject("no such renderer")
     }
     invoke.resolve()
   }
@@ -647,15 +627,6 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
     } catch (e: Exception) {
       null
     }
-  }
-
-  // The player's choice, else Vulkan on Adreno and OpenGL ES elsewhere. Vulkan on Mali crashed in
-  // its compiler (vertex_clip_distance in port/renderer/vulkan/pipelines/shader_compiler.cpp), and
-  // Samsung's Xclipse Vulkan driver crashes and hangs in other apps; their OpenGL ES runs the game.
-  private fun renderer(): String {
-    val chosen = if (rendererFile.isFile) rendererFile.readText().trim() else ""
-    if (chosen == "gles" || chosen == "vulkan") return chosen
-    return if (gpu() == "mali" || gpu() == "xclipse") "gles" else "vulkan"
   }
 
   private fun selectedDriver(): Pair<File, JSONObject>? {

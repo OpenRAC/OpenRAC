@@ -6,7 +6,7 @@
 # at a pinned release, so a fresh checkout builds with nothing but a compiler.
 # Nothing is vendored in the repository.
 #
-#   SDL3      window, OpenGL context, input, audio (zlib license)
+#   SDL3      window, Vulkan surface, input, audio (zlib license)
 #   cgltf     glTF 2.0 reader, for the level viewer (MIT)
 #   stb       stb_image and stb_image_write, for the viewer's PNGs (MIT or public domain)
 #   xxHash    PCSX2 texture replacement keys (BSD-2-Clause)
@@ -141,7 +141,7 @@ FetchContent_Declare(openrac_xxhash
 FetchContent_MakeAvailable(openrac_xxhash)
 
 # nanosvg (zlib): the on-screen pad's icons are SVG (game/common/touch/icons/, and a mod's own),
-# drawn into a texture when the pad first shows (renderer/ui/touch_icons.cpp). A commit is pinned
+# drawn into a texture when the pad first shows (polaris/features/ui/touch_icons.cpp). A commit is pinned
 # (2026-07-10); it has no releases. Its implementation is compiled in openrac_nanosvg, below.
 # Patched so a group's opacity multiplies its children's own (a layer at 20% in Inkscape makes all
 # of it 20%, also objects that say opacity:1).
@@ -171,7 +171,7 @@ if(NOT TARGET openrac_nanosvg)
   endif()
 endif()
 
-# ThorVG (MIT): texture packs' SVGs (renderer/textures/pack_pictures.cpp). nanosvg draws no blur,
+# ThorVG (MIT): texture packs' SVGs (polaris/assets/textures/pack_pictures.cpp). nanosvg draws no blur,
 # text or embedded pictures; ThorVG draws all three. Release 1.1.4 is pinned. Only its CPU
 # renderer and the SVG, PNG, JPEG and font readers are built, in openrac_thorvg, without SIMD or
 # worker threads, so a pack draws the same everywhere. Without file access (no
@@ -215,10 +215,11 @@ if(NOT TARGET openrac_thorvg)
   configure_file("${thorvg_SOURCE_DIR}/LICENSE" "${CMAKE_BINARY_DIR}/licenses/thorvg/LICENSE" COPYONLY)
 endif()
 
-# Basis Universal (Apache-2.0): texture packs' KTX2 pictures (renderer/textures/pack_pictures.h).
+# Basis Universal (Apache-2.0): texture packs' KTX2 pictures (polaris/assets/textures/pack_pictures.h).
 # A pack in UASTC or ETC1S works on every GPU, so the port reads those and plain RGBA8 only. Only
-# its transcoder and the Zstandard decoder it ships are compiled, in openrac_basisu; the encoder and
-# its CMakeLists.txt are left out. Release 2.50 is pinned.
+# its transcoder is compiled, in openrac_basisu; the encoder and its CMakeLists.txt are left out. The
+# Zstandard 1.5.7 it ships is compiled as openrac_zstd_decoder, which the shader package reads with
+# too, and as openrac_zstd, the whole library, for the build's tools. Release 2.50 is pinned.
 FetchContent_Declare(basis_universal
   GIT_REPOSITORY https://github.com/BinomialLLC/basis_universal.git
   GIT_TAG 9bebe16726b3a61c8c213eeee3b7cffb462ef34e
@@ -226,11 +227,17 @@ FetchContent_Declare(basis_universal
 )
 FetchContent_MakeAvailable(basis_universal)
 if(NOT TARGET openrac_basisu)
+  add_library(openrac_zstd_decoder STATIC "${basis_universal_SOURCE_DIR}/zstd/zstddeclib.c")
+  target_include_directories(openrac_zstd_decoder SYSTEM PUBLIC "${basis_universal_SOURCE_DIR}/zstd")
+  # The whole library has the decoder's functions too. Naming the decoder as its dependency puts it
+  # first on the link line, so a tool that links both takes them all from it.
+  add_library(openrac_zstd STATIC "${basis_universal_SOURCE_DIR}/zstd/zstd.c")
+  target_link_libraries(openrac_zstd PUBLIC openrac_zstd_decoder)
   add_library(openrac_basisu STATIC
-    "${basis_universal_SOURCE_DIR}/transcoder/basisu_transcoder.cpp"
-    "${basis_universal_SOURCE_DIR}/zstd/zstddeclib.c")
+    "${basis_universal_SOURCE_DIR}/transcoder/basisu_transcoder.cpp")
+  target_link_libraries(openrac_basisu PUBLIC openrac_zstd_decoder)
   target_include_directories(openrac_basisu SYSTEM PUBLIC
-    "${basis_universal_SOURCE_DIR}/transcoder" "${basis_universal_SOURCE_DIR}/zstd")
+    "${basis_universal_SOURCE_DIR}/transcoder")
   target_compile_definitions(openrac_basisu PUBLIC BASISD_SUPPORT_KTX2=1 BASISD_SUPPORT_KTX2_ZSTD=1)
   # Apache-2.0 asks for its licence beside the program; Zstandard's (BSD) comes with it.
   configure_file("${basis_universal_SOURCE_DIR}/LICENSE"
@@ -239,8 +246,12 @@ if(NOT TARGET openrac_basisu)
     "${CMAKE_BINARY_DIR}/licenses/zstd/LICENSE" COPYONLY)
   if(MSVC AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     target_compile_options(openrac_basisu PRIVATE /w)
+    target_compile_options(openrac_zstd PRIVATE /w)
+    target_compile_options(openrac_zstd_decoder PRIVATE /w)
   else()
     target_compile_options(openrac_basisu PRIVATE -w)
+    target_compile_options(openrac_zstd PRIVATE -w)
+    target_compile_options(openrac_zstd_decoder PRIVATE -w)
   endif()
 endif()
 
@@ -278,20 +289,13 @@ if(NOT TARGET openrac_imgui)
   endif()
 endif()
 
-# ---- Vulkan: the renderer's other API (renderer/vulkan/vkgl.h) ----
+# ---- Vulkan: what the renderer draws with (polaris/backends/vulkan/vk.h) ----
 # Vulkan-Headers (Apache-2.0 or MIT), volk (MIT: the loader, opened at run time, so a machine
-# without Vulkan still runs the game with OpenGL), the Vulkan Memory Allocator (MIT) and glslang
+# without Vulkan gets a message and not a loader error), the Vulkan Memory Allocator (MIT) and glslang
 # (BSD-3-Clause and others: the GLSL compiler, built without its optimiser, HLSL or programs).
 # Apple's systems have no Vulkan of their own: there it runs on MoltenVK (Apache-2.0, Vulkan on
 # Metal), which each game's application bundle carries (cmake/MacApp.cmake, below).
-option(OPENRAC_VULKAN "Build the Vulkan renderer (OPENRAC_GL_API=vulkan)" ON)
-# A build folder configured before Apple had Vulkan kept OFF, the default then, in its cache (CI
-# restores those): turned on once, after which a choice made with -D stays.
-if(APPLE AND NOT OPENRAC_VULKAN_APPLE_DEFAULT)
-  set(OPENRAC_VULKAN ON CACHE BOOL "Build the Vulkan renderer (OPENRAC_GL_API=vulkan)" FORCE)
-  set(OPENRAC_VULKAN_APPLE_DEFAULT ON CACHE INTERNAL "OPENRAC_VULKAN was set to Apple's default once")
-endif()
-if(OPENRAC_VULKAN AND NOT TARGET openrac_vulkan)
+if(NOT TARGET openrac_vulkan)
   FetchContent_Declare(vulkan_headers
     GIT_REPOSITORY https://github.com/KhronosGroup/Vulkan-Headers.git
     GIT_TAG vulkan-sdk-1.4.350.1
@@ -354,10 +358,10 @@ if(OPENRAC_VULKAN AND NOT TARGET openrac_vulkan)
 
   add_library(openrac_vulkan STATIC "${volk_SOURCE_DIR}/volk.c")
   target_sources(openrac_vulkan PRIVATE
-    "${CMAKE_CURRENT_LIST_DIR}/../renderer/vulkan/commands/native_command_encoder.cpp"
-    "${CMAKE_CURRENT_LIST_DIR}/../renderer/vulkan/commands/graph_queue.cpp"
-    "${CMAKE_CURRENT_LIST_DIR}/../renderer/vulkan/graph/graph_state_translation.cpp"
-    "${CMAKE_CURRENT_LIST_DIR}/../renderer/vulkan/graph/graph_buffer_execution.cpp")
+    "${CMAKE_CURRENT_LIST_DIR}/../polaris/backends/vulkan/commands/native_command_encoder.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../polaris/backends/vulkan/commands/graph_queue.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../polaris/backends/vulkan/graph/graph_state_translation.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../polaris/backends/vulkan/graph/graph_buffer_execution.cpp")
   target_include_directories(openrac_vulkan SYSTEM PUBLIC
     "${vulkan_headers_SOURCE_DIR}/include" "${volk_SOURCE_DIR}" "${vma_SOURCE_DIR}/include")
   target_compile_definitions(openrac_vulkan PUBLIC VK_NO_PROTOTYPES)
@@ -375,8 +379,8 @@ if(OPENRAC_VULKAN AND NOT TARGET openrac_vulkan)
 
   # macOS: MoltenVK's library, copied into each application bundle's Contents/Frameworks, where
   # the window opens it (platform/window.cpp): a player needs nothing installed. pixi's, Homebrew's
-  # (brew install molten-vk) or the Vulkan SDK's. Without it the game still opens a system's
-  # Vulkan loader where one is installed, and otherwise draws with OpenGL.
+  # (brew install molten-vk) or the Vulkan SDK's. Without it the game needs a
+  # system's Vulkan loader.
   if(APPLE AND NOT OPENRAC_IOS)
     find_library(OPENRAC_MOLTENVK_LIBRARY NAMES libMoltenVK.dylib MoltenVK
       HINTS "$ENV{CONDA_PREFIX}/lib" "$ENV{VULKAN_SDK}/lib" /opt/homebrew/opt/molten-vk/lib
@@ -393,7 +397,7 @@ if(OPENRAC_VULKAN AND NOT TARGET openrac_vulkan)
       message(STATUS "MoltenVK: ${openrac_moltenvk_real}")
     else()
       message(WARNING "No libMoltenVK.dylib (brew install molten-vk): the games' bundles carry no "
-                      "Vulkan driver, and OPENRAC_GL_API=vulkan needs one installed")
+                      "Vulkan driver, and the games need one installed")
     endif()
   endif()
 endif()

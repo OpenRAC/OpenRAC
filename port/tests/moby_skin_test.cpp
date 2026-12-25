@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// scene/moby_skin.h: the editor's skins.json read with its model, which animation plays for a
+// polaris/features/scene/moby_skin.h: the editor's skins.json read with its model, which animation plays for a
 // class's sequence, and the clock that restarts it when the sequence changes.
 
 #include <array>
@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "check.h"
-#include "scene/moby_skin.h"
+#include "polaris/features/scene/moby_skin.h"
 
 namespace {
 

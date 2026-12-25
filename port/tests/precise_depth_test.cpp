@@ -1,29 +1,36 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Precise world depth (renderer/gl/precise_depth.h): two walls facing the camera, the nearer one
+// Precise world depth (polaris/core/precise_depth.h): two walls facing the camera, the nearer one
 // 1 cm in front, drawn nearer first with the reversed test (GEQUAL, cleared to 0). Wherever the
 // depth cannot part them the farther one wins the tie and shows. GL's form keeps 2^-24 of the
 // range after (z + w) / 2, so from about 150 units on (near 0.05) it cannot; precise depth (a
-// float buffer, glClipControl GL_ZERO_TO_ONE, zero_to_one()) parts them at every distance drawn.
-// The wall comparison needs glClipControl. Native OpenGL can check the formats without it.
+// float buffer, set_precise_depth(), zero_to_one()) parts them at every distance drawn.
+// The comparison needs a device with a float depth and stencil format.
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "check.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/gl/precise_depth.h"
-#include "renderer/gl/shader.h"
-#include "renderer/math.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/math.h"
+#include "polaris/core/precise_depth.h"
+#include "polaris/core/shader.h"
+#include "polaris/gpu/buffer.h"
+#include "polaris/gpu/device.h"
+#include "polaris/gpu/draw_state.h"
+#include "polaris/gpu/submit.h"
+#include "polaris/gpu/target.h"
+#include "polaris/gpu/vertex_inputs.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 
 using namespace openrac;
-using namespace openrac::gl;
+namespace gpu = openrac::renderer::gpu;
 
 namespace {
 
@@ -47,7 +54,7 @@ const renderer::Vec3 kForward = renderer::normalize({0.31f, 0.94f, -0.12f});
 const renderer::Vec3 kUp{0.0f, 0.0f, 1.0f};
 
 // A wall facing the camera `distance` along its view, across the whole view (90 degrees).
-void upload_wall(GLuint buffer, float distance) {
+void upload_wall(gpu::Buffer& buffer, float distance) {
     const renderer::Vec3 right = renderer::normalize(renderer::cross(kForward, kUp));
     const renderer::Vec3 up = renderer::cross(right, kForward);
     float corners[12];
@@ -64,8 +71,7 @@ void upload_wall(GLuint buffer, float distance) {
         }
     }
 
-    glBindBuffer(GL_ARRAY_BUFFER, buffer);
-    glBufferData(GL_ARRAY_BUFFER, sizeof corners, corners, GL_DYNAMIC_DRAW);
+    buffer.write(gpu::bytes_of(corners), gpu::Usage::Stream);
 }
 
 // Draws each wall in the flat colour it is given.
@@ -79,9 +85,10 @@ void main() {
 
 // What the walls are drawn with: the vertex buffer, the shader and the scene's projection.
 struct Walls {
-    GLuint buffer = 0;                         // The vertex buffer upload_wall fills.
-    const renderer::Shader* shader = nullptr;  // The flat-colour shader; owned by the caller.
-    renderer::Mat4 projection{};               // The scene's reversed projection.
+    gpu::Buffer* buffer = nullptr;              // The corners, which upload_wall fills.
+    const gpu::VertexInputs* inputs = nullptr;  // How the shader reads them.
+    const renderer::Shader* shader = nullptr;   // The flat-colour shader; owned by the caller.
+    renderer::Mat4 projection{};                // The scene's reversed projection.
 };
 
 // Draws the nearer wall in green and the farther in red into `frame`, `distance` along the view,
@@ -89,47 +96,31 @@ struct Walls {
 void draw_walls(
     const Walls& walls, const renderer::FrameBuffer& frame, bool precise, float distance
 ) {
-    glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
-    glViewport(0, 0, kSize, kSize);
-    glClearColor(0, 0, 0, 1);
-    glClearDepth(0.0);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_GEQUAL);
-    glDepthMask(GL_TRUE);
-
-    // Precise depth maps the clip range to 0 to 1, as the renderer does.
-    if (precise) {
-        glClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE);
-    }
-
+    gpu::set_target(frame.id(), {.width = kSize, .height = kSize});
+    gpu::clear({.colour = {{0, 0, 0, 1}}, .depth = 0.0f});
+    gpu::set_draw_state(gpu::kOpaque);
+    gpu::set_precise_depth(precise);
     walls.shader->use();
     const renderer::Mat4 drawn = renderer::multiply(
         precise ? renderer::zero_to_one(walls.projection) : walls.projection,
         renderer::look_along(kEye, kForward, kUp)
     );
-    glUniformMatrix4fv(walls.shader->uniform("view_projection"), 1, GL_FALSE, drawn.data());
+    walls.shader->set("view_projection", drawn);
+    gpu::use_inputs(walls.inputs->id());
     // The nearer wall first (green), then the farther (red): a tie goes to the farther.
-    upload_wall(walls.buffer, distance - kGap);
-    glUniform4f(walls.shader->uniform("colour"), 0, 1, 0, 1);
-    openrac::test::graph_draw(glDrawArrays, GL_TRIANGLE_STRIP, 0, 4);
-    upload_wall(walls.buffer, distance);
-    glUniform4f(walls.shader->uniform("colour"), 1, 0, 0, 1);
-    openrac::test::graph_draw(glDrawArrays, GL_TRIANGLE_STRIP, 0, 4);
-
-    // Puts back GL's own clip range for the next draw.
-    if (precise) {
-        glClipControl(GL_LOWER_LEFT, GL_NEGATIVE_ONE_TO_ONE);
-    }
+    upload_wall(*walls.buffer, distance - kGap);
+    walls.shader->set("colour", 0.0f, 1.0f, 0.0f, 1.0f);
+    test::fixture_draw([] { gpu::draw_vertices(gpu::Topology::TriangleStrip, 0, 4); });
+    upload_wall(*walls.buffer, distance);
+    walls.shader->set("colour", 1.0f, 0.0f, 0.0f, 1.0f);
+    test::fixture_draw([] { gpu::draw_vertices(gpu::Topology::TriangleStrip, 0, 4); });
+    gpu::set_precise_depth(false);
 }
 
 // Returns the share of `frame` the red (farther) wall covers, and checks that every pixel is one
 // wall or the other.
 double far_wall_share(const renderer::FrameBuffer& frame) {
-    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(kSize * kSize * 4));
-
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, frame.id());
-    glReadPixels(0, 0, kSize, kSize, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    const std::vector<std::uint8_t> pixels = frame.read_rgba();
     int red = 0;
     int drawn_pixels = 0;
 
@@ -151,9 +142,8 @@ double lost(const Walls& walls, const renderer::FrameBuffer& frame, bool precise
     return far_wall_share(frame);
 }
 
-// Makes `frame` with a depth buffer and checks its depth and stencil sizes on OpenGL. False when it
-// cannot be made or checked.
-bool create_depth_target(renderer::FrameBuffer& frame, GLint expected_depth_bits) {
+// Makes `frame` with a depth buffer. False when it cannot be made.
+bool create_depth_target(renderer::FrameBuffer& frame) {
     std::string error;
 
     // A frame that cannot be made is reported and fails the caller.
@@ -162,48 +152,20 @@ bool create_depth_target(renderer::FrameBuffer& frame, GLint expected_depth_bits
         return false;
     }
 
-    // Vulkan picks its own depth format, so only OpenGL's sizes are checked.
-    if (is_vulkan()) {
-        return true;
-    }
-
-    using GetAttachment = void(OPENRAC_GLAPI*)(GLenum, GLenum, GLenum, GLint*);
-    const auto get_attachment = reinterpret_cast<GetAttachment>(
-        platform::Window::gl_loader()("glGetFramebufferAttachmentParameteriv")
-    );
-
-    // Without the query the sizes cannot be checked.
-    if (get_attachment == nullptr) {
-        std::fprintf(stderr, "Cannot query framebuffer attachment sizes\n");
-        return false;
-    }
-
-    constexpr GLenum kDepthSize = 0x8216;    // GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE
-    constexpr GLenum kStencilSize = 0x8217;  // GL_FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE
-
-    glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
-    GLint depth_bits = 0;
-    GLint stencil_bits = 0;
-
-    get_attachment(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, kDepthSize, &depth_bits);
-    get_attachment(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, kStencilSize, &stencil_bits);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    CHECK(depth_bits == expected_depth_bits);
-    CHECK(stencil_bits == 8);
-
     return true;
 }
 
-// Makes the plain target with glClipControl hidden, so it gets GL's own 24-bit depth, and checks
-// that precise depth is off without it. False when the target cannot be made or checked.
+// Makes the plain target with precise depth hidden, so it gets a fixed-point depth, and checks
+// that precise depth is off without it. False when the target cannot be made.
 bool create_plain_target(renderer::FrameBuffer& plain) {
-    const auto clip_control = glClipControl;
+    gpu::Limits limits = gpu::limits();
 
-    glClipControl = nullptr;
+    limits.precise_depth = false;
+    gpu::set_test_limits(limits);
     CHECK(!renderer::precise_depth());
-    const bool normal_created = create_depth_target(plain, 24);
+    const bool normal_created = create_depth_target(plain);
 
-    glClipControl = clip_control;
+    gpu::set_test_limits(std::nullopt);
 
     return normal_created;
 }
@@ -249,20 +211,17 @@ void compare_walls(
     const renderer::FrameBuffer& precise,
     const renderer::Shader& shader
 ) {
-    GLuint vao = 0;
-    GLuint vbo = 0;
+    static constexpr std::array kFields{gpu::VertexField{0, gpu::VertexFormat::Float3, 0}};
+    gpu::Buffer corners;
+    gpu::VertexInputs inputs;
 
-    glGenVertexArrays(1, &vao);
-    glBindVertexArray(vao);
-    glGenBuffers(1, &vbo);
-    upload_wall(vbo, 1.0f);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, nullptr);
+    upload_wall(corners, 1.0f);
+    inputs.make(std::array{gpu::VertexStream{corners.id(), {kFields, sizeof(renderer::Vec3)}}});
 
     // The scene's projection (scene_frame.cpp): near 0.05, far 2000; 90 degrees, so a wall of
     // 2 x distance either way fills the view.
     const Walls walls{
-        vbo, &shader, renderer::perspective_reversed(1.5707964f, 1.0f, 0.05f, 2000.0f)
+        &corners, &inputs, &shader, renderer::perspective_reversed(1.5707964f, 1.0f, 0.05f, 2000.0f)
     };
     double gl_lost_far = 0.0;
 
@@ -274,41 +233,41 @@ void compare_walls(
     // GL's form loses somewhere far: what the test is for (when it stops, it shows nothing).
     CHECK(gl_lost_far > 0.0);
 
-    glDeleteBuffers(1, &vbo);
-    glDeleteVertexArrays(1, &vao);
+    inputs.release();
+    corners.release();
 }
 
 }  // namespace
 
-// Checks the depth formats, then draws the two walls at each distance with and without precise
+// Draws the two walls at each distance with and without precise
 // depth.
 int main() {
     test::GlContext context;
     std::string why;
 
-    // A machine without OpenGL 4.1 skips the test.
+    // A machine without Vulkan skips the test.
     if (!context.open(why, kSize, kSize)) {
-        std::printf("SKIP: no OpenGL 4.1 core context: %s\n", why.c_str());
+        std::printf("SKIP: no Vulkan device: %s\n", why.c_str());
         return test::kSkip;
     }
 
     renderer::FrameBuffer plain;
 
-    // The plain target's sizes could not be checked.
+    // Without the plain target there is nothing to compare.
     if (!create_plain_target(plain)) {
         return 1;
     }
 
-    // Without glClipControl only the formats are checked.
+    // Some devices have no float depth, and there is no precise depth to compare.
     if (!renderer::precise_depth()) {
-        std::printf("Skipping wall comparison: no glClipControl\n");
+        std::printf("Skipping wall comparison: not on this device\n");
         return test::result();
     }
 
     renderer::FrameBuffer precise;
 
-    // The precise target's sizes could not be checked.
-    if (!create_depth_target(precise, 32)) {
+    // Without the precise target there is nothing to compare.
+    if (!create_depth_target(precise)) {
         return 1;
     }
 

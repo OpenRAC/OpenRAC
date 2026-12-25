@@ -3,8 +3,8 @@
 //
 // What the port measures about itself, for the debug overlay (game/common/debug_overlay.h) and the
 // per-frame dump (--debug-dump): counters, timed sections and the frames they belong to. Any code
-// of the port may count and time through here; nothing here draws or knows OpenGL (the renderer
-// installs the GPU timers: renderer/gl/gl_stats.h).
+// of the port may count and time through here; nothing here draws or knows OpenGL (the backend
+// installs the GPU timers).
 //
 // The shape is OpenGOAL's frame profiler (game/graphics/opengl_renderer/Profiler.h; ISC License,
 // Copyright (c) 2020-2026 OpenGOAL Team): a tree of named sections per frame, each with its time
@@ -98,7 +98,7 @@ void set_enabled(Client client, bool on);
 
 // ---- Sections: timed parts of a frame ----
 
-inline constexpr unsigned kGpu = 1;  // Scope: time the section's GL commands on the GPU as well
+inline constexpr unsigned kGpu = 1;  // Scope: time the section's GPU commands on the GPU as well
 
 // One timed part of a frame: its name, where it sits in the tree, its times and the drawing done
 // inside it.
@@ -312,7 +312,7 @@ const Frame* history(std::size_t back);
 // Returns how many closed frames history() holds, at most kHistory - 1.
 std::size_t history_size();
 
-// ---- GPU timers: installed by the renderer (renderer/gl/gl_stats.h) ----
+// ---- GPU timers: installed by the graphics backend ----
 
 // The renderer's GPU timer, called by Scope and begin_frame. A null member is not called.
 struct GpuHooks {
@@ -419,11 +419,11 @@ std::vector<Probe*>& probes();
 //
 // Each embedded file with its path under port/ and its text as built in, and the port/ folder the
 // build read them from: what a program's sources are matched against to find the files to read
-// again (renderer/gl/gl_stats.h, reload).
+// again (polaris/gpu/stats.h).
 
 // One GLSL file built into the program.
 struct ShaderFile {
-    const char* path;  // under port/, as "renderer/shaders/direct.vert"
+    const char* path;  // under port/, as "polaris/shaders/direct.vert"
     const char* text;  // its text as built in
 };
 

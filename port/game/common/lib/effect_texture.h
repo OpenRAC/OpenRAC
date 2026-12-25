@@ -76,3 +76,12 @@ static inline uint32_t openrac_effect_texture(
 
     return 0;
 }
+
+/* Whether `tex0` is one of GetEffectTex's copies of the frame, which hold no texture of the disc's:
+ * its handles -1 and -2 give 256 x 256 texels, -3 and -4 64 x 64 (Going Commando and Up Your
+ * Arsenal). */
+static inline int openrac_effect_frame_copy(uint64_t tex0) {
+    const uint64_t shape = tex0 & ~(uint64_t)0x3FFF; /* all but its block */
+
+    return shape == 0x620210000ull || shape == 0x598204000ull;
+}

@@ -34,7 +34,7 @@ class PlanTest(unittest.TestCase):
         self.check(["README.md"], docs_only=False, launcher=False, port=False, port_parts=[])
 
     def test_markdown_anywhere_runs_no_build(self):
-        for path in ("docs/CODING_CONVENTIONS.md", "port/enhanced/lighting/README.md",
+        for path in ("docs/CODING_CONVENTIONS.md", "port/polaris/enhanced/lighting/README.md",
                      "sdk/docs/hooks.md", "launcher/release-notes/1.0.0.md", "extractor/MODDING.md"):
             self.check([path], launcher=False, pages=False, port=False, enhanced=False,
                        port_parts=[])
@@ -43,7 +43,7 @@ class PlanTest(unittest.TestCase):
         # The launcher's test wants every page actions.json links to exist.
         result = plan(["extractor/MODDING.md"], PROGRAMS, removed={"extractor/MODDING.md"})
         self.assertTrue(result["launcher"])
-        result = plan(["port/renderer/README.md"], PROGRAMS, removed={"port/renderer/README.md"})
+        result = plan(["port/polaris/core/README.md"], PROGRAMS, removed={"port/polaris/core/README.md"})
         self.assertEqual(result["port_parts"], ["common"])
 
     def test_the_launcher_alone_skips_the_port(self):
@@ -58,7 +58,7 @@ class PlanTest(unittest.TestCase):
         self.check(["games/rac2/game.json"], launcher=True, port=False, port_parts=[])
 
     def test_shared_code_builds_the_shared_part(self):
-        for path in ("port/renderer/frame.cpp", "port/game/common/main.cpp", "tools/build_port.py",
+        for path in ("port/polaris/core/frame.cpp", "port/game/common/main.cpp", "tools/build_port.py",
                      "extractor/mobys.py", "port/runtime/guest.cpp"):
             self.check([path], port=True, enhanced=True, port_parts=["common"])
 
@@ -90,8 +90,8 @@ class PlanTest(unittest.TestCase):
 
 class WindowsAndLauncherTest(unittest.TestCase):
     def test_windows_builds_with_everything(self):
-        self.assertFalse(plan(["port/renderer/frame.cpp"], PROGRAMS)["windows"])
-        self.assertTrue(plan(["port/renderer/frame.cpp"], PROGRAMS)["enhanced"])
+        self.assertFalse(plan(["port/polaris/core/frame.cpp"], PROGRAMS)["windows"])
+        self.assertTrue(plan(["port/polaris/core/frame.cpp"], PROGRAMS)["enhanced"])
         self.assertTrue(plan(None, PROGRAMS)["windows"])
 
     def test_up_your_arsenal_builds_on_windows_when_it_changes(self):
@@ -102,7 +102,7 @@ class WindowsAndLauncherTest(unittest.TestCase):
             self.assertEqual(result["windows_parts"], ["rac3-pal", "rac3-ntsc"], path)
             self.assertTrue(result["windows"], path)
         for path in ("port/game/rac3-pal/README.md", "port/game/rac1-pal/host/x.c", "port/game/common/lib/x.c",
-                     "port/renderer/frame.cpp", "docs/port/HDR.md", "launcher/src/App.svelte"):
+                     "port/polaris/core/frame.cpp", "docs/port/HDR.md", "launcher/src/App.svelte"):
             result = plan([path], PROGRAMS)
             self.assertEqual(result["windows_parts"], [], path)
             self.assertFalse(result["windows"], path)
@@ -118,7 +118,7 @@ class WindowsAndLauncherTest(unittest.TestCase):
     def test_the_launcher_on_windows_runs_with_everything(self):
         self.assertEqual(plan(["launcher/core/src/lib.rs"], PROGRAMS)["launcher_systems"], ["Linux"])
         self.assertEqual(plan(None, PROGRAMS)["launcher_systems"], ["Linux", "Windows"])
-        self.assertEqual(plan(["port/renderer/frame.cpp"], PROGRAMS)["launcher_systems"], [])
+        self.assertEqual(plan(["port/polaris/core/frame.cpp"], PROGRAMS)["launcher_systems"], [])
         self.assertTrue(plan(["tools/asm_part.py"], PROGRAMS)["launcher"])
 
     def test_everything_builds_every_part(self):
@@ -158,7 +158,7 @@ class SdkTest(unittest.TestCase):
         for path in ("sdk/include/openrac/openrac_mod.h", "docs/port/MODS.md", ".crow/sdk-build.yaml",
                      "port/game/common/mod_api/x.cpp", "port/game/rac2/host/play.c", ".crow/scripts/ci.sh"):
             self.assertTrue(plan([path], PROGRAMS)["sdk"], path)
-        for path in ("port/renderer/frame.cpp", "launcher/src/App.svelte", "docs/port/HDR.md"):
+        for path in ("port/polaris/core/frame.cpp", "launcher/src/App.svelte", "docs/port/HDR.md"):
             self.assertFalse(plan([path], PROGRAMS)["sdk"], path)
 
 

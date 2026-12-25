@@ -30,10 +30,11 @@
 
 #include "common/env.h"
 #include "common/stats.h"
-#include "renderer/gl/gl.h"
-#include "renderer/settings/render_opt.h"
-#include "renderer/vulkan/vkgl.h"
+#include "polaris/backends/vulkan/vk.h"
+#include "polaris/core/settings/enhanced_rendering.h"
+#include "polaris/core/settings/render_opt.h"
 #include "tests/check.h"
+#include "tests/gl_calls/gl_calls.h"
 #include "tests/render_baseline_file.h"
 #include "tests/render_equivalence_costs.h"
 #include "tests/render_equivalence_inputs.h"
@@ -275,7 +276,7 @@ void keep_picture(
         frames.push_back(scene.read_rgba());
     }
 
-    openrac::vkgl::present();
+    openrac::vk::present();
 }
 
 // Draws a scenario and returns synchronous or batched frames; empty if scene setup fails.
@@ -426,9 +427,9 @@ void test_the_scene_is_drawn(
 ) {
     constexpr double kLeast = 0.05;  // of the pixels: the ground alone covers more
     std::string error;
-    const auto before = openrac::vkgl::submission_counters();
+    const auto before = openrac::vk::submission_counters();
     const Frames frames = draw_run({level, size, false}, render::kScenarios[0], error);
-    const auto after = openrac::vkgl::submission_counters();
+    const auto after = openrac::vk::submission_counters();
 
     CHECK(!frames.empty());
     const double share = frames.empty() ? 0.0 : drawn_share(frames.front());
@@ -438,7 +439,7 @@ void test_the_scene_is_drawn(
     CHECK(after.texture_upload_bytes > before.texture_upload_bytes);
 
     // The GPU-driven path must have sent its payload too, where it is on.
-    if (openrac::vkgl::gpu_driven_active()) {
+    if (openrac::vk::gpu_driven_active()) {
         CHECK(after.gpu_payload_bytes > before.gpu_payload_bytes);
     }
 }
@@ -452,16 +453,16 @@ bool test_the_driver_draws_alike_twice(
 
     // The first scenario in each mode creates fresh native objects. Later scenarios
     // keep independent scenes while borrowing only matching immutable programs.
-    openrac::vkgl::test_reuse_programs(true, !fresh_programs);
-    const auto before = openrac::vkgl::submission_counters().test_program_reuses;
+    openrac::vk::test_reuse_programs(true, !fresh_programs);
+    const auto before = openrac::vk::submission_counters().test_program_reuses;
     Frames first = draw_run(setup, scenario, error);
 
     // A run asked to make its programs fresh borrows none.
     if (fresh_programs) {
-        CHECK(openrac::vkgl::submission_counters().test_program_reuses == before);
+        CHECK(openrac::vk::submission_counters().test_program_reuses == before);
     }
 
-    openrac::vkgl::test_reuse_programs(true);
+    openrac::vk::test_reuse_programs(true);
     auto batched = setup;
 
     batched.batched = true;
@@ -488,8 +489,8 @@ bool test_the_driver_draws_alike_twice(
 }
 
 // Checks that every shader since `before` came from the package: hits, and no miss or compile.
-void check_packaged_shaders_only(const openrac::vkgl::SubmissionCounters& before) {
-    const auto after = openrac::vkgl::submission_counters();
+void check_packaged_shaders_only(const openrac::vk::SubmissionCounters& before) {
+    const auto after = openrac::vk::submission_counters();
 
     CHECK(after.shader_package_hits > before.shader_package_hits);
     CHECK(after.shader_package_misses == before.shader_package_misses);
@@ -507,7 +508,7 @@ void test_an_entry_changes_no_frame(
     const bool baseline_on = render_opt::enabled(entry.opt);
 
     render_opt::set(entry.opt, !baseline_on);
-    const auto before = openrac::vkgl::submission_counters();
+    const auto before = openrac::vk::submission_counters();
     render::SceneRenderer scene;
     const bool opened = scene.open(setup.level, {kWidth, kHeight, 1, setup.enhanced}, error);
 
@@ -594,14 +595,14 @@ void test_no_pass_reads_what_it_discards(
     openrac::test::RenderTestTiming timing("discard comparisons");
     std::string error;
 
-    CHECK(openrac::vkgl::test_poison_discards(true));
-    openrac::vkgl::test_reuse_programs(true, false);
+    CHECK(openrac::vk::test_poison_discards(true));
+    openrac::vk::test_reuse_programs(true, false);
     const auto poisoned_frames = draw_scenarios(setup, error);
 
-    openrac::vkgl::test_poison_discards(false);
+    openrac::vk::test_poison_discards(false);
     timing.lap(setup.enhanced ? "enhanced draw/readback" : "compatibility draw/readback");
     render_opt::reset();
-    openrac::vkgl::test_reuse_programs(false);
+    openrac::vk::test_reuse_programs(false);
     CHECK(poisoned_frames.size() == render::kScenarios.size());
 
     // A run that stopped early has no frames to compare; its reason goes to stderr.
@@ -635,7 +636,7 @@ void test_no_pass_reads_what_it_discards(
 
 // Selects the mode before each baseline or fixed-configuration renderer builds its shaders.
 void use_enhanced(bool on) {
-    openrac::gl::set_enhanced_rendering(on);
+    openrac::renderer::set_enhanced_rendering(on);
 }
 
 // What the command line chose: the entry, the shard, the baselines' file and the fixture's role.
@@ -655,9 +656,9 @@ std::string baseline_identity(std::uint64_t executable, bool compatibility_only 
     std::string identity = std::format(
         "equivalence-v2/{}/{}/{}/{}/{}/{}/{}/{}",
         executable,
-        openrac::vkgl::device_name(),
-        openrac::vkgl::driver_version(),
-        openrac::vkgl::api_version(),
+        openrac::vk::device_name(),
+        openrac::vk::driver_version(),
+        openrac::vk::api_version(),
         kWidth,
         kHeight,
         kFrames,
@@ -669,7 +670,7 @@ std::string baseline_identity(std::uint64_t executable, bool compatibility_only 
         identity += "/compatibility-only";
     }
 
-    identity += openrac::vkgl::tile_based() ? "/tiled" : "/immediate";
+    identity += openrac::vk::tile_based() ? "/tiled" : "/immediate";
 
     // Each entry's state at the start is part of what the pixels depend on.
     for (const auto& entry : render_opt::entries()) {
@@ -791,8 +792,8 @@ void prepare_baselines(
         );
     }
 
-    openrac::vkgl::test_reuse_programs(false);
-    CHECK(openrac::vkgl::submission_counters().validation_errors == 0);
+    openrac::vk::test_reuse_programs(false);
+    CHECK(openrac::vk::submission_counters().validation_errors == 0);
 }
 
 // Balances only scene-owned work; focused comparisons already ran as required fixtures.
@@ -849,7 +850,7 @@ void compare_registry(
             }
 
             // Cache and lifecycle switches retain their original fresh-program behaviour.
-            openrac::vkgl::test_reuse_programs(openrac::test::may_reuse_test_programs(entry.opt));
+            openrac::vk::test_reuse_programs(openrac::test::may_reuse_test_programs(entry.opt));
             test_an_entry_changes_no_frame(
                 {setup.level, setup.size, enhanced, nullptr, false, nullptr, setup.inputs},
                 baselines[enhanced ? 1 : 0],
@@ -979,7 +980,7 @@ int run_selection(const Selection& chosen, const char* executable_path) {
     std::string error;
 
     // The registry's optimisations are the Vulkan renderer's; nothing to compare without it.
-    if (!context.open(error, kWidth, kHeight) || !openrac::vkgl::active()) {
+    if (!context.open(error, kWidth, kHeight) || !openrac::vk::active()) {
         std::printf("SKIP: Vulkan unavailable: %s\n", error.c_str());
         return openrac::test::kSkip;
     }
@@ -992,10 +993,10 @@ int run_selection(const Selection& chosen, const char* executable_path) {
     const RunSetup setup{level, size, false, nullptr, false, nullptr, &fixture_inputs};
     std::vector<bool> modes{false};
 
-    openrac::gl::set_enhanced_rendering(true);
+    openrac::renderer::set_enhanced_rendering(true);
 
     // Enhanced as well where this build and its renderer have it.
-    if (openrac::gl::enhanced_rendering_available()) {
+    if (openrac::renderer::enhanced_rendering_available()) {
         modes.push_back(true);
     }
 
@@ -1026,161 +1027,17 @@ int run_selection(const Selection& chosen, const char* executable_path) {
 
     // The validation layer, where it ran, saw nothing wrong.
     if (openrac::env::value(openrac::env::Var::VulkanValidation)) {
-        CHECK(openrac::vkgl::submission_counters().validation_errors == 0);
+        CHECK(openrac::vk::submission_counters().validation_errors == 0);
     }
-
-    return openrac::test::result();
-}
-
-// The most pixels of a frame that differ from OpenGL's by more than `channel`.
-std::size_t worst_pixels_beyond(const Frames& a, const Frames& b, int channel) {
-    std::size_t worst = 0;
-
-    // Frame by frame, as far as both go.
-    for (std::size_t frame = 0; frame < std::min(a.size(), b.size()); ++frame) {
-        std::size_t beyond = 0;
-
-        // Pixel by pixel, as far as both frames go.
-        for (std::size_t at = 0; at + 4 <= std::min(a[frame].size(), b[frame].size()); at += 4) {
-            bool over = false;
-
-            // A pixel is over when any of its four channels is.
-            for (std::size_t c = 0; c < 4; ++c) {
-                over |= std::abs(int{a[frame][at + c]} - int{b[frame][at + c]}) > channel;
-            }
-
-            beyond += over ? 1 : 0;
-        }
-
-        worst = std::max(worst, beyond);
-    }
-
-    return worst;
-}
-
-// Draws every compatibility scenario on a fresh scene; returns the frames in the compatibility
-// slot of the result.
-Baselines draw_compatibility(std::string& error) {
-    const render::SceneSize size = test_size();
-    const openrac::scene::LevelData level = render::make_level(size);
-
-    use_enhanced(false);
-
-    Baselines drawn;
-
-    // Each compatibility scenario on a fresh scene.
-    for (std::size_t index = 0; index < render::kScenarios.size(); ++index) {
-        drawn[0][index] = draw_run({level, size, false}, render::kScenarios[index], error);
-        CHECK(drawn[0][index].size() == kFrames);
-    }
-
-    // A frame of the clear colour alone would match any API's.
-    CHECK(!drawn[0][0].empty() && drawn_share(drawn[0][0].front()) > 0.05);
-
-    return drawn;
-}
-
-// Checks this renderer's `drawn` frames against `opengl`'s, the OpenGL run's file in scenario and
-// frame order: exact on Apple GPUs, close elsewhere.
-void compare_with_opengl(const Baselines& drawn, const std::vector<std::uint8_t>& opengl) {
-    constexpr std::size_t kFrameBytes = std::size_t{kWidth} * kHeight * 4;
-
-    // Compare exactly on Apple GPUs. The AMD R9 M370X OpenGL reference differed by up to
-    // 5 channel values near filtering boundaries, and by more at up to 2 pixels per frame.
-    const std::string_view renderer =
-        reinterpret_cast<const char*>(openrac::gl::glGetString(openrac::gl::GL_RENDERER));
-    const bool apple = renderer.starts_with("Apple");
-
-    // Each scenario's frames against OpenGL's, which the file holds in scenario and frame order.
-    for (std::size_t index = 0; index < render::kScenarios.size(); ++index) {
-        Frames theirs;
-
-        // Each frame's bytes out of the file.
-        for (std::size_t frame = 0; frame < kFrames; ++frame) {
-            const auto at = opengl.begin()
-                            + static_cast<std::ptrdiff_t>((index * kFrames + frame) * kFrameBytes);
-            theirs.emplace_back(at, at + static_cast<std::ptrdiff_t>(kFrameBytes));
-        }
-
-        const Difference difference = compare(drawn[0][index], theirs);
-
-        std::printf(
-            "%s: %.4f of a frame's pixels differ from OpenGL's, by up to %d\n",
-            std::string(render::kScenarios[index].name).c_str(),
-            difference.worst_fraction,
-            difference.worst_channel
-        );
-        CHECK(difference.same_shape);
-        CHECK(
-            apple ? difference.worst_channel == 0
-                  : worst_pixels_beyond(drawn[0][index], theirs, 5) <= 2
-        );
-    }
-}
-
-// --opengl-frames FILE writes the compatibility scenarios' frames as OpenGL draws them;
-// --against-opengl FILE compares them with frames drawn by this process's renderer. Each
-// process opens one API.
-int run_against_opengl(const std::filesystem::path& path, bool save, const char* executable_path) {
-    openrac::test::GlContext context;
-    std::string error;
-
-    // A machine with no window for this API skips the test.
-    if (!context.open(error, kWidth, kHeight)) {
-        std::printf("SKIP: no window: %s\n", error.c_str());
-        return openrac::test::kSkip;
-    }
-
-    const auto executable = openrac::test::baseline_executable_checksum(executable_path);
-
-    // The frames file is tied to this executable's checksum, so it must be readable.
-    if (!executable) {
-        std::fprintf(stderr, "cannot identify the equivalence executable\n");
-        return 1;
-    }
-
-    const std::string identity =
-        std::format("opengl-frames/{}/{}/{}/{}", *executable, kWidth, kHeight, kFrames);
-    const Baselines drawn = draw_compatibility(error);
-
-    // The OpenGL run writes its frames for the other API's run and stops.
-    if (save) {
-        CHECK(openrac::test::write_render_baseline(path, identity, flatten(drawn, {false})));
-        return openrac::test::result();
-    }
-
-    // Where OpenGL drew nothing (no window for it), there is nothing to compare with.
-    if (!std::filesystem::exists(path)) {
-        std::printf("SKIP: no OpenGL frames\n");
-        return openrac::test::kSkip;
-    }
-
-    const auto expected = flatten(drawn, {false});
-    const auto opengl = openrac::test::read_render_baseline(path, identity, expected.size());
-
-    // A missing or stale file means the OpenGL run did not run first with this build.
-    if (opengl.empty()) {
-        std::fprintf(stderr, "missing or stale OpenGL frames; run render_equivalence_opengl\n");
-        return 1;
-    }
-
-    compare_with_opengl(drawn, opengl);
 
     return openrac::test::result();
 }
 
 }  // namespace
 
-// Runs the OpenGL comparison or the registry comparison the arguments ask for; 1 on bad arguments.
+// Runs the registry comparison the arguments ask for; 1 on bad arguments.
 // NOLINTNEXTLINE(bugprone-exception-escape): a test; an exception ends it, and ctest counts a failure
 int main(int argc, char** argv) {
-    // The OpenGL comparison has its own two flags and runs on its own.
-    if (argc == 3
-        && (std::string_view(argv[1]) == "--opengl-frames"
-            || std::string_view(argv[1]) == "--against-opengl")) {
-        return run_against_opengl(argv[2], std::string_view(argv[1]) == "--opengl-frames", argv[0]);
-    }
-
     const auto chosen = selection(argc, argv);
 
     // Bad arguments print the usage.

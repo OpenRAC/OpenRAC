@@ -24,7 +24,7 @@
 #include "debug/menu_ui.h"
 #include "debug/tab_strip.h"
 #include "openrac/game_host.h"
-#include "renderer/ui/backdrop_blur.h"
+#include "polaris/features/ui/backdrop_blur.h"
 
 namespace openrac::frontend::debug_overlay {
 
@@ -1253,6 +1253,7 @@ void menu_window(const Shown& shown) {
 
 void open_chat_controls() {
     const auto tabs = bar_tabs();
+
     for (std::size_t i = 0; i < tabs.size(); ++i) {
         if (tabs[i].catalog == static_cast<int>(menu::Tab::Controls)) {
             s.menu_tab = static_cast<int>(i);

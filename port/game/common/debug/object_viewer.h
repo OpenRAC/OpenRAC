@@ -14,10 +14,10 @@
 #include <vector>
 
 #ifdef OPENRAC_LIGHT_AUTHORING
-#include "enhanced/lighting/object_lights.h"
-#include "enhanced/viewer/object_preview_lighting.h"
+#include "polaris/enhanced/lighting/object_lights.h"
+#include "polaris/enhanced/viewer/object_preview_lighting.h"
 #endif
-#include "scene/object_preview.h"
+#include "polaris/features/scene/object_preview.h"
 
 namespace openrac::frontend::debug_overlay {
 // What the window shows this frame (overlay.h).

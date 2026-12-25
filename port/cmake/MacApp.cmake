@@ -24,7 +24,7 @@
 # and LSSupportsGameMode, macOS 26). The viewer has neither.
 #
 # With the Vulkan renderer, Contents/Frameworks/libMoltenVK.dylib (cmake/Dependencies.cmake) and
-# its license in Contents/Resources: OPENRAC_GL_API=vulkan needs nothing installed.
+# its license in Contents/Resources: the games need nothing installed.
 #
 # <build>/openrac-rac1-pal stays as a link to the program, for a shell and the scripts that start
 # it there: started through the link the program works the same, but macOS names it after the link.
@@ -117,7 +117,7 @@ ${game_keys}	<key>NSHighResolutionCapable</key>
   add_custom_target(${target}_icon DEPENDS "${icns}")
   add_dependencies(${target} ${target}_icon)
 
-  if(OPENRAC_VULKAN AND OPENRAC_MOLTENVK_LIBRARY MATCHES "\\.dylib$")
+  if(OPENRAC_MOLTENVK_LIBRARY MATCHES "\\.dylib$")
     # Apple's own tools, not a toolchain's of the same name: pixi's (cctools-port) install_name_tool
     # runs its signer through sh with the path unquoted, which breaks on the bundle's spaces.
     find_program(OPENRAC_APPLE_INSTALL_NAME_TOOL install_name_tool PATHS /usr/bin NO_DEFAULT_PATH)

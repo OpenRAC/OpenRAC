@@ -15,6 +15,7 @@
 #include <string_view>
 
 #include "common/ps2_float.h"
+#include "game/common/guest_read.h"
 #include "game/common/moby_proc.h"
 #include "openrac/guest.h"
 
@@ -63,24 +64,13 @@ const GameAddresses kRac1PalLevels[19] = {
 
 namespace {
 
-// Reads a `T` at a guest address; 0 when it lies outside `ram`.
-template <typename T>
-T at(std::span<const std::uint8_t> ram, std::uint32_t address) {
-    T value{};
-
-    address = openrac_guest_ram_address_for_size(address, static_cast<std::uint32_t>(ram.size()));
-
-    // An address past the end of memory reads as zero, never out of bounds.
-    if (address + sizeof(T) <= ram.size()) {
-        std::memcpy(&value, ram.data() + address, sizeof(T));
-    }
-
-    return value;
-}
-
 // Reads three floats at a guest address, as at() does.
 renderer::Vec3 vec3(std::span<const std::uint8_t> ram, std::uint32_t address) {
-    return {at<float>(ram, address), at<float>(ram, address + 4), at<float>(ram, address + 8)};
+    return {
+        host::read_guest<float>(ram, address),
+        host::read_guest<float>(ram, address + 4),
+        host::read_guest<float>(ram, address + 8)
+    };
 }
 
 // The cluster has zero mesh scale. Its glow callback raises the centre by half a unit
@@ -89,12 +79,12 @@ std::optional<renderer::Vec3> nanotech_centre(
     std::span<const std::uint8_t> ram, std::uint32_t moby, std::uint8_t state
 ) {
     // Only a live nanotech cluster (class 806, state 1 or 2) glows (assumed).
-    if ((state != 1 && state != 2) || at<std::uint16_t>(ram, moby + 0xA6) != 806) {
+    if ((state != 1 && state != 2) || host::read_guest<std::uint16_t>(ram, moby + 0xA6) != 806) {
         return std::nullopt;
     }
 
     const auto vars = openrac_guest_ram_address_for_size(
-        at<std::uint32_t>(ram, moby + 0x78), static_cast<std::uint32_t>(ram.size())
+        host::read_guest<std::uint32_t>(ram, moby + 0x78), static_cast<std::uint32_t>(ram.size())
     );
 
     // The bob lives in the moby's variables; without them there is no centre to give.
@@ -104,7 +94,7 @@ std::optional<renderer::Vec3> nanotech_centre(
 
     auto centre = vec3(ram, moby + 0x10);
 
-    centre[2] += 0.5f + at<float>(ram, vars);
+    centre[2] += 0.5f + host::read_guest<float>(ram, vars);
 
     // A centre with a bad axis would put the glow anywhere, so it is dropped whole.
     for (const float axis : centre) {
@@ -235,7 +225,7 @@ std::optional<host::LiveMoby> read_live_moby(std::span<const std::uint8_t> ram, 
 
     const renderer::Vec3 pos = vec3(ram, m + 0x10);
     const renderer::Vec3 rot = vec3(ram, m + 0x40);
-    const float scale = at<float>(ram, m + 0x2C);
+    const float scale = host::read_guest<float>(ram, m + 0x2C);
 
     // A slot with garbage or a scale outside (0, 1000] is not a moby the renderers can place.
     if (!std::isfinite(pos[0]) || !std::isfinite(scale) || scale <= 0.0f || scale > 1000.0f) {
@@ -245,8 +235,8 @@ std::optional<host::LiveMoby> read_live_moby(std::span<const std::uint8_t> ram, 
     host::LiveMoby live;
 
     live.address = m;
-    live.class_id = at<std::int16_t>(ram, m + 0xA6);
-    live.occlusion = at<std::uint16_t>(ram, m + 0x36);
+    live.class_id = host::read_guest<std::int16_t>(ram, m + 0xA6);
+    live.occlusion = host::read_guest<std::uint16_t>(ram, m + 0x36);
 
     // A sphere the animation code has not set up leaves world_sphere unset.
     if (const auto sphere = world_sphere(ram, m)) {
@@ -273,11 +263,13 @@ void read_camera(std::span<const std::uint8_t> ram, const GameAddresses& a, host
     // The default follow record (id +0x86 == 0) owns FollowCamState at +0x70,
     // whose +0x40 focus is eased by follow_cam_focus_velocity/follow_camera_springs.
     // Other camera records have different saved-state layouts: never interpret them as follow data.
-    const auto record = at<std::uint32_t>(ram, a.camera_position + 0x40) & 0x1FFFFFFFu;
+    const auto record =
+        host::read_guest<std::uint32_t>(ram, a.camera_position + 0x40) & 0x1FFFFFFFu;
 
     // Only the default follow record has a FollowCamState to take the focus from.
-    if (record != 0 && record + 0xA0 <= ram.size() && at<std::int16_t>(ram, record + 0x86) == 0) {
-        const auto saved = at<std::uint32_t>(ram, record + 0x70) & 0x1FFFFFFFu;
+    if (record != 0 && record + 0xA0 <= ram.size()
+        && host::read_guest<std::int16_t>(ram, record + 0x86) == 0) {
+        const auto saved = host::read_guest<std::uint32_t>(ram, record + 0x70) & 0x1FFFFFFFu;
 
         // The saved state must lie inside memory before its focus is read.
         if (saved != 0 && saved + 0x50 <= ram.size()) {
@@ -306,17 +298,18 @@ void read_view(std::span<const std::uint8_t> ram, const GameAddresses& a, host::
 
     // The third column: the third float of each of the view matrix's rows, 0x10 apart.
     for (int i = 0; i < 3; ++i) {
-        moby_view.depth_axis[static_cast<std::size_t>(i)] = at<float>(ram, view + 0x08 + 0x10 * i);
+        moby_view.depth_axis[static_cast<std::size_t>(i)] =
+            host::read_guest<float>(ram, view + 0x08 + 0x10 * i);
     }
 
-    moby_view.near_plane = at<float>(ram, a.view_context + 0xA0);
-    moby_view.draw_cap = at<std::int32_t>(ram, a.moby_end + 0x10);
+    moby_view.near_plane = host::read_guest<float>(ram, a.view_context + 0xA0);
+    moby_view.draw_cap = host::read_guest<std::int32_t>(ram, a.moby_end + 0x10);
     s.moby_view = moby_view;
     s.left = vec3(ram, a.camera_rows + 0x10);
     s.up = vec3(ram, a.camera_rows + 0x20);
 
-    const float tx = at<float>(ram, a.view_context + 0xB0);
-    const float ty = at<float>(ram, a.view_context + 0xB4);
+    const float tx = host::read_guest<float>(ram, a.view_context + 0xB0);
+    const float ty = host::read_guest<float>(ram, a.view_context + 0xB4);
 
     // A tangent outside this range is no field of view yet, so the defaults stay.
     if (tx > 0.05f && tx < 10.0f) {
@@ -325,8 +318,8 @@ void read_view(std::span<const std::uint8_t> ram, const GameAddresses& a, host::
         s.tan_half_fov_y = ty > 0.05f && ty < 10.0f ? ty : tx * a.vertical_factor;
     }
 
-    const float fx = at<float>(ram, a.view_context + 0xC0) * 32.0f;
-    const float fy = at<float>(ram, a.view_context + 0xD4) * 32.0f;
+    const float fx = host::read_guest<float>(ram, a.view_context + 0xC0) * 32.0f;
+    const float fy = host::read_guest<float>(ram, a.view_context + 0xD4) * 32.0f;
 
     // A focal length outside 16 to 4096 is not set up yet, so the defaults stay.
     if (fx > 16.0f && fx < 4096.0f && fy > 16.0f && fy < 4096.0f) {
@@ -341,14 +334,16 @@ void read_fog(std::span<const std::uint8_t> ram, const GameAddresses& a, host::G
     // at +0x218 and +0x21C, near and far F at +0x228 and +0x22C.
     for (int c = 0; c < 3; ++c) {
         s.fog_colour[c] =
-            static_cast<float>(at<std::uint32_t>(ram, a.view_context + 0x230 + 4 * c) & 0xFF)
+            static_cast<float>(
+                host::read_guest<std::uint32_t>(ram, a.view_context + 0x230 + 4 * c) & 0xFF
+            )
             / 255.0f;
     }
 
-    s.fog_near = at<float>(ram, a.view_context + 0x218);
-    s.fog_far = at<float>(ram, a.view_context + 0x21C);
-    s.fog_near_f = at<float>(ram, a.view_context + 0x228);
-    s.fog_far_f = at<float>(ram, a.view_context + 0x22C);
+    s.fog_near = host::read_guest<float>(ram, a.view_context + 0x218);
+    s.fog_far = host::read_guest<float>(ram, a.view_context + 0x21C);
+    s.fog_near_f = host::read_guest<float>(ram, a.view_context + 0x228);
+    s.fog_far_f = host::read_guest<float>(ram, a.view_context + 0x22C);
 
     // The level settings' background colour (the gameplay file's first record), which the gameplay
     // loader puts at +0x23C, +0x240 and +0x244 as three words and hands to SetBackgroundColor:
@@ -358,7 +353,9 @@ void read_fog(std::span<const std::uint8_t> ram, const GameAddresses& a, host::G
     // Each channel is the low byte of its word, scaled to 0..1.
     for (int c = 0; c < 3; ++c) {
         background[c] =
-            static_cast<float>(at<std::uint32_t>(ram, a.view_context + 0x23C + 4 * c) & 0xFF)
+            static_cast<float>(
+                host::read_guest<std::uint32_t>(ram, a.view_context + 0x23C + 4 * c) & 0xFF
+            )
             / 255.0f;
     }
 
@@ -370,13 +367,14 @@ void read_mobys(std::span<const std::uint8_t> ram, const GameAddresses& a, host:
     // The table starts at the word before moby_first (the mobys the level places, the hero first);
     // moby_first itself is where the spawned ones begin.
     auto first = openrac_guest_ram_address_for_size(
-        at<std::uint32_t>(ram, a.moby_first), static_cast<std::uint32_t>(ram.size())
+        host::read_guest<std::uint32_t>(ram, a.moby_first), static_cast<std::uint32_t>(ram.size())
     );
     const auto end = openrac_guest_ram_address_for_size(
-        at<std::uint32_t>(ram, a.moby_end), static_cast<std::uint32_t>(ram.size())
+        host::read_guest<std::uint32_t>(ram, a.moby_end), static_cast<std::uint32_t>(ram.size())
     );
     const auto start = openrac_guest_ram_address_for_size(
-        at<std::uint32_t>(ram, a.moby_first - 4), static_cast<std::uint32_t>(ram.size())
+        host::read_guest<std::uint32_t>(ram, a.moby_first - 4),
+        static_cast<std::uint32_t>(ram.size())
     );
 
     // The placed mobys come first when the word before moby_first points whole records before it.
@@ -395,7 +393,7 @@ void read_mobys(std::span<const std::uint8_t> ram, const GameAddresses& a, host:
         // (its slot is never used again, and it keeps its last position: a bolt picked up), 0xFE a
         // deleted spawned one, 0xFF the end of the used part. The game's own loops skip them by the
         // sign (the update's activity gate, MobyBuildMatrix, the groups' counts).
-        const auto state = at<std::uint8_t>(ram, m + 0x20);
+        const auto state = host::read_guest<std::uint8_t>(ram, m + 0x20);
 
         // The sign bit marks a deleted slot or the end, as above.
         if (state >= 0x80) {
@@ -421,7 +419,7 @@ host::GameState read_game_state(std::span<const std::uint8_t> ram, const GameAdd
 
     // Only a table that knows the sky's frame counter (level 5's) gives one.
     if (a.sky_tick_address != 0 && a.sky_tick_address + sizeof(std::uint32_t) <= ram.size()) {
-        s.sky_tick = at<std::uint32_t>(ram, a.sky_tick_address);
+        s.sky_tick = host::read_guest<std::uint32_t>(ram, a.sky_tick_address);
     }
 
     read_camera(ram, a, s);
@@ -433,9 +431,9 @@ host::GameState read_game_state(std::span<const std::uint8_t> ram, const GameAdd
 }
 
 std::uint32_t shown_chain(std::span<const std::uint8_t> ram, const GameAddresses& a) {
-    const auto building = at<std::uint32_t>(ram, a.chain_index) & 1;
+    const auto building = host::read_guest<std::uint32_t>(ram, a.chain_index) & 1;
 
-    return at<std::uint32_t>(ram, a.chain_bases + 4 * (1 - building));
+    return host::read_guest<std::uint32_t>(ram, a.chain_bases + 4 * (1 - building));
 }
 
 // NTSC-U (SCUS-97199): the same globals, each found from PAL's by the version map
@@ -503,7 +501,7 @@ const GameAddresses& rac1_addresses(std::string_view game, int level) {
 }
 
 const GameAddresses& rac1_pal_addresses(std::span<const std::uint8_t> ram) {
-    const auto level = at<std::int32_t>(ram, 0x0015EE84);
+    const auto level = host::read_guest<std::int32_t>(ram, 0x0015EE84);
 
     // The same: outside the table means the boot program's addresses.
     return level >= 0 && static_cast<std::size_t>(level) < std::size(kRac1PalLevels)

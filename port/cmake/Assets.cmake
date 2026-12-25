@@ -4,7 +4,7 @@
 # The libraries every program shares that need no window:
 #
 #   openrac_assets   the games' data formats, read from the player's disc
-#                    (no GL, no SDL): assets/
+#                    (no GPU, no SDL): assets/
 #   openrac_media    the movies (PSS, MPEG-2 video) and ADPCM sound: media/
 #   openrac_audio    the sound engine the games' sound library drives: audio/
 #   openrac-extractor  sets a game up from the player's disc: extract/

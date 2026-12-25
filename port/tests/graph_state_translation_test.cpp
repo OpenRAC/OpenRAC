@@ -7,13 +7,13 @@
 #include <cstdio>
 #include <exception>
 
-#include "renderer/graph/frame_graph.h"
-#include "renderer/vulkan/graph/graph_state_translation.h"
+#include "polaris/backends/vulkan/graph/graph_state_translation.h"
+#include "polaris/core/graph/frame_graph.h"
 #include "tests/check.h"
 
 namespace {
 namespace graph = openrac::renderer::graph;
-namespace native = openrac::vkgl::detail;
+namespace native = openrac::vk::detail;
 
 // Checks native visibility for one compiled geometry or traversal dependency.
 void check_dependency(

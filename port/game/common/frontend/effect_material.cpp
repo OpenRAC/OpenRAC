@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// A native material's checks and renderer state, and the capture of its quad (effect_material.h).
+// A material's checks and renderer state, and the capture of a quad (effect_material.h).
 
 #include "game/common/frontend/effect_material.h"
 
@@ -93,6 +93,21 @@ std::uint32_t keep_image(std::vector<renderer::UiImage>& images, const renderer:
     return static_cast<std::uint32_t>(images.size());
 }
 
+// Returns effect_state(`material`), kept from the last call when it is the same material: an effect
+// draws a thousand quads of one.
+const std::optional<renderer::EffectState>& last_effect_state(const openrac_material& material) {
+    static thread_local openrac_material last{};
+    static thread_local std::optional<renderer::EffectState> state = effect_state(last);
+
+    // Another material than the last quad's.
+    if (std::memcmp(&last, &material, sizeof last) != 0) {
+        last = material;
+        state = effect_state(material);
+    }
+
+    return state;
+}
+
 }  // namespace
 
 std::optional<renderer::EffectState> effect_state(const openrac_material& material) {
@@ -127,17 +142,17 @@ std::optional<renderer::EffectState> effect_state(const openrac_material& materi
     return state;
 }
 
-bool capture_material_quad(
-    const openrac_game_material_quad& quad,
+void capture_quad(
+    const openrac_game_quad& quad,
     const EffectImageLookup& lookup,
     std::vector<renderer::EffectQuad>& quads,
     std::vector<renderer::UiImage>& images
 ) {
-    const std::optional<renderer::EffectState> state = effect_state(quad.material);
+    const std::optional<renderer::EffectState>& state = last_effect_state(quad.material);
 
-    // A material the renderer cannot hold is left to the caller's older way.
+    // A material the renderer cannot hold is a host's mistake.
     if (!state) {
-        return false;
+        return;
     }
 
     renderer::EffectQuad out{};
@@ -148,25 +163,23 @@ bool capture_material_quad(
     out.id = quad.id;
     out.parent = quad.parent;
     out.attachment = quad.attachment;
-    out.native = true;
+    out.owners = {quad.owner, 0};
     out.state = *state;
     out.untextured = (quad.material.flags & OPENRAC_MATERIAL_UNTEXTURED) != 0;
+    out.frame_copy = (quad.flags & OPENRAC_QUAD_FRAME_COPY) != 0;
+    out.texture = quad.texture;
 
-    // A textured quad's image is read now, while game memory holds what the call names.
-    if (!out.untextured) {
-        const renderer::UiImage found = lookup ? lookup(quad.image) : renderer::UiImage{};
+    // Its image is read now, while game memory holds what the call names.
+    if (!out.untextured && (quad.flags & OPENRAC_QUAD_IMAGE) != 0 && lookup) {
+        const renderer::UiImage found = lookup(quad.image);
 
-        // No image, no quad: the caller draws it its way rather than the window a placeholder.
-        if (!found.image) {
-            return false;
+        // One that cannot be read leaves the quad to what its texture word names.
+        if (found.image) {
+            out.image = keep_image(images, found);
         }
-
-        out.image = keep_image(images, found);
     }
 
     quads.push_back(out);
-
-    return true;
 }
 
 }  // namespace openrac::frontend
