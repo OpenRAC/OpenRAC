@@ -25,6 +25,7 @@
 #include "polaris/assets/textures/texture_pool.h"
 #include "polaris/features/direct/direct.h"
 #include "polaris/features/effects/effect_state.h"
+#include "polaris/features/effects/effects.h"
 #include "tests/check.h"
 #include "tests/gl_calls/gl_calls.h"
 
@@ -215,6 +216,54 @@ void test_destination_alpha_layers_keep_their_weight() {
     // A blend by the source alpha's weight takes the medium's in-scattering; one by Ad does too.
     CHECK(source_over(blend_of(blended({1, 0, -1, 1}, kDest))));
     CHECK(!source_over(blend_of(blended({1, 0, 0, 1}, kDest))));
+}
+
+// A strip of `blend` over the four corners at `first`, in the state of the layered water's strips.
+EffectStrip water_layer(const Blend& blend, std::uint32_t first) {
+    EffectStrip strip;
+
+    strip.first = first;
+    strip.count = 4;
+    strip.image = 1;
+    strip.state.blend = blend;
+    strip.state.alpha_test = {Compare::Never, 0x3F, FailWrites::Colour};
+
+    return strip;
+}
+
+// A strip that writes only alpha and one weighed by it over the same corners are one draw; the heat
+// haze's blend, another image or state, other corners and depth writes stay two.
+void test_a_mask_strip_and_its_light_are_one_draw() {
+    std::vector<EffectVertex> vertices;
+
+    // The mask's corners, the light's at the same places, and four elsewhere.
+    for (int k = 0; k < 12; ++k) {
+        vertices.push_back({static_cast<float>(k % 4), k < 8 ? 0.0f : 1.0f, 0.0f, 0.0f, 0.0f, 0});
+    }
+
+    const Blend keep{true, 0, 0, 0, 1, BlendWeight::Constant, 1.0f};
+    const Blend boost{true, -1, 0, 1, 1, BlendWeight::DestinationAlpha, 0.0f};
+    const Blend add{true, 1, 0, 0, 1, BlendWeight::DestinationAlpha, 0.0f};
+    const Blend haze{true, 1, 0, -1, 1, BlendWeight::DestinationAlpha, 0.0f};
+    const EffectStrip mask = water_layer(keep, 0);
+    const EffectStrip light = water_layer(boost, 4);
+
+    CHECK(strip_layers(mask, light, vertices) == StripLayers::Boost);
+    CHECK(strip_layers(mask, water_layer(add, 4), vertices) == StripLayers::Add);
+    CHECK(strip_layers(mask, water_layer(haze, 4), vertices) == StripLayers::None);
+    CHECK(strip_layers(light, light, vertices) == StripLayers::None);
+    CHECK(strip_layers(mask, water_layer(boost, 8), vertices) == StripLayers::None);
+    CHECK(strip_layers(mask, water_layer(boost, 9), vertices) == StripLayers::None);
+    EffectStrip other = light;
+
+    other.image = 2;
+    CHECK(strip_layers(mask, other, vertices) == StripLayers::None);
+    other = light;
+    other.state.depth_write = true;
+    CHECK(strip_layers(mask, other, vertices) == StripLayers::None);
+    other = light;
+    other.cut = true;
+    CHECK(strip_layers(mask, other, vertices) == StripLayers::None);
 }
 
 // The draws of a batch under the list's TEST as EffectRenderer's draw_batch_with_alpha_test made
@@ -563,6 +612,7 @@ int main() {
     test_the_contract_matches_the_renderer_values();
     test_the_fixed_blends_are_coefficients();
     test_destination_alpha_layers_keep_their_weight();
+    test_a_mask_strip_and_its_light_are_one_draw();
     test_tests_writes_and_sampling_become_native_state();
     test_out_of_range_materials_are_refused();
     test_passes_draw_every_list_test_as_before();

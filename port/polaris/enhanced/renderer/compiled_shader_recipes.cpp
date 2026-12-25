@@ -123,6 +123,18 @@ void emit_effect(
         recipes.graphics("effect material", vertex_source, fragment);
     }
 
+    // The plain material also draws the layered strips (EffectRenderer::build_layer_shader).
+    if (pairs) {
+        recipes.graphics(
+            "effect material layers",
+            effect_sources::with_define(effect_sources::vertex(vertex), "OPENRAC_EFFECT_LAYERS"),
+            effect_sources::with_define(
+                effect_sources::fragment(effect_sources::base_fragment(true), material),
+                "OPENRAC_EFFECT_LAYERS"
+            )
+        );
+    }
+
     recipes.graphics(
         "effect material tested",
         effect_sources::vertex(vertex),

@@ -14,6 +14,14 @@ layout(location = 4) in float pair;  // 1: the quad samples its batch's second t
 flat out float v_pair;
 #endif
 
+#ifdef OPENRAC_EFFECT_LAYERS
+// The mask strip under this one (EffectRenderer, StripLayers): its texture coordinates and alpha.
+layout(location = 5) in vec2 mask_st;
+layout(location = 6) in float mask_alpha;
+out vec2 v_mask_st;
+out float v_mask_alpha;  // times w, as v_colour
+#endif
+
 uniform mat4 view_projection;
 uniform mat4 view;
 // A fogged strip's F line (EffectStrip::fog: slope per integer unit of depth, offset, lower and
@@ -58,6 +66,10 @@ void main() {
         gl_Position.z = max(gl_Position.z, -.999999 * gl_Position.w);
 #endif
     v_stq = vec3(uv, 1.0);
+#ifdef OPENRAC_EFFECT_LAYERS
+    v_mask_st = mask_st;
+    v_mask_alpha = mask_alpha * 255.0 * gl_Position.w;
+#endif
     float depth = -(view * vec4(v_world, 1.0)).z * 1024.0;
     // Between the two intensities whichever is lower: GLSL leaves clamp undefined when the lower
     // bound is above the upper one.

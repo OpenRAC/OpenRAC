@@ -69,6 +69,22 @@ void frame_copy_haze(
     std::vector<std::array<float, 5>>& haze
 );
 
+// How a strip is weighed by the alpha a mask strip under it writes, for the two to be one draw.
+enum class StripLayers : std::uint8_t {
+    None,   // Not such a pair: each strip is drawn by its own state.
+    Add,    // Cs Ad + Cd.
+    Boost,  // (Cd - Cs) Ad + Cd: brighter, but for what Cs takes away.
+};
+
+// How `light` is weighed by `mask`, the strip right before it. Up Your Arsenal's layered water (the
+// lava, the acid, the pools) draws its light so: a strip that writes only the frame's alpha, up to
+// 0xFF (0x80 = 1.0), then one over the same corners blended by it. The frame's alpha stops at 1.0
+// and no blend factor is 1 + Ad, so the renderer draws the pair as one, the mask sampled in the
+// shader. None for any pair that differs in more than its blend and texture coordinates.
+StripLayers strip_layers(
+    const EffectStrip& mask, const EffectStrip& light, std::span<const EffectVertex> vertices
+);
+
 // Whether `quad` may be drawn in the opaque pass: it writes depth, and its depth test, blend and
 // alpha test leave every pixel opaque.
 bool opaque_effect_quad(const EffectQuad& quad);
@@ -221,6 +237,8 @@ private:
         std::vector<QuadPair> quad_pairs;
         // Per source quad, true when its projected rectangle may cover a sample.
         std::vector<bool> quad_visible;
+        // Per strip of FrameInput::strips: how it and the next are one draw; empty when none are.
+        std::vector<StripLayers> layers;
     };
 
     // What the recorded draws read: the target, the scene snapshot and the frame copy.
@@ -234,6 +252,18 @@ private:
     static constexpr unsigned kPairUnit = 2;
     // The vertex input location of the pair byte (effect.vert's `pair`).
     static constexpr unsigned kPairLocation = 4;
+
+    // The mask strip's vertex input locations (effect.vert's `mask_st` and `mask_alpha`).
+    static constexpr unsigned kMaskStLocation = 5;
+    static constexpr unsigned kMaskAlphaLocation = 6;
+
+    // Per strip of the frame, how it and the next are one draw (strip_layers); empty when none are.
+    // The first pair builds their shader, so a game without them pays nothing.
+    std::vector<StripLayers> pair_layers(const FrameInput& input);
+    // Builds the layered strips' shader; on failure the strips stay two draws.
+    void build_layer_shader();
+    // Makes m_layer_inputs read the vertices from `light` on, and beside them the mask's from `mask`.
+    void make_layer_inputs(std::size_t mask, std::size_t light);
 
     // Finds runs of quads that take turns with two textures and differ in nothing else (a field of
     // sparks of two images): each run is then one draw, its second texture on kPairUnit, picked per
@@ -444,6 +474,10 @@ private:
     // The untextured quads (EffectQuad::untextured): the same fragment with `textured` a uniform
     // (0 here), not compiled to 1 as EffectStaticControls does for the textured shaders.
     Shader m_untextured_shader;
+    // The layered strips (StripLayers), built when the first is drawn; 0 until then or when it
+    // failed (m_layer_tried).
+    Shader m_layer_shader;
+    bool m_layer_tried = false;
     // The shader use_shader bound last; it owns none.
     Shader* m_active_shader = nullptr;
     bool m_colour_reads_ready = false;  // Reset whenever the effect pass changes its shader.
@@ -467,6 +501,8 @@ private:
     // The shared vertex buffer and how the shaders read it.
     gpu::VertexInputs m_inputs;
     gpu::Buffer m_stream;  // The vertices of the frame.
+    // The same for a layered strip, with its mask's vertices beside its own.
+    gpu::VertexInputs m_layer_inputs;
     // The same for the quads, which have an index buffer.
     gpu::VertexInputs m_quad_inputs;
     gpu::Buffer m_quad_indices;

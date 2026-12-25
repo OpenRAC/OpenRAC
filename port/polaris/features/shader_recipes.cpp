@@ -50,6 +50,9 @@ void renderer_shader_recipes(ShaderRecipes& recipes, bool /*enhanced*/) {
 
     recipes.graphics("effect pairs", define(shaders::effect_vert, pair), define(effect, pair));
     recipes.graphics("effect fixed pairs", define(shaders::effect_vert, pair), define(fixed, pair));
+    // A mask strip and the strip it weighs, in one draw (EffectRenderer::build_layer_shader).
+    constexpr std::string_view layers = "#define OPENRAC_EFFECT_LAYERS 1\n";
+    recipes.graphics("effect layers", define(shaders::effect_vert, layers), define(fixed, layers));
     recipes.graphics(
         "effect untextured",
         shaders::effect_vert,

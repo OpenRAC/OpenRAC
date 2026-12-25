@@ -43,6 +43,8 @@ struct EffectRenderer::DrawState {
     std::uint32_t fog_colour = 0;
     // The vertex colours as drawn, by m_untextured_shader.
     bool untextured = false;
+    // A strip drawn with its mask (PreparedEffects::layers).
+    StripLayers layers = StripLayers::None;
     bool operator==(const DrawState&) const = default;
 };
 
@@ -163,6 +165,37 @@ struct EffectRenderer::DrawPass {
         state.stats.triangles += static_cast<std::uint64_t>(batch.count / 3);
     }
 
+    // Draws the batch of a mask strip and its light, one draw for each part of the blend (the
+    // shader's layer_step).
+    void draw_layers(StripLayers layers) {
+        // One draw of the blend: its step and how it is mixed with the target.
+        struct Step {
+            int step;
+            gpu::Blend blend;
+        };
+
+        static constexpr gpu::Blend kAdded{.target = gpu::Factor::One};
+        static constexpr gpu::Blend kTaken{
+            .target = gpu::Factor::One, .op = gpu::BlendOp::TargetMinusSource
+        };
+        static constexpr gpu::Blend kScaled{
+            .source = gpu::Factor::TargetColour, .target = gpu::Factor::One
+        };
+        static constexpr std::array kAdd{Step{0, kAdded}};
+        static constexpr std::array kBoost{Step{1, kTaken}, Step{2, kScaled}, Step{3, kScaled}};
+        const std::span<const Step> steps = layers == StripLayers::Add
+                                                ? std::span<const Step>(kAdd)
+                                                : std::span<const Step>(kBoost);
+        const int layer_step = r.m_layer_shader.uniform("layer_step");
+
+        // Each step blends over what the one before left; the light's own alpha is what stays.
+        for (const Step& step : steps) {
+            r.m_draw_state.blend = step.blend;
+            r.m_layer_shader.set(layer_step, step.step);
+            draw_batch();
+        }
+    }
+
     // Draws the batch by the passes its state's alpha test and writes plan
     // (effect_passes).
     void draw_alpha_passes() {
@@ -200,7 +233,13 @@ struct EffectRenderer::DrawPass {
 
             r.m_draw_state.channels = pass.colour_writes;
             r.m_draw_state.depth_write = pass.depth_write;
-            draw_batch();
+
+            // A mask and its light are drawn by their own steps.
+            if (applied.layers != StripLayers::None) {
+                draw_layers(applied.layers);
+            } else {
+                draw_batch();
+            }
         }
 
         // The next batch may test nothing.
@@ -289,7 +328,7 @@ struct EffectRenderer::DrawPass {
         // Material bindings precede the shared descriptor read declaration.
         if (r.m_material) {
             // Plain variants retain the original surface-zero material behavior.
-            if (r.m_active_shader == &r.m_quad_shader
+            if (r.m_active_shader == &r.m_quad_shader || r.m_active_shader == &r.m_layer_shader
                 || (r.m_active_shader == &r.m_test_shader && r.m_test_plain)) {
                 r.m_material->bind_quads(*r.m_active_shader, input, reads.scene);
             } else {
@@ -370,6 +409,31 @@ struct EffectRenderer::DrawPass {
         gpu::use_inputs(r.m_inputs.id());
     }
 
+    // Draws a mask strip and its light, the next two of the stream, as one (PreparedEffects::
+    // layers).
+    void draw_layered(const EffectStrip& light, StripLayers layers) {
+        const int count = prepared.strip_counts[strip_index];
+        const auto first = static_cast<std::size_t>(at);
+
+        strip_index += 2;
+        switch_shader(r.m_layer_shader);
+        ++strip_switches;
+        r.make_layer_inputs(first, first + static_cast<std::size_t>(count));
+        gpu::use_inputs(r.m_layer_inputs.id());
+        DrawState wanted{.material = light.state, .texture = strip_texture(light)};
+
+        wanted.fogged = light.fogged;
+        wanted.fog = light.fog;
+        wanted.fog_colour = light.fog_colour;
+        wanted.layers = layers;
+        // The inputs start at the light's first vertex.
+        add(wanted, 0, count, true);
+        flush();
+        set.reset();
+        at += 2 * count;
+        gpu::use_inputs(r.m_inputs.id());
+    }
+
     // Draws or gathers one accepted strip.
     void draw_strip(const EffectStrip& strip) {
         const auto mesh = prepared.meshes[strip_index];
@@ -432,11 +496,21 @@ struct EffectRenderer::DrawPass {
         }
 
         // Accepted strips keep their authored order.
-        for (const EffectStrip& strip : input.strips) {
+        for (std::size_t i = 0; i < input.strips.size(); ++i) {
+            const EffectStrip& strip = input.strips[i];
+
             // A strip under three vertices, past the vertex list or not for this part is skipped.
             if (strip.count < 3
                 || static_cast<std::size_t>(strip.first) + strip.count > input.strip_vertices.size()
                 || !r.draws(strip)) {
+                continue;
+            }
+
+            // A mask strip is drawn with the light after it, unless the material has either.
+            if (!prepared.layers.empty() && prepared.layers[i] != StripLayers::None
+                && !prepared.meshes[strip_index] && !prepared.meshes[strip_index + 1]) {
+                draw_layered(input.strips[i + 1], prepared.layers[i]);
+                ++i;
                 continue;
             }
 

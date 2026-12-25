@@ -312,6 +312,48 @@ void frame_copy_haze(
     drop_strips(strips, drop);
 }
 
+StripLayers strip_layers(
+    const EffectStrip& mask, const EffectStrip& light, std::span<const EffectVertex> vertices
+) {
+    // One image of the game's under both, neither moved nor cut on its own.
+    if (light.image == 0 || mask.image != light.image || mask.untextured || light.untextured
+        || mask.frame_copy || light.frame_copy || mask.surface != 0 || light.surface != 0
+        || mask.uv_motion.enabled || light.uv_motion.enabled || mask.cut || light.cut) {
+        return StripLayers::None;
+    }
+
+    const EffectState& state = light.state;
+    const Blend& blend = state.blend;
+
+    // The light is weighed by the frame's alpha and the mask leaves the frame's colour.
+    if (!blend.enabled || blend.weight != BlendWeight::DestinationAlpha || blend.source_m != 0
+        || blend.dest_m != 1 || !alpha_only_strip(mask)) {
+        return StripLayers::None;
+    }
+
+    const bool add = blend.source_k == 1 && blend.dest_k == 0;
+    const bool boost = blend.source_k == -1 && blend.dest_k == 1;
+    EffectState same = mask.state;
+
+    same.blend = blend;
+
+    // Both write every colour channel of each pixel and no depth, with one state but the blend.
+    if ((!add && !boost) || same != state || state.depth_write
+        || state.colour_writes != kWriteColour || state.combine != TextureCombine::Modulate
+        || !state.texture_alpha || state.alpha_test.compare != Compare::Never
+        || state.alpha_test.fail != FailWrites::Colour) {
+        return StripLayers::None;
+    }
+
+    // The mask lies under the whole of the light and under nothing else.
+    if (mask.count != light.count || !strip_in_range(mask, vertices)
+        || !strip_in_range(light, vertices) || !same_corners(vertices, light, mask)) {
+        return StripLayers::None;
+    }
+
+    return add ? StripLayers::Add : StripLayers::Boost;
+}
+
 namespace {
 
 // Whether `blend` puts the drawn colour in the target's place, `opaque_alpha` when every pixel's
@@ -493,6 +535,68 @@ bool EffectRenderer::build_effect_shader(const std::string& original_fragment, s
     return true;
 }
 
+void EffectRenderer::build_layer_shader() {
+    m_layer_tried = true;
+    std::string fragment = effect_sources::base_fragment(true);
+
+    // With a material the strips take its plain source; one without stays with two draws.
+    if (m_material) {
+        const auto plain = m_material->quad_fragment_source();
+
+        // The material moves or shades every strip itself.
+        if (!plain) {
+            return;
+        }
+
+        fragment = effect_sources::fragment(std::move(fragment), *plain);
+    }
+
+    constexpr std::string_view kDefine = "OPENRAC_EFFECT_LAYERS";
+    std::string error;
+
+    // Without the shader the strips are drawn one by one, their light held at the frame's alpha.
+    if (!m_layer_shader.build(
+            "effect layers",
+            effect_sources::with_define(std::string(shaders::effect_vert), kDefine),
+            effect_sources::with_define(std::move(fragment), kDefine),
+            error
+        )) {
+        log::warn("Layered effect strips are drawn one by one: {}", error);
+        m_layer_shader.release();
+    }
+}
+
+std::vector<StripLayers> EffectRenderer::pair_layers(const FrameInput& input) {
+    std::vector<StripLayers> layers;
+
+    // Each strip and the one after it, both drawn by this part.
+    for (std::size_t i = 0; i + 1 < input.strips.size(); ++i) {
+        const EffectStrip& mask = input.strips[i];
+        const EffectStrip& light = input.strips[i + 1];
+        const StripLayers pair = strip_layers(mask, light, input.strip_vertices);
+
+        // Most strips are no such pair.
+        if (pair == StripLayers::None || !draws(mask) || !draws(light)) {
+            continue;
+        }
+
+        // The first pair of the run builds the shader.
+        if (!m_layer_tried) {
+            build_layer_shader();
+        }
+
+        // No shader for them: every strip is drawn on its own.
+        if (m_layer_shader.id() == 0) {
+            return {};
+        }
+
+        layers.resize(input.strips.size(), StripLayers::None);
+        layers[i] = pair;
+    }
+
+    return layers;
+}
+
 bool EffectRenderer::quad_shader_needed() const {
     const auto plain = m_material ? m_material->quad_fragment_source() : std::nullopt;
 
@@ -597,6 +701,32 @@ void EffectRenderer::make_inputs(
     };
 
     inputs.make({&stream, 1}, indices);
+}
+
+void EffectRenderer::make_layer_inputs(std::size_t mask, std::size_t light) {
+    static constexpr std::array kLight{
+        gpu::VertexField{0, gpu::VertexFormat::Float3, offsetof(Vertex, x)},
+        gpu::VertexField{1, gpu::VertexFormat::Float2, offsetof(Vertex, s)},
+        gpu::VertexField{2, gpu::VertexFormat::UnitByte4, offsetof(Vertex, r)},
+    };
+    static constexpr std::array kMask{
+        gpu::VertexField{kMaskStLocation, gpu::VertexFormat::Float2, offsetof(Vertex, s)},
+        gpu::VertexField{kMaskAlphaLocation, gpu::VertexFormat::UnitByte1, offsetof(Vertex, a)},
+    };
+    const std::array streams{
+        gpu::VertexStream{
+            .buffer = m_stream.id(),
+            .layout = {kLight, sizeof(Vertex)},
+            .start = light * sizeof(Vertex),
+        },
+        gpu::VertexStream{
+            .buffer = m_stream.id(),
+            .layout = {kMask, sizeof(Vertex)},
+            .start = mask * sizeof(Vertex),
+        },
+    };
+
+    m_layer_inputs.make(streams);
 }
 
 void EffectRenderer::reserve_quad_indices(std::size_t quads) {
@@ -1014,7 +1144,8 @@ EffectRenderer::PreparedEffects EffectRenderer::prepare_geometry(
         std::move(images),
         std::move(quad_textures),
         std::move(quad_pairs),
-        std::move(quad_visible)
+        std::move(quad_visible),
+        {}
     };
 }
 
@@ -1038,6 +1169,8 @@ void EffectRenderer::render(const FrameInput& input, RenderState& state) {
         return;
     }
 
+    std::vector<StripLayers> layers = pair_layers(input);
+
     begin_colour_pass(input, state);
 
     // Every strip and quad as triangles in one buffer, sent once; consecutive ones with the same
@@ -1048,6 +1181,8 @@ void EffectRenderer::render(const FrameInput& input, RenderState& state) {
 
     geometry.emplace("Effects geometry setup");
     PreparedEffects effects = prepare_geometry(input, state, quads);
+
+    effects.layers = std::move(layers);
 
     geometry.reset();
 
@@ -1497,6 +1632,9 @@ void EffectRenderer::release() {
     m_depth_shader.release();
     m_quad_shader.release();
     m_untextured_shader.release();
+    m_layer_shader.release();
+    m_layer_tried = false;
+    m_layer_inputs.release();
     m_active_shader = nullptr;
 
     m_quad_inputs.release();

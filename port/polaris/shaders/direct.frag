@@ -15,6 +15,12 @@ in float v_fog;
 in vec3 v_world;
 #endif
 
+#ifdef OPENRAC_EFFECT_LAYERS
+in vec2 v_mask_st;
+in float v_mask_alpha;
+uniform int layer_step;       // which draw of the blend: 0 Cs Ad, 1 to 3 the parts of (Cd - Cs) Ad + Cd
+#endif
+
 uniform sampler2D tex_T0;
 #ifdef OPENRAC_EFFECT_PAIR
 // Effect quads that take turns with two textures are one draw: v_pair picks the second one.
@@ -163,6 +169,30 @@ float sharpen_glyph(vec2 uv, float a) {
 }
 #endif
 
+#ifdef OPENRAC_EFFECT_LAYERS
+// What the draw `layer_step` blends in for the colour `cs`, weighed by the alpha Ad the mask strip
+// would have written: up to 0xFF, twice what the frame's alpha can hold.
+vec3 layer_colour(vec3 cs) {
+    float texel = sample_upscaled_texture_colours(v_mask_st).a * 255.0 * tex_alpha_scale;
+    float vertex = v_mask_alpha / v_colour_w;
+    float ad = min(floor(floor(vertex + 0.01) * floor(texel + 0.05) / 128.0), 255.0);
+    float weight = ad / 128.0;
+    cs = floor(cs + 0.01);
+    if (layer_step == 0) {
+        return min(floor(cs * weight + 0.001), 255.0);
+    }
+    // (Cd - Cs) Ad + Cd is (Cd - Cs Ad / (1 + Ad)) (1 + Ad). Subtracting first and scaling after
+    // clamps at 0 and 255 only where the chip does. The half stands for the chip's cut to a
+    // whole number.
+    if (layer_step == 1) {
+        return ad > 0.0 ? (cs * weight + 0.5) / (1.0 + weight) : vec3(0.0);
+    }
+    // One draw scales by 2 at most: 1 + Ad is the product of two.
+    float first = min(weight, 1.0);
+    return vec3(255.0 * (layer_step == 2 ? first : (1.0 + weight) / (1.0 + first) - 1.0));
+}
+#endif
+
 void main() {
     vec4 c = v_colour / v_colour_w;
     // Active volumetric transport replaces the strip's authored fog.
@@ -290,6 +320,10 @@ void main() {
 #endif
 #ifdef OPENRAC_EFFECT_ATMOSPHERE
     c.rgb = atmosphere_apply(c.rgb / 255.0, v_world, atmosphere_inscatter != 0) * 255.0;
+#endif
+#ifdef OPENRAC_EFFECT_LAYERS
+    out_colour = vec4(layer_colour(c.rgb) / 255.0, c.a / 128.0);
+    return;
 #endif
     // Weights above 1 (As or FIX up to 0xFF) that GL's blend factors would clamp.
     // The chip cuts the weighted colour to a whole number too: (Cs * As) >> 7.
