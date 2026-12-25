@@ -102,8 +102,10 @@ wait for the blank. A send with no blank since the last one ends a tick (`openra
 so they say each frame that their picture spans its sends (`openrac_game_picture_spans_sends`,
 `openrac/picture.h`): no blank runs at those sends (one each held split screen at half the game's
 speed), and the window captures once, at the blank the game waits for, walking every list of the
-picture in the order last sent
-(`program/picture_lists.h`, section 4) and closing one recording with every view. The game swaps its
+picture in the order sent
+(`program/picture_lists.h`, section 4) and closing one recording with every view. By that blank the
+buffers of the earlier lists are cleared or built over (`openrac_ui_state_list`), so the window
+copies each list as the next one is sent (`frontend::keep_sent_list`). The game swaps its
 two list buffers before each view, and a swap normally starts a new recording
 (`openrac_frame_list_begin`), which would leave only the last view in the picture: from the first
 view until the whole screen is laid out again, rac3's maps start none, and the picture's one
@@ -350,5 +352,7 @@ wait for tags the rebuilt list never reaches and are logged as `dropped: no tag 
   expanded RAM, null/invalid/unaligned pointers and the last complete tag.
 - Recorder placement regressions cover dropped unanchored followers, non-monotonic texture-paging
   addresses, forward-only rejection, unchanged cursors and the terminating tag.
+- `display_list_test`: a picture of several lists keeps each one's tags as it was sent, after its
+  buffer is cleared or built over.
 - `ui_painter_test`, `ui_painter_pin_test`, `renderer_direct_test`: the draws made from the commands,
   the native `DrawState` (blends, the double draw), and the draws on the GPU.

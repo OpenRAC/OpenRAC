@@ -665,9 +665,9 @@ struct ListDecoder {
 }  // namespace
 
 TickDisplayList capture_display_list(
-    std::span<const std::uint8_t> ram, std::uint32_t chain, std::span<const std::uint32_t> earlier
+    std::span<const std::uint8_t> ram, std::uint32_t chain, TickDisplayList earlier
 ) {
-    TickDisplayList list;
+    TickDisplayList list = std::move(earlier);
 
     list.root =
         openrac_guest_ram_address_for_size(chain, static_cast<std::uint32_t>(ram.size())) & ~0xFu;
@@ -675,16 +675,8 @@ TickDisplayList capture_display_list(
     ListCapture capture{ram, list, draw_coverage::armed()};
     // Every tag's address and where its data starts in `vif`: where the frame recorder's commands
     // anchored to it go (docs/port/FRAME_RECORDER.md, section 4).
-    // The lists of the picture sent before this one (program/picture_lists.h), then this one,
-    // walked into one stream in that order: the tags of all of them place the recording's commands.
-    std::vector<std::uint32_t> roots(earlier.begin(), earlier.end());
-
-    roots.push_back(chain);
-
-    // Each list, the earlier ones first.
-    for (const std::uint32_t root : roots) {
-        capture.walk(root);
-    }
+    // The tags of the picture's earlier lists, already in `list`, place commands with this one's.
+    capture.walk(chain);
 
     return list;
 }

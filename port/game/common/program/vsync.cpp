@@ -354,11 +354,10 @@ void keep_sixty_hz() {
 
 // What the blank knows of the display lists the game sent since the last one.
 struct TickPicture {
-    bool sent = false;                   // A display list was sent since the last blank.
-    bool sent_once = false;              // A display list was sent at some blank of the run.
-    bool keep_unsent = false;            // None was sent after one had been: the last picture.
-    std::uint32_t chain = 0;             // The display list the game sent last.
-    std::vector<std::uint32_t> earlier;  // The lists sent before it in this picture.
+    bool sent = false;         // A display list was sent since the last blank.
+    bool sent_once = false;    // A display list was sent at some blank of the run.
+    bool keep_unsent = false;  // None was sent after one had been: the last picture.
+    std::uint32_t chain = 0;   // The display list the game sent last.
 #ifdef OPENRAC_FRONTEND
     std::uint32_t draws = 0;  // The draws the game reported, or all bits when it reports none.
     bool keep = false;        // An undrawn tick keeps the last picture.
@@ -384,7 +383,7 @@ void capture_picture(TickPicture& p) {
         const bool capture = !p.keep_unsent && !p.keep;
 
         // A new picture is captured now; a closed window ends the program.
-        if (capture && !frontend::prepare_frame(memory, p.chain, p.earlier)) {
+        if (capture && !frontend::prepare_frame(memory, p.chain)) {
             leave();
         }
     }
@@ -406,10 +405,9 @@ TickPicture take_picture() {
     p.keep_unsent = !p.sent && sent_once;
     sent_once = sent_once || p.sent;
     p.sent_once = sent_once;
-    // A picture the game said spans its sends is drawn with the lists sent before its last too
-    // (program/picture_lists.h).
     p.chain = g_chain;
-    p.earlier = g_picture_lists.take(p.chain);
+    // This blank ends a picture the game said spans its sends (program/picture_lists.h).
+    g_picture_lists.end();
 #ifdef OPENRAC_FRONTEND
     p.draws = g_reports_draws ? g_draws : ~0u;
     capture_picture(p);
@@ -481,11 +479,13 @@ void draw_tick(
                && !frontend::frame(
                    std::span<const std::uint8_t>(ram, runtime::Memory::get().ram_size()),
                    p.chain,
-                   p.earlier,
                    p.draws
                )) {
         leave();
     }
+
+    // The picture's earlier lists go with it, drawn or not.
+    frontend::forget_sent_lists();
 }
 #endif
 

@@ -432,6 +432,11 @@ static void screens(void) {
     CHECK(ox == (2048 - 256) << 4 && oy == (2048 - 224) << 4);
     rac3_ui_view_corner(&x, &y);
     CHECK(x == 0.0f && y == 224.0f);
+    /* A widget the game posed 100, 20 into that view stands there on the whole screen. */
+    rac3_ui_from_chip(
+        ((uint32_t)((2048 + 20) << 4) << 16) | (uint32_t)((2048 - 256 + 100) << 4), &x, &y
+    );
+    CHECK(x == 100.0f && y == 244.0f);
 
     /* A four-way split's right view of a 640 x 448 screen (its top left at 320, 0). */
     mp_screen_set(640, 448, (2048 - 320 + 320) << 4, (2048 - 224) << 4);

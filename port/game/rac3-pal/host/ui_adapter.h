@@ -28,6 +28,10 @@ void rac3_ui_origin(int* x, int* y);
  * offset has moved its pixel (0, 0) (0, 0 outside a split-screen view). */
 void rac3_ui_view_corner(float* x, float* y);
 
+/* The place of the chip's `xy` (its x in the low half, y in the high one, 12.4), which the program
+ * worked out from its 2D offset, in the whole screen's pixels. */
+void rac3_ui_from_chip(uint32_t xy, float* x, float* y);
+
 /* The running program's font table (func_0038DE18): +0 the two fonts' headers, +8 their glyph
  * tables. The boot program's, which every single-player program reads, or the multiplayer core's,
  * which level 39 and the maps read. */

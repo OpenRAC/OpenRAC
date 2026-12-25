@@ -210,8 +210,6 @@ DecodedDisplayList decode_2d_path(
 
     const std::uint32_t root =
         openrac_guest_ram_address_for_size(shown, static_cast<std::uint32_t>(ram.size())) & ~0xFu;
-    const std::span<const std::uint32_t> preceding =
-        sent_chain ? list.earlier : std::span<const std::uint32_t>{};
     PreparedTick* prepared = list.prepared;
     const bool prepared_list = prepared && prepared->display_list.root == root;
 
@@ -225,7 +223,7 @@ DecodedDisplayList decode_2d_path(
                        && prepared->decoded->recorder_revision == g->recorder.capture_revision();
     const TickDisplayList display_list = prepared_list && (!prepared->decoded || reuse)
                                              ? std::move(prepared->display_list)
-                                             : capture_display_list(ram, shown, preceding);
+                                             : capture_display_list(ram, shown, g->sent_lists);
 
     // Record only the committed walk so previews cannot place native calls in an abandoned list.
     if (list_stream::armed()) {

@@ -9,13 +9,14 @@
 // the other player's view and the 2D over both. No vertical blank runs at those sends (one each held
 // split screen at half the game's speed): the window draws the lists together at the blank the game
 // waits for, as the console's frame buffer held them all.
+//
+// Such a game builds its lists in two buffers by turns, so by that blank it has built a later list
+// over an earlier one, or cleared it. The window copies each list as the next one is sent
+// (frontend::keep_sent_list), while it is still whole.
 
 #pragma once
 
-#include <algorithm>
 #include <cstddef>
-#include <cstdint>
-#include <vector>
 
 namespace openrac::program {
 
@@ -24,7 +25,7 @@ namespace openrac::program {
 // header lists and the last list fit.
 inline constexpr std::size_t kMostPictureLists = 8;
 
-// The lists sent so far in the picture the game said spans its sends.
+// Counts the lists sent so far in the picture the game said spans its sends.
 //
 // A value, copied freely. vsync's one instance is used by the game's thread only.
 class PictureLists {
@@ -32,45 +33,29 @@ public:
     // The lists the game sends until its next vertical blank are one picture.
     void span_sends() { m_spans = true; }
 
-    // A list is sent with no vertical blank since `previous`, the list sent before it, was: returns
-    // whether the picture goes on (no blank runs at the send, and `previous` is kept for the one
+    // A list is sent with no vertical blank since the list before it was: returns whether the
+    // picture goes on (no blank runs at the send, and the list before it is to be kept for the one
     // that ends the picture). Not without the game's word, nor past kMostPictureLists.
-    [[nodiscard]] bool send_within(std::uint32_t previous) {
-        // Without the game's word each send is a picture; a full list ends the picture here.
-        if (!m_spans || m_lists.size() >= kMostPictureLists) {
+    [[nodiscard]] bool send_within() {
+        // Without the game's word each send is a picture; a full one ends here.
+        if (!m_spans || m_sent >= kMostPictureLists) {
             return false;
         }
 
-        m_lists.push_back(previous);
+        ++m_sent;
 
         return true;
     }
 
-    // At the vertical blank that ends the picture, whose last list is `last`: the lists sent before
-    // it, in the order the game last sent each, each once and `last` not among them (a buffer sent
-    // again holds what it was last sent with). The game's word ends with the picture.
-    [[nodiscard]] std::vector<std::uint32_t> take(std::uint32_t last) {
-        std::vector<std::uint32_t> lists;
-
-        // From the last send back, so each list keeps the place of its last send.
-        for (auto at = m_lists.rbegin(); at != m_lists.rend(); ++at) {
-            // `last` is drawn by the caller, and a list sent twice is drawn once.
-            if (*at != last && std::find(lists.begin(), lists.end(), *at) == lists.end()) {
-                lists.push_back(*at);
-            }
-        }
-
-        // Back to the order the game sent them in.
-        std::reverse(lists.begin(), lists.end());
-        m_lists.clear();
+    // The vertical blank that ends the picture; the game's word ends with it.
+    void end() {
+        m_sent = 0;
         m_spans = false;
-
-        return lists;
     }
 
 private:
-    std::vector<std::uint32_t> m_lists;  // In the order sent, as the sends came.
-    bool m_spans = false;                // The game said this picture spans its sends.
+    std::size_t m_sent = 0;  // The lists sent before the last one.
+    bool m_spans = false;    // The game said this picture spans its sends.
 };
 
 }  // namespace openrac::program

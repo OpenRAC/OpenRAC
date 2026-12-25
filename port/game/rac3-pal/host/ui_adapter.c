@@ -91,6 +91,14 @@ void rac3_ui_view_corner(float* x, float* y) {
     *y = (float)(GREF(int32_t, rac3_ui_offset() + 4u) - oy) / 16.0f;
 }
 
+void rac3_ui_from_chip(uint32_t xy, float* x, float* y) {
+    int ox, oy;
+    rac3_ui_origin(&ox, &oy);
+    /* From 12.4 to pixels. */
+    *x = (float)((int)(xy & 0xFFFFu) - ox) / 16.0f;
+    *y = (float)((int)(xy >> 16) - oy) / 16.0f;
+}
+
 gaddr rac3_ui_font_table(void) {
     return rac3_exec_program() == RAC3_EXEC_MULTIPLAYER ? RAC3_MADDR(0x00241458u)
                                                         : RAC3_ADDR(0x001D55D0u);

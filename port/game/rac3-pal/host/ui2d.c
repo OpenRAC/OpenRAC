@@ -2344,22 +2344,16 @@ int func_L01_004054F0(void) {
  */
 #define WIDGET_VERTICES 0x70000000u
 
-/* Sets corner `i` of `quad` from a posed vertex: its place, texels and colour. Returns 1. */
-static int widget_corner(
-    gaddr mesh_vertex, float tw, float th, float ofx, float ofy, openrac_ui_quad* quad, int i
-) {
-    const uint32_t xy = GREF(uint32_t, mesh_vertex + 0x10u);
-
+/* Sets corner `i` of `quad` from a posed vertex: its place on the whole screen (the game posed it in
+ * the view being drawn), texels and colour. */
+static void widget_corner(gaddr mesh_vertex, float tw, float th, openrac_ui_quad* quad, int i) {
     float s, t;
     memcpy(&s, G(mesh_vertex + 8u), 4);
     memcpy(&t, G(mesh_vertex + 0xCu), 4);
-    quad->x[i] = ((float)(xy & 0xFFFFu) - ofx) / 16.0f;
-    quad->y[i] = ((float)(xy >> 16) - ofy) / 16.0f;
+    rac3_ui_from_chip(GREF(uint32_t, mesh_vertex + 0x10u), &quad->x[i], &quad->y[i]);
     quad->u[i] = s * tw;
     quad->v[i] = t * th;
     quad->rgba[i] = GREF(uint32_t, mesh_vertex);
-
-    return 1;
 }
 
 /* Draws a Widget3D sprite's quads from the posed mesh. `start`: the list's cursor before it. */
@@ -2385,9 +2379,6 @@ static void widget_sprite(gaddr cursor, gaddr start, gaddr mesh) {
     if (textures == 0) {
         list += 4u;
     }
-
-    const float ofx = (float)(rac3_ui2d_screen_x(0) + 8);
-    const float ofy = (float)(rac3_ui2d_screen_y(0) + 8);
 
     rac3_ui_adapter_install();
     openrac_ui_quad quad;
@@ -2443,7 +2434,7 @@ static void widget_sprite(gaddr cursor, gaddr start, gaddr mesh) {
         for (int i = 0; i < 4; ++i) {
             const unsigned v = (w >> (8 * order[i])) & 0xFFu;
 
-            widget_corner(WIDGET_VERTICES + 32u * v, tw, th, ofx, ofy, &quad, i);
+            widget_corner(WIDGET_VERTICES + 32u * v, tw, th, &quad, i);
         }
 
         quad.flags = OPENRAC_UI_SHADED | (textures == 0 ? OPENRAC_UI_FLAT : OPENRAC_UI_REPEAT);

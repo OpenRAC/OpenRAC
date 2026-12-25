@@ -292,7 +292,7 @@ openrac_add_test(movie_clock INCLUDES .)
 # Which lines for the launcher's Discord presence are said (game/common/program/presence_line.h).
 openrac_add_test(presence_line
   SOURCES tests/presence_line_test.cpp game/common/program/presence_line.cpp INCLUDES . game/common)
-# Which display lists one picture draws when the game's picture spans its sends
+# Which sends one picture goes on over when the game's picture spans its sends
 # (game/common/program/picture_lists.h).
 openrac_add_test(picture_lists INCLUDES .)
 # The split-screen views each moby is drawn in (game/common/frontend/view_mobys.h).

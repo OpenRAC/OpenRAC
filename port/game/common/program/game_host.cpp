@@ -354,10 +354,24 @@ void openrac_game_dma_send(gaddr channel, gaddr tag) {
             // The frame ends here only when no vertical blank was waited for since the last send,
             // and not inside a picture the game said spans its sends: that one ends at the blank the
             // game waits for. A blank here too would hold the game up a tick a send.
-            if (!g_vsync_since_kick && !g_picture_lists.send_within(g_chain)) {
-                openrac_game_vsync();
-                openrac_game_run_vsync_handlers();
-                openrac_game_tick_boundary();
+            if (!g_vsync_since_kick) {
+                // Inside such a picture the window copies the list sent before this one now: the
+                // game builds the next list in its buffer.
+                if (g_picture_lists.send_within()) {
+#ifdef OPENRAC_FRONTEND
+                    // Only the window draws the lists.
+                    if (g_window) {
+                        frontend::keep_sent_list(
+                            {runtime::Memory::get().base(), runtime::Memory::get().ram_size()},
+                            g_chain
+                        );
+                    }
+#endif
+                } else {
+                    openrac_game_vsync();
+                    openrac_game_run_vsync_handlers();
+                    openrac_game_tick_boundary();
+                }
             }
 
             // The frame's list. What goes to VIF0 (Going Commando's VU0 programs, which it sends in

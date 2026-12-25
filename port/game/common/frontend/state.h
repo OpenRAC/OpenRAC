@@ -615,6 +615,9 @@ struct State {
     // The producer retains the latest captured scene for interpolation; jobs share its immutable storage.
     std::shared_ptr<Kept> kept = std::make_shared<Kept>();
     std::optional<PreparedTick> prepared_tick;    // At most one owned next-frame CPU capture.
+    // The lists sent before the last one of a picture that spans its sends, as each was when it was
+    // sent (keep_sent_list); empty for a picture of one list.
+    TickDisplayList sent_lists;
     std::unique_ptr<RenderWorker> render_worker;  // Single-slot Vulkan world renderer, or none.
     std::shared_ptr<FramePresentation>
         pending_frame;  // Window-thread owned; worker writes its result.

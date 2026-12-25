@@ -181,12 +181,11 @@ struct TickPackets {
     std::vector<MarkedMobys> texture_mobys;
 };
 
-// Where capture_2d_path reads the 2D path: the chain the game sent (`chain`, after the lists
-// `earlier`), and the tick prepared ahead of it, if any (`prepared`).
+// Where capture_2d_path reads the 2D path: the chain the game sent (`chain`, after the lists kept in
+// State::sent_lists), and the tick prepared ahead of it, if any (`prepared`).
 struct ShownList {
-    std::uint32_t chain;                     // The chain the game sent.
-    std::span<const std::uint32_t> earlier;  // The lists sent before it this tick.
-    PreparedTick* prepared;                  // The tick prepared ahead, or none.
+    std::uint32_t chain;     // The chain the game sent.
+    PreparedTick* prepared;  // The tick prepared ahead, or none.
 };
 
 // Returns the range `var` names, N or N-M, read as std::strtoull reads each end; nothing when it is

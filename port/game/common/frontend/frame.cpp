@@ -562,10 +562,8 @@ bool follow_tick(const TickRead& tick) {
 }
 
 // Logs the tick for bring-up (OPENRAC_DEBUG, whose switch `tick` takes) and the mobys near the
-// hero, and returns its 2D path, read from `chain` after the lists `earlier`.
-TickPackets capture_tick_packets(
-    TickRead& tick, std::uint32_t chain, std::span<const std::uint32_t> earlier
-) {
+// hero, and returns its 2D path, read from `chain`.
+TickPackets capture_tick_packets(TickRead& tick, std::uint32_t chain) {
     // OPENRAC_DEBUG: the game's state each 100 frames, for bring-up.
     static const bool& debug =
         stats::probe("OPENRAC_DEBUG", "the game's state each 100 ticks, in the log");
@@ -580,10 +578,7 @@ TickPackets capture_tick_packets(
     log_mobys_near_hero(tick.ram, tick.state);
 
     return capture_2d_path(
-        tick.ram,
-        {chain, earlier, tick.prepared ? &*tick.prepared : nullptr},
-        tick.level,
-        tick.draws
+        tick.ram, {chain, tick.prepared ? &*tick.prepared : nullptr}, tick.level, tick.draws
     );
 }
 
@@ -753,14 +748,10 @@ void note_diagnostics(std::span<const std::uint8_t> ram, int level, const host::
     }
 }
 
-// Captures and decodes the display list (`chain`, after the lists `earlier`) of the program
-// `level` ahead of the tick, and poses its mobys, into `prepared`.
+// Captures and decodes the display list (`chain`) of the program `level` ahead of the tick, and
+// poses its mobys, into `prepared`.
 void prepare_scene(
-    std::span<const std::uint8_t> ram,
-    std::uint32_t chain,
-    std::span<const std::uint32_t> earlier,
-    int level,
-    PreparedTick& prepared
+    std::span<const std::uint8_t> ram, std::uint32_t chain, int level, PreparedTick& prepared
 ) {
     const bool world_ran = g->world_camera.has_value();
     const bool only_own_camera = !world_ran && !g->moby_cameras.empty();
@@ -771,8 +762,7 @@ void prepare_scene(
     const bool sent_chain = g->render.profile->sends_display_list();
     const auto root = sent_chain ? chain : g->render.profile->shown_chain(ram, level);
 
-    prepared.display_list =
-        capture_display_list(ram, root, sent_chain ? earlier : std::span<const std::uint32_t>{});
+    prepared.display_list = capture_display_list(ram, root, g->sent_lists);
 
     // Coverage reports and an unfinished view need the final commands at commit.
     if (!draw_coverage::armed() && g->recorder.prepare_capture()) {
@@ -795,9 +785,21 @@ void prepare_scene(
 
 }  // namespace
 
-bool prepare_frame(
-    std::span<const std::uint8_t> ram, std::uint32_t chain, std::span<const std::uint32_t> earlier
-) try {
+void keep_sent_list(std::span<const std::uint8_t> ram, std::uint32_t chain) {
+    // No window was opened, or the game's lists are not the ones it sends.
+    if (g && g->render.profile != nullptr && g->render.profile->sends_display_list()) {
+        g->sent_lists = capture_display_list(ram, chain, std::move(g->sent_lists));
+    }
+}
+
+void forget_sent_lists() {
+    // No window was opened: nothing was kept.
+    if (g) {
+        g->sent_lists = {};
+    }
+}
+
+bool prepare_frame(std::span<const std::uint8_t> ram, std::uint32_t chain) try {
     const profiling::Zone trace("Prepare next scene");
 
     // A preparation belongs to the tick and lists that produced it.
@@ -831,7 +833,7 @@ bool prepare_frame(
     prepared.level = g->loaded;
     prepared.state = g->render.profile->read_state(ram, level);
     note_diagnostics(ram, level, prepared.state);
-    prepare_scene(ram, chain, earlier, level, prepared);
+    prepare_scene(ram, chain, level, prepared);
 
     prepared.seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
@@ -847,12 +849,7 @@ bool prepare_frame(
     return false;
 }
 
-bool frame(
-    std::span<const std::uint8_t> ram,
-    std::uint32_t chain,
-    std::span<const std::uint32_t> earlier,
-    std::uint32_t draws
-) {
+bool frame(std::span<const std::uint8_t> ram, std::uint32_t chain, std::uint32_t draws) {
     const profiling::Zone trace("Capture tick");
 
     // No window was opened (a headless run): the tick goes on without a picture.
@@ -907,7 +904,7 @@ bool frame(
         return false;
     }
 
-    TickPackets packets = capture_tick_packets(tick, chain, earlier);
+    TickPackets packets = capture_tick_packets(tick, chain);
 
     // A tick that draws no picture ends here.
     if (skip_tick(tick, packets)) {

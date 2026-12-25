@@ -1073,6 +1073,11 @@ openrac_add_test(mod_media SOURCES tests/mod_media_test.cpp game/common/frontend
 # The display list stream (frontend/list_stream.cpp): the image and tick records it writes.
 openrac_add_test(list_stream SOURCES tests/list_stream_test.cpp
                  game/common/frontend/list_stream.cpp INCLUDES . LIBS openrac_common)
+# A picture's display lists (frontend/display_list.cpp): each kept as it was sent.
+openrac_add_test(display_list SOURCES tests/display_list_test.cpp
+                 game/common/frontend/display_list.cpp game/common/frontend/draw_coverage.cpp
+                 INCLUDES . game/common game/common/include runtime/include ../sdk/include
+                 LIBS openrac_renderer openrac_sdl3)
 # The draw coverage counts (frontend/draw_coverage.cpp): the JSON file they are written to.
 openrac_add_test(draw_coverage SOURCES tests/draw_coverage_test.cpp
                  game/common/frontend/draw_coverage.cpp INCLUDES . LIBS openrac_common)

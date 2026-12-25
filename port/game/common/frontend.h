@@ -240,19 +240,20 @@ void particle(
 );
 
 // `draws`: the layers the game's renderers drew this frame (bit n = renderer::Bucket n; all bits
-// when the game does not report them). Called after the previous render has been drained.
-bool frame(
-    std::span<const std::uint8_t> ram,
-    std::uint32_t chain,
-    std::span<const std::uint32_t> earlier,
-    std::uint32_t draws
-);
+// when the game does not report them). `chain`: the list the game sent last, drawn after those kept
+// since the last picture. Called after the previous render has been drained.
+bool frame(std::span<const std::uint8_t> ram, std::uint32_t chain, std::uint32_t draws);
+
+// Copies the list at `chain` out of `ram` after those kept before it, for the picture whose last
+// list the game has still to send (program/picture_lists.h). Game thread.
+void keep_sent_list(std::span<const std::uint8_t> ram, std::uint32_t chain);
+
+// Drops the lists keep_sent_list kept, once their picture is drawn or left out. Game thread.
+void forget_sent_lists();
 
 // Captures the next tick's CPU scene and decodes its display list while an earlier Vulkan job runs.
 // The game thread calls this with stable RAM before finish_render(); false on capture failure.
-[[nodiscard]] bool prepare_frame(
-    std::span<const std::uint8_t> ram, std::uint32_t chain, std::span<const std::uint32_t> earlier
-);
+[[nodiscard]] bool prepare_frame(std::span<const std::uint8_t> ram, std::uint32_t chain);
 
 // Completes a pending render and presents it on the window thread. False on render failure.
 [[nodiscard]] bool finish_render();

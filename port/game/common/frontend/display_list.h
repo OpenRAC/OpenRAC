@@ -15,12 +15,12 @@
 
 namespace openrac::frontend {
 
-// Copies the lists at `earlier` (sent before this tick's, program/picture_lists.h) and then the one
-// at `chain` out of `ram` into one VIF stream, with each DMA tag's address and offset. The chain is
+// Copies the list at `chain` out of `ram` onto the end of `earlier` (the picture's lists sent before
+// it, State::sent_lists), as one VIF stream with each DMA tag's address and offset. The chain is
 // followed as the DMA controller follows a source chain (the tag's upper half goes to VIF, as the
 // game's lists are sent with TTE).
 TickDisplayList capture_display_list(
-    std::span<const std::uint8_t> ram, std::uint32_t chain, std::span<const std::uint32_t> earlier
+    std::span<const std::uint8_t> ram, std::uint32_t chain, TickDisplayList earlier
 );
 
 // Walks the captured `list` into `decoded`: the 2D path's length, the effect strips, their images and
