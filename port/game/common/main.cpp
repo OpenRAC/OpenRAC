@@ -599,10 +599,12 @@ void load_mods() {
         host.overrides.emplace_back(map.id, map.name);
     }
 
+#ifdef OPENRAC_FRONTEND
     // Enhanced graphics is a mod to online play too: a login asks the player to turn it off.
     if (renderer::enhanced_rendering_enabled()) {
         host.overrides.emplace_back("enhanced-graphics", "Enhanced graphics");
     }
+#endif
 
     host.loaded_level = openrac_game_loaded_overlay;
     host.pad_hook = &openrac_game_pad_report_hook;
