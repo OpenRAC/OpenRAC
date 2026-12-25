@@ -3180,6 +3180,12 @@ class Unit:
         m = re.fullmatch(r"D_L\d\d_([0-9A-Fa-f]{8})", symbol or "")
         return m is None or int(m.group(1), 16) == address
 
+    def _is_folded_wrapper(self) -> bool:
+        """Whether this function is a wrapper (64 bytes or less) of hostgen.json "folded_wrappers",
+        whose level copies call different functions (asmc.py's _folded_wrapper_call)."""
+        size = getattr(self.program, "sizes", {}).get(self.fn.code) if self.fn is not None else None
+        return bool(size) and size <= 64 and self.fn.code in getattr(self.program, "folded_wrappers", ())
+
     def _folded_wrapper_callee(self, sym: str) -> tuple[int, int, int, int] | None:
         """For a call from level code to a wrapper of hostgen.json "folded_wrappers": the level the
         caller is written for, its place there, its size, and the wrapper's place there."""
@@ -3524,6 +3530,10 @@ class Unit:
                     family[parent] = family_k + 1
                 places = self._folded_places(sym)
                 copy = self._small_folded()
+                if copy is None and self._is_folded_wrapper():
+                    # One copy a level, but the copies call different functions: rac3's pause menu
+                    # WEAPONS button on Marcadia ran Veldin's copy, which leaves the menu.
+                    copy = self._copy_places()
                 if copy is None and not places:
                     # A larger level function the catalogue placed twice in one program: its copies
                     # are the same instructions, and may call different functions all the same.

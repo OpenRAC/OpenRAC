@@ -4342,6 +4342,28 @@ class Places(unittest.TestCase):
             self.assertIn("openrac_code_in_copy(1, 0x004C4000u, 96u, openrac_self_, 0x00516000u)", text)
             self.assertNotIn("game_plain__in_", text)
 
+    def test_a_folded_wrapper_with_one_copy_a_level_calls_its_copys_own_callee(self):
+        # rac3's func_L01_004838A0 leaves the pause menu on Veldin, but its place on Marcadia opens
+        # the weapon page: called as the C names it, choosing WEAPONS there closed the menu.
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "wrappers.tsv").write_text(
+                "func_L01_004838A0\tfunc_L01_0047EBE0\t01\t004838A0\t2\t-\t-\n"
+                "func_L01_004838A0\tfunc_L01_00486980\t04\t0048EC48\t2\t-\t-\n")
+            out = self.generate(Path(tmp),
+                "extern int func_L01_0047EBE0(void);\n"
+                "extern int func_L01_00517748(int);\n"
+                "void func_L01_004838A0(void) { func_L01_00517748(func_L01_0047EBE0()); }\n"
+                "void func_L01_004838C8(void) { func_L01_00517748(func_L01_0047EBE0()); }\n",
+                "func_L01_0047EBE0\tshared\t100\tfa\t2\t01:0047EBE0,04:0048A000\n"
+                "func_L01_00517748\tshared\t100\tfb\t2\t01:00517748,04:00530000\n"
+                "func_L01_004838A0\tshared\t36\tfc\t2\t01:004838A0,04:0048EC48\n"
+                "func_L01_004838C8\tshared\t48\tfd\t2\t01:004838C8,04:00493160\n",
+                {"relocate": [0x15F000, 0x600000], "folded_wrappers": "wrappers.tsv"})
+            text = (out / "a.c").read_text()
+            for callee in ("0x0047EBE0u", "0x00517748u"):
+                self.assertIn(f"openrac_call_in_copy(1, 0x004838A0u, 36u, openrac_self_, {callee})", text)
+            self.assertNotIn("openrac_call_in_copy(1, 0x004838C8u", text)      # not a folded wrapper
+
     def test_a_larger_function_placed_twice_in_a_level_calls_its_copys_own_callee(self):
         # rac1's func_L02_002D75F8 (76 bytes) is two of Eudora's circular saw hooks: 04:002C53B0
         # calls the grab (func_L00_002DCDA8 there), 04:002C5400 the placing. Each copy's call goes
