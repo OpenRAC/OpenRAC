@@ -184,7 +184,7 @@ void draw_control(Front& front, const ScreenSpec& page, const ListRow& row, cons
             const Area line = ui.option_row(row.area, item.label, row.item);
             front.paint().text(
                 line,
-                now.text.empty() ? std::string_view("None") : std::string_view(now.text),
+                now.text.empty() ? std::string_view(say("None")) : std::string_view(now.text),
                 kBodyText,
                 now.text.empty()   ? theme::kMuted
                 : row.item.focused ? theme::kBright
@@ -196,8 +196,10 @@ void draw_control(Front& front, const ScreenSpec& page, const ListRow& row, cons
                 front.ask(
                     item.label,
                     (item.help.empty() ? std::string() : item.help + "\n")
-                        + "This goes to the server. Never type a password or your recovery words "
-                          "here.",
+                        + say(
+                            "This goes to the server. Never type a password or your recovery "
+                            "words here."
+                        ),
                     make_command(page, item, 0),
                     false,
                     item.most,
@@ -302,7 +304,7 @@ void draw_server_page(Front& front, Area body, int index) {
         );
     }
 
-    ui.hints({{PRESS_ACCEPT, "SELECT"}, {PRESS_BACK, "BACK"}});
+    ui.hints({{PRESS_ACCEPT, say("SELECT")}, {PRESS_BACK, say("BACK")}});
     front.run(action, chosen);
 }
 

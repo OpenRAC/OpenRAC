@@ -46,41 +46,44 @@ void draw_game(Front& front, Area area) {
 
     paint.text(
         box.cut_top(17.0f),
-        std::string(match.map_name) + ", " + match.mode_name + ", " + minutes_text(match.minutes),
+        std::string(match.map_name) + ", " + match.mode_name,
         kBodyText,
         theme::kGold
     );
 
-    const std::string voice = match.voice[0] != 0 ? std::string("Voice: ") + match.voice : "";
+    // The host and the voice chat share a line, which leaves the rules two. The host's name is worth
+    // more than how the voice chat is set.
+    const Area last = box.cut_bottom(15.0f);
+    const std::string host = say("Host: {0}", match.host_name);
+    const std::string voice = match.voice[0] != 0 ? say("Voice: {0}", match.voice) : std::string();
+    const float both = paint.width(host, kSmallText) + theme::kPad + paint.width(voice, kSmallText);
+    paint.text(last, host, kSmallText, theme::kMuted);
 
-    if (match.rules[0] != 0 && box.h >= 14.0f) {
-        paint.text(box.cut_top(15.0f), match.rules, kSmallText, theme::kMuted);
+    if (both <= last.w) {
+        paint.text(last, voice, kSmallText, theme::kMuted, Align::RIGHT);
     }
+
     if (state.voice_trouble[0] != 0 && box.h >= 14.0f) {
-        Area line = box.cut_top(15.0f);
+        Area line = box.cut_bottom(15.0f);
         paint.icon(Icon::MICROPHONE_OFF, line.cut_left(15.0f), 11.0f, theme::kWarning);
         paint.text(line, state.voice_trouble, kSmallText, theme::kWarning);
-    } else if (!voice.empty() && box.h >= 14.0f) {
-        paint.text(box.cut_top(15.0f), voice, kSmallText, theme::kMuted);
     }
 
-    if (box.h >= 14.0f) {
-        paint.text(
-            box.cut_top(15.0f), "Host: " + std::string(match.host_name), kSmallText, theme::kMuted
-        );
-    }
+    const std::string rules =
+        minutes_text(match.minutes) + (match.rules[0] != 0 ? ", " : "") + match.rules;
+    paint.wrapped(box, rules, kSmallText, theme::kMuted, 15.0f);
 
     // The host starts; everyone else says they are ready.
     const bool ready = has(state.me, OPENRAC_FRONT_READY);
 
     if (match.host != 0) {
-        ui.focus_first(make_id("START GAME"));
+        ui.focus_first(make_id(say("START GAME")));
 
-        if (ui.command(commands.row(), "START GAME", match.can_start != 0)) {
+        if (ui.command(commands.row(), say("START GAME"), match.can_start != 0)) {
             front.send(OPENRAC_FRONT_DO_START);
         }
     } else {
-        const char* label = ready ? "NOT READY" : "READY";
+        const char* label = say(ready ? "NOT READY" : "READY");
         ui.focus_first(make_id(label));
 
         if (ui.command(
@@ -89,14 +92,14 @@ void draw_game(Front& front, Area area) {
             front.send(OPENRAC_FRONT_DO_READY);
         }
     }
-    if (ui.command(commands.row(), "INVITE PLAYER", state.social != 0)) {
+    if (ui.command(commands.row(), say("INVITE PLAYER"), state.social != 0)) {
         front.show(Popup::INVITE);
     }
-    if (ui.command(commands.row(), "TEAM AND SKIN")) {
+    if (ui.command(commands.row(), say("TEAM AND SKIN"))) {
         front.memory().person_seat = 0;
         front.show(Popup::PICKER);
     }
-    if (ui.command(commands.row(), "LEAVE GAME")) {
+    if (ui.command(commands.row(), say("LEAVE GAME"))) {
         front.back();
     }
 }
@@ -109,7 +112,7 @@ void draw_seat(
 
     if (person == nullptr) {
         line.cut_left(20.0f);
-        paint.text(line, "Open slot", kBodyText, theme::kMuted.faded(0.7f));
+        paint.text(line, say("Open slot"), kBodyText, theme::kMuted.faded(0.7f));
         return;
     }
 
@@ -165,14 +168,14 @@ void draw_footer(Front& front, Area line) {
         const float pulse =
             0.7f + 0.3f * static_cast<float>(std::cos(std::fmod(ui.time(), 1.0) * 6.2832));
         const std::string text = match.countdown > 0
-                                     ? "STARTS IN " + std::to_string(match.countdown)
-                                     : std::string("STARTING");
+                                     ? say("STARTS IN {0}", std::to_string(match.countdown))
+                                     : std::string(say("STARTING"));
         paint.fill(line, theme::kBar.faded(0.4f * pulse));
         paint.text(line, text, kHeadingText, theme::kBright, Align::CENTRE);
         return;
     }
 
-    const std::string ready = "READY " + of_text(match.ready, match.players);
+    const std::string ready = say("READY {0}", of_text(match.ready, match.players));
     const bool all = match.players > 0 && match.ready >= match.players;
     line.cut_left(
         paint.text(line.inset(3.0f, 0.0f), ready, kHeadingText, all ? theme::kFriend : theme::kGold)
@@ -182,10 +185,10 @@ void draw_footer(Front& front, Area line) {
     // At 4:3 the newest line of talk stands here, with the way to the rest.
     if (!front.wide()) {
         const Item open = ui.item(make_id("open talk"), line);
-        const float wide = paint.width("CHAT", kHeadingText);
+        const float wide = paint.width(say("CHAT"), kHeadingText);
         paint.text(
             line.cut_right(wide + 3.0f),
-            "CHAT",
+            say("CHAT"),
             kHeadingText,
             open.focused ? theme::kBright : theme::kGold
         );
@@ -209,10 +212,10 @@ void draw_footer(Front& front, Area line) {
     }
 
     // What the room waits for.
-    const char* wait = match.players < 2 ? "Waiting for players"
-                       : !all            ? "Waiting for everyone to be ready"
-                       : match.host != 0 ? "Everyone is ready"
-                                         : "Waiting for the host to start";
+    const char* wait = match.players < 2 ? say("Waiting for players")
+                       : !all            ? say("Waiting for everyone to be ready")
+                       : match.host != 0 ? say("Everyone is ready")
+                                         : say("Waiting for the host to start");
     paint.text(line.inset(3.0f, 0.0f), wait, kSmallText, theme::kMuted, Align::RIGHT);
 }
 
@@ -236,7 +239,10 @@ void draw_staging(Front& front, Area body) {
         Area talk = body.cut_right(236.0f);
         body.cut_right(theme::kGap);
         talk = draw_heading(
-            ui, draw_box(ui, talk), "CHAT", front.memory().team_chat ? "Your team" : "Everyone"
+            ui,
+            draw_box(ui, talk),
+            say("CHAT"),
+            front.memory().team_chat ? say("Your team") : say("Everyone")
         );
         const Area entry = talk.cut_bottom(23.0f);
         talk.cut_bottom(4.0f);
@@ -246,8 +252,8 @@ void draw_staging(Front& front, Area body) {
 
     // ---- The players ----
 
-    const Columns columns = wide ? Columns{22.0f, 104.0f, 54.0f, 44.0f, 36.0f}
-                                 : Columns{24.0f, 108.0f, 54.0f, 46.0f, 40.0f};
+    const Columns columns = wide ? Columns{22.0f, 98.0f, 72.0f, 44.0f, 36.0f}
+                                 : Columns{24.0f, 100.0f, 72.0f, 46.0f, 40.0f};
     Area table = draw_box(ui, body);
     draw_footer(front, table.cut_bottom(23.0f));
     table.cut_bottom(3.0f);
@@ -255,9 +261,23 @@ void draw_staging(Front& front, Area body) {
     const Area rows = draw_heading(ui, table, "");
     head.cut_right(columns.ready);
     constexpr TextStyle kColumn{Font::WIDE, 13.0f};
-    paint.text(head.cut_right(columns.skin), "SKIN", kColumn, theme::kGold, Align::CENTRE);
-    paint.text(head.cut_right(columns.team), "TEAM", kColumn, theme::kGold, Align::CENTRE);
-    paint.text(head, "PLAYERS " + of_text(match.players, match.most), kHeadingText, theme::kGold);
+    paint.text(
+        head.cut_right(columns.skin).inset(3.0f, 0.0f),
+        say("SKIN"),
+        kColumn,
+        theme::kGold,
+        Align::CENTRE
+    );
+    paint.text(
+        head.cut_right(columns.team).inset(3.0f, 0.0f),
+        say("TEAM"),
+        kColumn,
+        theme::kGold,
+        Align::CENTRE
+    );
+    paint.text(
+        head, say("PLAYERS {0}", of_text(match.players, match.most)), kHeadingText, theme::kGold
+    );
 
     ListSpec spec;
     spec.name = "seats";
@@ -315,16 +335,16 @@ void draw_staging(Front& front, Area body) {
         }
     }
 
-    const char* choose = selected == nullptr                  ? "SELECT"
-                         : has(*selected, OPENRAC_FRONT_SELF) ? "EDIT"
-                                                              : "OPEN CARD";
+    const char* choose = selected == nullptr                  ? say("SELECT")
+                         : has(*selected, OPENRAC_FRONT_SELF) ? say("EDIT")
+                                                              : say("OPEN CARD");
     // At 4:3 the longer words do not fit beside QUICK CHAT.
     const char* unready = wide ? "NOT READY" : "UNREADY";
     ui.hints(
         {{PRESS_ACCEPT, choose},
-         {PRESS_CIRCLE, ready ? unready : "READY", match.can_ready != 0},
-         {PRESS_SQUARE, "QUICK CHAT"},
-         {PRESS_BACK, "LEAVE"}}
+         {PRESS_CIRCLE, say(ready ? unready : "READY"), match.can_ready != 0},
+         {PRESS_SQUARE, say("QUICK CHAT")},
+         {PRESS_BACK, say("LEAVE")}}
     );
 }
 
@@ -334,7 +354,7 @@ void draw_picker_popup(Front& front) {
     Ui& ui = front.ui();
     Painter& paint = front.paint();
     const bool teams = state.match.team_play != 0 && state.match.teams > 1;
-    Area area = begin_popup(front, "picker", 400.0f, teams ? 306.0f : 270.0f, "TEAM AND SKIN");
+    Area area = begin_popup(front, "picker", 400.0f, teams ? 306.0f : 270.0f, say("TEAM AND SKIN"));
 
     // The own row of this seat says what is worn now.
     const openrac_front_person* own = &state.me;
@@ -397,7 +417,7 @@ void draw_picker_popup(Front& front) {
     spec.key = [&state](int n) {
         return static_cast<std::uint64_t>(state.skin_ids[n]) + 1;
     };
-    spec.empty = "No skin to choose here";
+    spec.empty = say("No skin to choose here");
     const ListResult result = ui.list(area, spec, [&](const ListRow& row) {
         const bool worn = state.skin_ids[row.index] == own->skin;
         Area line = row.area.inset(theme::kPad * 0.5f, 0.0f);
@@ -420,7 +440,7 @@ void draw_picker_popup(Front& front) {
         front.send(OPENRAC_FRONT_DO_SKIN, seat, state.skin_ids[result.chosen]);
     }
 
-    ui.hints({{PRESS_ACCEPT, "WEAR"}, {PRESS_BACK, "DONE"}});
+    ui.hints({{PRESS_ACCEPT, say("WEAR")}, {PRESS_BACK, say("DONE")}});
 
     if (ui.take(PRESS_BACK)) {
         ui.sound(SOUND_BACK);

@@ -18,7 +18,7 @@ constexpr int kWeaponColumns = 2;
 void draw_terms(Front& front, const Area& area) {
     const openrac_front_state& state = front.state();
     Painter& paint = front.paint();
-    Area box = draw_heading(front.ui(), draw_box(front.ui(), area), "RULES");
+    Area box = draw_heading(front.ui(), draw_box(front.ui(), area), say("RULES"));
 
     for (int n = 0; n < state.term_count && box.h >= theme::kRow; ++n) {
         const openrac_front_fact& term = state.terms[n];
@@ -42,7 +42,7 @@ void draw_terms(Front& front, const Area& area) {
 void draw_weapons(Front& front, const Area& area) {
     const openrac_front_state& state = front.state();
     Painter& paint = front.paint();
-    const Area box = draw_heading(front.ui(), draw_box(front.ui(), area), "WEAPONS");
+    const Area box = draw_heading(front.ui(), draw_box(front.ui(), area), say("WEAPONS"));
     const int rows = (state.weapon_count + kWeaponColumns - 1) / kWeaponColumns;
 
     if (rows == 0) {
@@ -73,7 +73,7 @@ void draw_weapons(Front& front, const Area& area) {
 void draw_players(Front& front, const Area& area) {
     const openrac_front_state& state = front.state();
     Painter& paint = front.paint();
-    Area box = draw_heading(front.ui(), draw_box(front.ui(), area), "PLAYERS");
+    Area box = draw_heading(front.ui(), draw_box(front.ui(), area), say("PLAYERS"));
     const float high =
         std::min(theme::kRow, box.h / static_cast<float>(std::max(state.people_count, 1)));
 
@@ -111,7 +111,7 @@ void draw_loading(Front& front, Area body) {
     const Area picture = top.cut_left(wide ? 330.0f : 220.0f);
     top.cut_left(theme::kGap);
     draw_map_photo(front, picture, state.match.map_name, state.match.mode_name);
-    const Area goal = draw_heading(ui, draw_box(ui, top), "GOAL");
+    const Area goal = draw_heading(ui, draw_box(ui, top), say("GOAL"));
     paint.wrapped(
         Area{goal.x, goal.y + 6.0f, goal.w, goal.h - 6.0f}.inset(theme::kPad * 0.5f, 0.0f),
         state.goal,

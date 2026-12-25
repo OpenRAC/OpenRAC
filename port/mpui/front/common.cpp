@@ -72,10 +72,10 @@ std::string describe_card(const openrac_front_person& person) {
     };
 
     if (person.platform == OPENRAC_FRONT_HIDDEN_CARD) {
-        return "Card hidden";
+        return say("Card hidden");
     }
     if (person.platform == OPENRAC_FRONT_NO_CARD) {
-        return "Device not known";
+        return say("Device not known");
     }
 
     const auto platform = static_cast<std::size_t>(person.platform);
@@ -84,7 +84,7 @@ std::string describe_card(const openrac_front_person& person) {
 
     if (input < kInputs.size()) {
         out += ", ";
-        out += kInputs[input];
+        out += say(kInputs[input]);
     }
 
     return out;
@@ -220,7 +220,7 @@ void draw_team(Front& front, Point centre, int team, float size) {
 }
 
 std::string_view team_name(const openrac_front_state& state, int team) {
-    static constexpr std::array<std::string_view, 8> kNames{
+    static constexpr std::array<const char*, 8> kNames{
         "Blue", "Red", "Green", "Orange", "Yellow", "Purple", "Aqua", "Pink"
     };
 
@@ -230,7 +230,8 @@ std::string_view team_name(const openrac_front_state& state, int team) {
 
     const char* given = state.match.team_names[team];
 
-    return given[0] != 0 ? std::string_view(given) : kNames[static_cast<std::size_t>(team)];
+    return given[0] != 0 ? std::string_view(given)
+                         : std::string_view(say(kNames[static_cast<std::size_t>(team)]));
 }
 
 void draw_sliding(
@@ -273,11 +274,7 @@ void copy_text(char* out, std::size_t size, std::string_view text) {
 }
 
 std::string capitals(std::string text) {
-    for (char& each : text) {
-        if (each >= 'a' && each <= 'z') {
-            each = static_cast<char>(each - 'a' + 'A');
-        }
-    }
+    openrac_to_capitals(text.data());
 
     return text;
 }
@@ -292,7 +289,8 @@ std::string of_text(int count, int most) {
 }
 
 std::string minutes_text(int minutes) {
-    return minutes > 0 ? std::to_string(minutes) + " min" : std::string("No time limit");
+    return minutes > 0 ? say("{0} min", std::to_string(minutes))
+                       : std::string(say("No time limit"));
 }
 
 // ---- Chat ----
@@ -319,11 +317,11 @@ void draw_chat_lines(Front& front, const Area& area, std::string_view name) {
         std::string sender = system ? std::string() : std::string(line.name);
 
         if (line.kind == OPENRAC_FRONT_LINE_WHISPER) {
-            sender += " whispers";
+            sender = say("{0} whispers", sender);
         } else if (line.kind == OPENRAC_FRONT_LINE_WHISPER_SENT) {
-            sender = "To " + sender;
+            sender = say("To {0}", sender);
         } else if (line.kind == OPENRAC_FRONT_LINE_TEAM) {
-            sender = "[Team] " + sender;
+            sender = say("[Team] {0}", sender);
         }
         if (!sender.empty()) {
             sender += ':';
@@ -364,7 +362,9 @@ void draw_chat_lines(Front& front, const Area& area, std::string_view name) {
     const float shift = ui.glide(make_id(name, 1), memory.chat_scroll, theme::kEase);
 
     if (printed.empty()) {
-        paint.text(area, "No messages yet", kSmallText, theme::kMuted.faded(0.8f), Align::CENTRE);
+        paint.text(
+            area, say("No messages yet"), kSmallText, theme::kMuted.faded(0.8f), Align::CENTRE
+        );
     }
 
     paint.clip(area);
@@ -432,11 +432,11 @@ void draw_chat_entry(Front& front, const Area& area, std::string_view name) {
     line.cut_right(4.0f);
 
     if (front.state().can_chat == 0) {
-        front.paint().text(area, "Chat is off on this server", kSmallText, theme::kMuted);
+        front.paint().text(area, say("Chat is off on this server"), kSmallText, theme::kMuted);
         return;
     }
 
-    bool done = ui.text_field(line, name, memory.draft, "Say something...", kChatMost);
+    bool done = ui.text_field(line, name, memory.draft, say("Say something..."), kChatMost);
     const Item button = ui.item(make_id(name, 2), send, !memory.draft.empty());
     front.paint().icon(
         Icon::SEND,
@@ -507,7 +507,7 @@ OptionsResult draw_options(
         const auto at = static_cast<std::size_t>(n);
         return at < shown.size() && shown[at]->kind == OPENRAC_FRONT_OPTION_HEADING;
     };
-    spec.empty = "Nothing to set here now";
+    spec.empty = say("Nothing to set here now");
     const auto send = [&front, step](const openrac_front_option& option, int value, float share) {
         openrac_front_command command{};
         command.kind = step;
@@ -573,7 +573,7 @@ OptionsResult draw_options(
                                                    : theme::kGold;
                 paint.text(
                     line,
-                    option.value[0] != 0 ? option.value : "None",
+                    option.value[0] != 0 ? option.value : say("None"),
                     kBodyText,
                     option.value[0] != 0 ? tone : theme::kMuted,
                     Align::RIGHT
@@ -639,13 +639,51 @@ Area cut_tabs(Ui& ui, Area& body) {
     return inside;
 }
 
+void draw_pair(
+    Front& front,
+    Area& box,
+    const std::string& first,
+    const std::string& second,
+    TextStyle style,
+    Colour colour,
+    float pitch
+) {
+    Painter& paint = front.paint();
+    const std::string both = first + (second.empty() ? "" : ", ") + second;
+
+    // As much narrower as a line still reads well, else on two lines.
+    if (second.empty() || paint.width(both, style) * 0.85f <= box.w) {
+        paint.text(box.cut_top(pitch), both, style, colour);
+        return;
+    }
+
+    paint.text(box.cut_top(pitch), first, style, colour);
+    box.cut_top(paint.wrapped({box.x, box.y, box.w, 3.0f * pitch}, second, style, colour, pitch));
+}
+
+std::string place_text(Front& front, std::string_view where, float width) {
+    const bool fits = front.paint().width(where, kBodyText) * 0.7f <= width;
+
+    return std::string(fits ? where : where.substr(0, where.find(", ")));
+}
+
 void draw_map_photo(Front& front, const Area& area, std::string_view map, std::string_view mode) {
     Painter& paint = front.paint();
     draw_framed_picture(front, area, front.state().map_picture);
     const Area band{area.x + 1.0f, area.bottom() - 24.0f, area.w - 2.0f, 23.0f};
     paint.fill_down(band, theme::kScrim.with_alpha(0.0f), theme::kScrim.with_alpha(0.85f));
-    paint.text(band.inset(7.0f, 0.0f), map, kNameText, theme::kBright);
-    paint.text(band.inset(7.0f, 0.0f), mode, kBodyText, theme::kGold, Align::RIGHT);
+    Area line = band.inset(7.0f, 0.0f);
+
+    // Two long names stand one over the other.
+    if (paint.width(map, kNameText) + paint.width(mode, kBodyText) + theme::kPad > line.w) {
+        paint.text(line, mode, kBodyText, theme::kGold);
+        line.y -= 17.0f;
+        paint.text(line, map, kNameText, theme::kBright);
+        return;
+    }
+
+    paint.text(line, map, kNameText, theme::kBright);
+    paint.text(line, mode, kBodyText, theme::kGold, Align::RIGHT);
 }
 
 void draw_framed_picture(Front& front, const Area& area, int picture) {

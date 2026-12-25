@@ -13,6 +13,7 @@
 #include <string_view>
 
 #include "mpui/front/front.h"
+#include "mpui/front/words.h"
 
 namespace openrac::mpui::front {
 
@@ -103,6 +104,22 @@ Area begin_popup(
 // Draws the box for a screen's tabs along the top of `body` and takes it, with the gap under it, off
 // `body`. Returns the area inside.
 Area cut_tabs(Ui& ui, Area& body);
+
+// Draws "`first`, `second`" as the next text of `box`, on up to four lines `pitch` apart when one
+// has no room, and takes the lines off `box`.
+void draw_pair(
+    Front& front,
+    Area& box,
+    const std::string& first,
+    const std::string& second,
+    TextStyle style,
+    Colour colour,
+    float pitch
+);
+
+// Returns where a player is ("Bakisi Isles, Siege"), or only its first part when `width` has no room
+// for all of it.
+std::string place_text(Front& front, std::string_view where, float width);
 
 // Draws the photo of the state's map in a frame, its name and the mode over a shade at its foot.
 void draw_map_photo(Front& front, const Area& area, std::string_view map, std::string_view mode);

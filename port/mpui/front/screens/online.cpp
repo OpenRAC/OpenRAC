@@ -40,10 +40,6 @@ constexpr std::string_view kAfterPages = "servers";
 // What the menu leaves of its column for the help under it.
 constexpr float kHelpRoom = 88.0f;
 
-std::string plural(int count, std::string_view one, std::string_view many) {
-    return std::to_string(count) + ' ' + std::string(count == 1 ? one : many);
-}
-
 // What the help box says about the command under the selection.
 std::string help_text(const openrac_front_state& state, int command) {
     const openrac_front_link& link = state.link;
@@ -51,43 +47,46 @@ std::string help_text(const openrac_front_state& state, int command) {
     switch (command) {
         case 0:
             return state.quick_search != 0
-                       ? "Looking for a game that suits you. Choose it again to stop."
-                       : "Join a game right away. Quick Match picks the best open game for you, or "
-                         "starts one when there is none.";
+                       ? say("Looking for a game that suits you. Choose it again to stop.")
+                       : say("Join a game right away. Quick Match picks the best open game for "
+                             "you, or starts one when there is none.");
         case 1: {
             const int open = std::max(link.games, state.game_count);
 
             if (open <= 0) {
-                return "Browse the open games and join one. No game is open now: create the first.";
+                return say(
+                    "Browse the open games and join one. No game is open now: create the first."
+                );
             }
 
-            std::string out = "Browse the open games and join one. "
-                              + plural(open, "game is", "games are") + " open";
-            return out
+            return std::string(say("Browse the open games and join one.")) + ' '
+                   + say_count(open, "{0} game is open", "{0} games are open")
                    + (link.friend_games > 0
-                          ? ", " + std::to_string(link.friend_games) + " of them with friends."
+                          ? say(", {0} of them with friends.", std::to_string(link.friend_games))
                           : std::string("."));
         }
         case 2:
-            return "Set up a game your way: map, mode, weapons and who may join.";
+            return say("Set up a game your way: map, mode, weapons and who may join.");
         case 3:
-            return "Chat and talk with everyone on this server"
+            return std::string(say("Chat and talk with everyone on this server."))
                    + (link.players > 0
-                          ? ". " + plural(link.players, "player is", "players are") + " here."
-                          : std::string("."));
+                          ? ' '
+                                + say_count(
+                                    link.players, "{0} player is here.", "{0} players are here."
+                                )
+                          : std::string());
         case 4:
-            return "See where your friends are, follow them into a game, and answer requests.";
+            return say("See where your friends are, follow them into a game, and answer requests.");
         case 5:
             return state.clan_name[0] != 0
-                       ? std::string(state.clan_name)
-                             + ": members, invitations and the clan's message."
-                       : std::string("Start a clan, or join one with an invitation.");
+                       ? say("{0}: members, invitations and the clan's message.", state.clan_name)
+                       : std::string(say("Start a clan, or join one with an invitation."));
         case 6:
-            return "Your record in every mode, and the ranking.";
+            return say("Your record in every mode, and the ranking.");
         case 7:
-            return "Choose another server. You are on " + std::string(link.server) + ".";
+            return say("Choose another server. You are on {0}.", link.server);
         default:
-            return "Voice, chat, privacy and how games on this computer are shared.";
+            return say("Voice, chat, privacy and how games on this computer are shared.");
     }
 }
 
@@ -121,15 +120,15 @@ void draw_me(Front& front, const Area& area) {
     front.paint().text(top, me.name, kNameText, theme::kBright);
 
     std::string facts =
-        me.rank > 0 ? "Rank " + std::to_string(me.rank) : std::string("Not ranked yet");
+        me.rank > 0 ? say("Rank {0}", std::to_string(me.rank)) : say("Not ranked yet");
 
     if ((me.flags & OPENRAC_FRONT_GUEST) != 0) {
-        facts = "Guest, not ranked";
+        facts = say("Guest, not ranked");
     } else if (me.wins >= 0) {
-        facts += "    Wins " + std::to_string(me.wins);
+        facts += "    " + say("Wins {0}", std::to_string(me.wins));
     }
     if (me.clan[0] != 0) {
-        facts += "    Clan " + std::string(me.clan);
+        facts += "    " + say("Clan {0}", me.clan);
     }
 
     front.paint().text(inside, facts, kSmallText, theme::kGold);
@@ -158,7 +157,12 @@ void draw_friend(Front& front, const ListRow& row, const openrac_front_person& p
         name_colour(person.flags, row.item.focused)
     );
     line.cut_left(6.0f);
-    front.paint().text(line, person.where, kBodyText, playing ? theme::kGold : theme::kMuted);
+    front.paint().text(
+        line,
+        place_text(front, person.where, line.w),
+        kBodyText,
+        playing ? theme::kGold : theme::kMuted
+    );
 }
 
 // The strip at the bottom: an invitation, or the server's message, or how busy it is.
@@ -172,11 +176,11 @@ void draw_strip(Front& front, const Area& area) {
 
     if (front.invited()) {
         const float pulse = 0.75f + 0.25f * static_cast<float>(std::sin(ui.time() * 4.0));
-        const float wide = paint.width("JOIN", kHeadingText);
+        const float wide = paint.width(say("JOIN"), kHeadingText);
         const float cue = ui.prompt_width(15.0f, PRESS_R1);
         paint.text(
             line.cut_right(wide + 1.0f),
-            "JOIN",
+            say("JOIN"),
             kHeadingText,
             strip.focused ? theme::kBright : theme::kGold
         );
@@ -188,7 +192,7 @@ void draw_strip(Front& front, const Area& area) {
         line.cut_left(5.0f);
         paint.text(
             line,
-            std::string(invitation.from) + " invites you: " + invitation.text,
+            say("{0} invites you: {1}", invitation.from, invitation.text),
             kBodyText,
             theme::kBright
         );
@@ -215,9 +219,9 @@ void draw_strip(Front& front, const Area& area) {
 
         // The whole message opens in a box of its own.
         if (strip.chosen) {
-            front.confirm("MESSAGE OF THE DAY", state.motd, {});
+            front.confirm(say("MESSAGE OF THE DAY"), state.motd, {});
             front.memory().prompt_note =
-                "No server needs your recovery words. Type them only in the launcher.";
+                say("No server needs your recovery words. Type them only in the launcher.");
         }
 
         return;
@@ -229,8 +233,9 @@ void draw_strip(Front& front, const Area& area) {
     const int games = std::max(state.link.games, 0);
     paint.text(
         line,
-        plural(players, "player", "players") + " online, "
-            + plural(games, "open game", "open games"),
+        say("{0} online, {1}",
+            say_count(players, "{0} player", "{0} players"),
+            say_count(games, "{0} open game", "{0} open games")),
         kSmallText,
         strip.focused ? theme::kBright : theme::kMuted
     );
@@ -245,15 +250,15 @@ void draw_open_games(Front& front, const Area& area) {
     const openrac_front_state& state = front.state();
     Ui& ui = front.ui();
     const Area rows =
-        draw_heading(ui, draw_box(ui, area), "OPEN GAMES", count_text(state.game_count));
+        draw_heading(ui, draw_box(ui, area), say("OPEN GAMES"), count_text(state.game_count));
     ListSpec spec;
     spec.name = "online games";
     spec.count = state.game_count;
     spec.key = [&state](int n) {
         return state.games[n].key;
     };
-    spec.empty =
-        state.searching != 0 ? "Looking for games..." : "No game is open. Create the first!";
+    spec.empty = state.searching != 0 ? say("Looking for games...")
+                                      : say("No game is open. Create the first!");
     const ListResult result = ui.list(rows, spec, [&](const ListRow& row) {
         const openrac_front_game& game = state.games[row.index];
         Area line = row.area.inset(theme::kPad * 0.5f, 0.0f);
@@ -265,7 +270,10 @@ void draw_open_games(Front& front, const Area& area) {
         front.paint().text(line.cut_left(line.w * 0.44f), game.name, kBodyText, tone);
         line.cut_left(6.0f);
         front.paint().text(
-            line, std::string(game.map_name) + ", " + game.mode_name, kBodyText, theme::kMuted
+            line,
+            place_text(front, std::string(game.map_name) + ", " + game.mode_name, line.w),
+            kBodyText,
+            theme::kMuted
         );
     });
 
@@ -319,8 +327,7 @@ void draw_online(Front& front, Area body) {
         }
 
         const bool searching = n == 0 && state.quick_search != 0;
-        const std::string_view label =
-            searching ? std::string_view("STOP SEARCHING") : std::string_view(command.label);
+        const std::string_view label = say(searching ? "STOP SEARCHING" : command.label);
         const Area row = menu.row();
         const Id id = make_id(label);
 
@@ -370,7 +377,7 @@ void draw_online(Front& front, Area body) {
     paint.wrapped(
         help,
         page == nullptr      ? help_text(state, memory.command)
-        : page->help.empty() ? "A page of " + std::string(state.link.server) + "."
+        : page->help.empty() ? say("A page of {0}.", state.link.server)
                              : page->help,
         kBodyText,
         theme::kGold,
@@ -401,9 +408,10 @@ void draw_online(Front& front, Area body) {
     const Area rows = draw_heading(
         ui,
         draw_box(ui, body),
-        "FRIENDS ONLINE",
-        state.social != 0 ? std::to_string(online) + " of " + std::to_string(state.friend_count)
-                          : std::string()
+        say("FRIENDS ONLINE"),
+        state.social != 0
+            ? say("{0} of {1}", std::to_string(online), std::to_string(state.friend_count))
+            : std::string()
     );
     ListSpec spec;
     spec.name = "friends online";
@@ -411,9 +419,9 @@ void draw_online(Front& front, Area body) {
     spec.key = [&state](int n) {
         return state.friends[n].key;
     };
-    spec.empty = state.social == 0         ? "Sign in with the launcher to see your friends"
-                 : state.friend_count == 0 ? "Add friends from the lobby or after a game"
-                                           : "No friend is online now";
+    spec.empty = state.social == 0         ? say("Sign in with the launcher to see your friends")
+                 : state.friend_count == 0 ? say("Add friends from the lobby or after a game")
+                                           : say("No friend is online now");
     const ListResult result = ui.list(rows, spec, [&](const ListRow& row) {
         draw_friend(front, row, state.friends[row.index]);
     });
@@ -422,7 +430,11 @@ void draw_online(Front& front, Area body) {
         front.show_person(state.friends[result.chosen]);
     }
 
-    ui.hints({{PRESS_ACCEPT, "SELECT"}, {PRESS_SQUARE, "MY CARD"}, {PRESS_BACK, "LOG OUT"}});
+    ui.hints(
+        {{PRESS_ACCEPT, say("SELECT")},
+         {PRESS_SQUARE, say("MY CARD")},
+         {PRESS_BACK, say("LOG OUT")}}
+    );
 }
 
 }  // namespace openrac::mpui::front

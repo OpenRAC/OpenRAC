@@ -18,6 +18,7 @@
 #include "mp_net_internal.h"
 #include "mp_rooms.h"
 #include "mp_servers.h"
+#include "mpui/words.h"
 #include "openrac/game_host.h"
 #include "openrac/social.h"
 
@@ -142,7 +143,12 @@ const char* rac3_front_mode_name(int mode, int teams) {
     }
 
     /* Deathmatch alone can be played either way. */
-    snprintf(name, sizeof name, "%s%s", mode == FRONT_DEATHMATCH && teams ? "Team " : "", text);
+    openrac_say_with(
+        name,
+        sizeof name,
+        mode == FRONT_DEATHMATCH && teams ? "modes|Team {0}" : "{0}",
+        (const char* const[]){text, NULL}
+    );
 
     return name;
 }
@@ -151,8 +157,13 @@ const char* rac3_front_mode_name(int mode, int teams) {
 static void ago(char* out, size_t size, uint64_t now, uint64_t then) {
     static const struct {
         uint64_t seconds;
-        const char* unit;
-    } UNITS[] = {{604800, "week"}, {86400, "day"}, {3600, "hour"}, {60, "minute"}};
+        const char *one, *many;
+    } UNITS[] = {
+        {604800, "{0} week ago", "{0} weeks ago"},
+        {86400, "{0} day ago", "{0} days ago"},
+        {3600, "{0} hour ago", "{0} hours ago"},
+        {60, "{0} minute ago", "{0} minutes ago"},
+    };
 
     out[0] = 0;
 
@@ -166,12 +177,12 @@ static void ago(char* out, size_t size, uint64_t now, uint64_t then) {
         const uint64_t count = since / UNITS[n].seconds;
 
         if (count > 0) {
-            snprintf(out, size, "%d %s%s ago", (int)count, UNITS[n].unit, count == 1 ? "" : "s");
+            openrac_say_count(out, size, (int)count, UNITS[n].one, UNITS[n].many, NULL);
             return;
         }
     }
 
-    snprintf(out, size, "Just now");
+    rac3_front_copy(out, size, openrac_say("Just now"));
 }
 
 /* ---- The players by name ---- */
@@ -388,8 +399,8 @@ static void card_person(openrac_front_person* person, const struct openrac_playe
             card->version,
             card->build,
             card->official        ? ""
-            : card->build[0] != 0 ? ", custom"
-                                  : " (custom)"
+            : card->build[0] != 0 ? openrac_say(", custom")
+                                  : openrac_say(" (custom)")
         );
     }
 }
@@ -505,13 +516,15 @@ static void fill_person(
     if (live != NULL && live->peer != NULL && live->peer->game[0] != 0) {
         const listed_game* game = game_by_code(live->peer->game);
 
-        snprintf(person->where, sizeof person->where, "In a game");
+        rac3_front_copy(person->where, sizeof person->where, openrac_say("In a game"));
         if (game != NULL) {
             describe_game(person->where, sizeof person->where, game);
             person->flags |= mp_filter_joinable(game->world) ? OPENRAC_FRONT_JOINABLE : 0u;
         }
     } else if (session != 0) {
-        snprintf(person->where, sizeof person->where, room.in ? "In this game" : "Lobby");
+        rac3_front_copy(
+            person->where, sizeof person->where, openrac_say(room.in ? "In this game" : "Lobby")
+        );
     }
 
     const openrac_social_voice* voice = hex[0] != 0 ? openrac_social_settings(hex) : NULL;
@@ -527,7 +540,7 @@ static void fill_person(
         if (strcmp(history->key, hex) == 0) {
             person->games = (int)history->games;
             person->wins = (int)history->wins;
-            rac3_front_copy(person->last_map, sizeof person->last_map, history->map);
+            rac3_front_copy(person->last_map, sizeof person->last_map, openrac_say(history->map));
         }
     }
 
@@ -544,7 +557,7 @@ static void fill_presence(openrac_front_person* person, const openrac_social_fri
     if (friend->online && friend->presence[0] != 0) {
         rac3_front_copy(person->where, sizeof person->where, friend->presence);
     } else if (friend->online && person->where[0] == 0) {
-        snprintf(person->where, sizeof person->where, "Online");
+        rac3_front_copy(person->where, sizeof person->where, openrac_say("Online"));
     }
 
     ago(person->seen, sizeof person->seen, g_profile->now, friend->seen);
@@ -730,7 +743,7 @@ static void fill_servers(openrac_front_state* state) {
                     sizeof server->offers - used,
                     "%s%s",
                     used ? ", " : "",
-                    MODES[mode]
+                    openrac_say(MODES[mode])
                 );
             }
         }
@@ -835,27 +848,28 @@ static void describe_rules(char* out, size_t size, const game_advert* ad) {
 
     if (weapons == 1) {
         rac3_front_text(only, sizeof only, GREF(int32_t, WEAPON_TEXTS + 4u * (gaddr)last));
-        snprintf(out, size, "%s only", only);
+        openrac_say_with(out, size, "{0} only", (const char* const[]){only, NULL});
     } else if (weapons == 8 || weapons == 0) {
-        snprintf(out, size, weapons ? "All weapons" : "Wrench only");
+        rac3_front_copy(out, size, openrac_say(weapons ? "All weapons" : "Wrench only"));
     } else {
-        snprintf(out, size, "%d of 8 weapons", weapons);
+        openrac_say_count(out, size, weapons, "{0} of 8 weapons", "{0} of 8 weapons", NULL);
     }
 
     if ((ad->field3 >> 11 & 3) != FRONT_DEATHMATCH || !listed_option(ad, LISTED_NO_VEHICLES)) {
         const size_t used = strlen(out);
-        snprintf(
+        rac3_front_copy(
             out + used,
             size - used,
-            listed_option(ad, LISTED_NO_VEHICLES) ? ", no vehicles" : ", vehicles"
+            openrac_say(listed_option(ad, LISTED_NO_VEHICLES) ? ", no vehicles" : ", vehicles")
         );
     }
 
     for (int n = 0; n < COUNT(EXTRAS); n++) {
         const size_t used = strlen(out);
-        snprintf(
-            out + used, size - used, "%s", listed_option(ad, EXTRAS[n].option) ? EXTRAS[n].text : ""
-        );
+
+        if (listed_option(ad, EXTRAS[n].option)) {
+            rac3_front_copy(out + used, size - used, openrac_say(EXTRAS[n].text));
+        }
     }
 }
 
@@ -919,10 +933,16 @@ static void fill_game(openrac_front_game* out, const listed_game* game) {
     }
 
     game_name(out->name, sizeof out->name, game->ad.name);
+
+    /* The name Quick Match gives a room (mp_match.c). Any other is a player's own. */
+    if (strcmp(out->name, "Quick Match") == 0) {
+        rac3_front_copy(out->name, sizeof out->name, openrac_say("Quick Match"));
+    }
+
     rac3_front_copy(out->host, sizeof out->host, game->host);
     rac3_front_copy(out->map_name, sizeof out->map_name, rac3_front_map_name(out->map));
     rac3_front_copy(out->mode_name, sizeof out->mode_name, rac3_front_mode_name(out->mode, 0));
-    rac3_front_copy(out->reason, sizeof out->reason, reason != NULL ? reason : "");
+    rac3_front_copy(out->reason, sizeof out->reason, reason != NULL ? openrac_say(reason) : "");
     describe_rules(out->rules, sizeof out->rules, &game->ad);
 
     for (int n = 0; n < game->ad.roster.count && n < COUNT(out->people); n++) {
@@ -931,7 +951,9 @@ static void fill_game(openrac_front_game* out, const listed_game* game) {
     }
 
     if (out->name[0] == 0) {
-        snprintf(out->name, sizeof out->name, "%s's game", out->host);
+        openrac_say_with(
+            out->name, sizeof out->name, "{0}'s game", (const char* const[]){out->host, NULL}
+        );
     }
 }
 
@@ -963,7 +985,7 @@ static void fill_games(openrac_front_state* state) {
 
 static openrac_front_option g_filters[MP_FILTER_COUNT + 4];
 
-/* Adds a filter with its heading's colon taken care of by the screens. */
+/* Adds a filter with its heading's colon taken care of by the screens. `label` is English. */
 static openrac_front_option* add_filter(int* count, int id, int kind, const char* label) {
     openrac_front_option* option = &g_filters[(*count)++];
 
@@ -971,11 +993,8 @@ static openrac_front_option* add_filter(int* count, int id, int kind, const char
     option->id = id;
     option->kind = kind;
     option->enabled = 1;
-    snprintf(option->label, sizeof option->label, "%s", label);
-
-    for (char* c = option->label; *c != 0; c++) {
-        *c = (char)toupper((unsigned char)*c);
-    }
+    rac3_front_copy(option->label, sizeof option->label, openrac_say(label));
+    openrac_to_capitals(option->label);
 
     return option;
 }
@@ -991,7 +1010,7 @@ static int filter_default(int row) {
     return (row >= MP_FILTER_WINDOWS && row <= MP_FILTER_OTHER) || row == MP_FILTER_BLOCKS;
 }
 
-static void fill_filters(openrac_front_state* state) {
+void rac3_front_fill_filters(openrac_front_state* state) {
     int count = 0;
     openrac_front_option* map = add_filter(&count, FILTER_MAP, OPENRAC_FRONT_OPTION_CHOICE, "Map");
 
@@ -999,7 +1018,7 @@ static void fill_filters(openrac_front_state* state) {
         map->value,
         sizeof map->value,
         "%s",
-        g_filter_map < 0 ? "Any" : rac3_front_map_name(g_filter_map)
+        g_filter_map < 0 ? openrac_say("maps|Any") : rac3_front_map_name(g_filter_map)
     );
     add_filter(&count, FILTER_FRIENDS, OPENRAC_FRONT_OPTION_TOGGLE, "With friends only")->on =
         g_filter_friends;
@@ -1024,7 +1043,9 @@ static void fill_filters(openrac_front_state* state) {
         const char* value = mp_filter_value(0, row, choice);
 
         option->on = toggles && choice == 1;
-        rac3_front_copy(option->value, sizeof option->value, value != NULL ? value : "");
+        rac3_front_copy(
+            option->value, sizeof option->value, value != NULL ? openrac_say(value) : ""
+        );
         state->filters_on |= choice != filter_default(row);
     }
 
@@ -1230,9 +1251,11 @@ static void fill_room(openrac_front_state* state) {
         match->voice,
         sizeof match->voice,
         "%s",
-        !openrac_online.voice.mode       ? "Off"
-        : openrac_online.voice.mode == 2 ? "Team only"
-                                         : "Everyone"
+        openrac_say(
+            !openrac_online.voice.mode       ? "voice|Off"
+            : openrac_online.voice.mode == 2 ? "Team only"
+                                             : "Everyone"
+        )
     );
 
     for (int team = 0; team < COUNT(match->team_names); team++) {
@@ -1266,9 +1289,9 @@ static openrac_front_result g_results[RAC3_ROOM_MAX];
 static void fill_results(openrac_front_state* state) {
     /* The columns the game's own page has, by mode. */
     static const char* const HEADS[FRONT_MODES][5] = {
-        {"KILLS", "DEATHS", "NODES", NULL, NULL},
-        {"KILLS", "DEATHS", "CAPTURES", "RETURNS", NULL},
-        {"KILLS", "DEATHS", "SUICIDES", NULL, NULL},
+        {"column|KILLS", "column|DEATHS", "column|NODES", NULL, NULL},
+        {"column|KILLS", "column|DEATHS", "column|CAPTURES", "column|RETURNS", NULL},
+        {"column|KILLS", "column|DEATHS", "column|SUICIDES", NULL, NULL},
     };
     const int mode = GREF(int32_t, RESULTS + RESULTS_MODE);
     const int in_teams = mode != FRONT_DEATHMATCH || GREF(int32_t, RESULTS + RESULTS_IN_TEAMS) != 0;
@@ -1334,8 +1357,11 @@ static void fill_results(openrac_front_state* state) {
             );
         }
         if (!in_teams && result->won) {
-            snprintf(
-                state->result_title, sizeof state->result_title, "%s wins", result->person.name
+            openrac_say_with(
+                state->result_title,
+                sizeof state->result_title,
+                "{0} wins",
+                (const char* const[]){result->person.name, NULL}
             );
         }
     }
@@ -1343,15 +1369,19 @@ static void fill_results(openrac_front_state* state) {
     if (winner < 0) {
         rac3_front_text(state->result_title, sizeof state->result_title, TEXT_DRAW);
     } else if (in_teams && winner < COUNT(state->match.team_names)) {
-        snprintf(
+        openrac_say_with(
             state->result_title,
             sizeof state->result_title,
-            "%s team wins",
-            state->match.team_names[winner]
+            "{0} team wins",
+            (const char* const[]){state->match.team_names[winner], NULL}
         );
     }
 
-    memcpy(state->result_heads, HEADS[mode], sizeof state->result_heads);
+    for (int column = 0; column < COUNT(HEADS[mode]); column++) {
+        const char* const head = HEADS[mode][column];
+        state->result_heads[column] = head != NULL ? openrac_say(head) : NULL;
+    }
+
     state->match.team_play = in_teams;
     state->results = g_results;
     state->result_count = count;
@@ -1705,7 +1735,7 @@ int rac3_front_live(openrac_front_state* state) {
     fill_me(state);
     fill_servers(state);
     fill_games(state);
-    fill_filters(state);
+    rac3_front_fill_filters(state);
 
     if (g_profile != NULL) {
         fill_profile(state);
@@ -1741,7 +1771,9 @@ int rac3_front_live(openrac_front_state* state) {
 
     if (openrac_online.voice.mode && openrac_online.hud.trouble != NULL) {
         rac3_front_copy(
-            state->voice_trouble, sizeof state->voice_trouble, openrac_online.hud.trouble
+            state->voice_trouble,
+            sizeof state->voice_trouble,
+            openrac_say(openrac_online.hud.trouble)
         );
     }
 

@@ -241,8 +241,13 @@ add_library(openrac_mpui STATIC
   mpui/front/screens/loading.cpp
   mpui/front/screens/stats.cpp
 )
-target_link_libraries(openrac_mpui PUBLIC openrac_common PRIVATE openrac_nanosvg)
+# The multiplayer's own texts in the games' languages (mpui/words.h).
+add_library(openrac_words STATIC mpui/words.cpp mpui/words_table.cpp)
+target_include_directories(openrac_words PUBLIC .)
+openrac_warnings(openrac_words)
+target_link_libraries(openrac_mpui PUBLIC openrac_common openrac_words PRIVATE openrac_nanosvg)
 openrac_warnings(openrac_mpui)
+openrac_add_test(mpui_words LIBS openrac_words)
 openrac_add_test(mpui_description LIBS openrac_mpui)
 openrac_add_test(mpui_front LIBS openrac_mpui)
 # The C contract the games use (game/common/lib/mp_ui.cpp), on its own.
@@ -732,7 +737,8 @@ openrac_add_c_test(rac3_mp_filters INCLUDES game/rac3-pal/host)
 # Exercise the real stream, lobby, chat and party implementations without linking a disc.
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   openrac_add_c_test(rac3_mp_netcore NO_STRICT_ALIASING WRAPV NO_FP_CONTRACT MATH
-    INCLUDES tests/rac3_host game/rac3-pal/host game/common/include runtime/include . ../sdk/include)
+    INCLUDES tests/rac3_host game/rac3-pal/host game/common/include runtime/include . ../sdk/include
+    LIBS openrac_words)
   target_sources(rac3_mp_netcore_test PRIVATE game/common/lib/social.c
     game/rac3-pal/host/mp_front_records.c tests/rac3_mp_records_test.c
     game/rac3-pal/host/mp_front_settings.c tests/rac3_mp_settings_test.c)
@@ -751,10 +757,11 @@ openrac_add_c_test(rac3_mp_text SOURCES tests/rac3_mp_text_test.c game/rac3-pal/
 # Build the disc's login code against the same generated-prototype stand-in as the keyboard.
 add_library(rac3_mp_login_host OBJECT EXCLUDE_FROM_ALL
   game/rac3-pal/host/mp_link.c game/rac3-pal/host/mp_packets.c)
-target_include_directories(rac3_mp_login_host PRIVATE tests/rac3_host game/rac3-pal/host game/common/include runtime/include)
+target_include_directories(rac3_mp_login_host PRIVATE
+  . tests/rac3_host game/rac3-pal/host game/common/include runtime/include)
 openrac_add_test(player_login
   SOURCES tests/player_login_test.cpp game/common/lib/player_login.cpp assets/disc/checksum.cpp common/staged_file.cpp
-  INCLUDES . game/common/include runtime/include)
+  INCLUDES . game/common/include runtime/include LIBS openrac_words)
 add_dependencies(player_login_test rac3_mp_login_host)
 # Native buddy, ignore and clan replies on the inherited launcher pipe.
 openrac_add_c_test(rac3_mp_social
@@ -778,7 +785,8 @@ openrac_add_c_test(rac3_mp_images NO_STRICT_ALIASING
   INCLUDES . game/common/include runtime/include game/rac3-pal/host)
 # The map camera, collision state, split view and native reticle records.
 openrac_add_c_test(rac3_mp_ping NO_STRICT_ALIASING MATH
-  INCLUDES game/common/include runtime/include game/rac3-pal/host . ../sdk/include)
+  INCLUDES game/common/include runtime/include game/rac3-pal/host . ../sdk/include
+  LIBS openrac_words)
 # Read-only fair-play observation against held-out traces and synthetic guest memory.
 openrac_add_c_test(rac3_mp_fairplay NO_STRICT_ALIASING MATH
   INCLUDES tests/rac3_host game/common/include runtime/include game/rac3-pal/host)

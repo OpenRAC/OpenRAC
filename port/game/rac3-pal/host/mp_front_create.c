@@ -5,13 +5,13 @@
  * listing and options block level 39 hosts it with. The rules are the game's own CREATE GAME and
  * ADVANCED OPTIONS pages' (func_L39_0069A630, func_L39_0069AEF0, screens 12 and 13); the PLAYERS
  * page adds the rules the server checks (mp_filters.c). */
-#include <ctype.h>
 
 #include "mp_front.h"
 #include "mp_front_live.h"
 #include "mp_menus.h"
 #include "mp_net_internal.h"
 #include "mp_text.h"
+#include "mpui/words.h"
 
 #define COUNT(list) ((int)(sizeof(list) / sizeof((list)[0])))
 
@@ -188,11 +188,11 @@ static void start(void) {
         owner[length - 1] = 0;
     }
 
-    snprintf(
-        g_new.name,
-        sizeof g_new.name,
-        strlen(owner) + 7 <= LISTING_NAME_LENGTH ? "%s's game" : "%s",
-        owner
+    char name[64];
+
+    openrac_say_with(name, sizeof name, "{0}'s game", (const char* const[]){owner, NULL});
+    rac3_front_copy(
+        g_new.name, sizeof g_new.name, strlen(name) <= LISTING_NAME_LENGTH ? name : owner
     );
 }
 
@@ -220,9 +220,7 @@ static openrac_front_option* add(int id, int kind, int page, const char* label, 
     snprintf(option->label, sizeof option->label, "%s", label);
     snprintf(option->help, sizeof option->help, "%s", help);
 
-    for (char* c = option->label; *c != 0; c++) {
-        *c = (char)toupper((unsigned char)*c);
-    }
+    openrac_to_capitals(option->label);
 
     return option;
 }
@@ -256,18 +254,22 @@ static void set_limit(openrac_front_option* option, int limit, int none_text) {
 static void list_rules(void) {
     openrac_front_option* option;
 
-    add_heading(PAGE_RULES, "Game");
+    add_heading(PAGE_RULES, openrac_say("Game"));
     option =
         add(NEW_NAME,
             OPENRAC_FRONT_OPTION_TEXT,
             PAGE_RULES,
-            "Name",
-            "What the game is called in the list.");
+            openrac_say("Name"),
+            openrac_say("What the game is called in the list."));
     option->most = LISTING_NAME_LENGTH;
     rac3_front_copy(option->value, sizeof option->value, g_new.name);
 
     option =
-        add(NEW_MAP, OPENRAC_FRONT_OPTION_CHOICE, PAGE_RULES, "Map", "Where the game is played.");
+        add(NEW_MAP,
+            OPENRAC_FRONT_OPTION_CHOICE,
+            PAGE_RULES,
+            openrac_say("Map"),
+            openrac_say("Where the game is played."));
     rac3_front_copy(option->value, sizeof option->value, rac3_front_map_name(g_new.map));
 
     static const char* const MODE_HELP[FRONT_MODES] = {
@@ -275,19 +277,26 @@ static void list_rules(void) {
         "Take the other team's flag to your own base.",
         "Beat as many others as you can.",
     };
-    option = add(NEW_MODE, OPENRAC_FRONT_OPTION_CHOICE, PAGE_RULES, "Mode", MODE_HELP[g_new.mode]);
+    option =
+        add(NEW_MODE,
+            OPENRAC_FRONT_OPTION_CHOICE,
+            PAGE_RULES,
+            openrac_say("Mode"),
+            openrac_say(MODE_HELP[g_new.mode]));
     rac3_front_copy(option->value, sizeof option->value, rac3_front_mode_name(g_new.mode, 0));
 
     option =
         add(NEW_TIME,
             OPENRAC_FRONT_OPTION_CHOICE,
             PAGE_RULES,
-            "Time limit",
-            "The game ends after this long.");
+            openrac_say("Time limit"),
+            openrac_say("The game ends after this long."));
     if (time_limit() == 0) {
         rac3_front_text(option->value, sizeof option->value, 0x1328);
     } else {
-        snprintf(option->value, sizeof option->value, "%d minutes", time_limit());
+        openrac_say_count(
+            option->value, sizeof option->value, time_limit(), "{0} minute", "{0} minutes", NULL
+        );
     }
 
     if (g_new.mode == FRONT_SIEGE) {
@@ -296,7 +305,7 @@ static void list_rules(void) {
             OPENRAC_FRONT_OPTION_CHOICE,
             PAGE_RULES,
             0x18B5,
-            "Attrition: nodes your team holds wear the other base down."
+            openrac_say("Attrition: nodes your team holds wear the other base down.")
         );
         rac3_front_text(option->value, sizeof option->value, g_new.style ? 0x18B6 : 0x1658);
     } else if (g_new.mode == FRONT_CTF) {
@@ -305,7 +314,7 @@ static void list_rules(void) {
             OPENRAC_FRONT_OPTION_CHOICE,
             PAGE_RULES,
             0x1629,
-            "Chaos: a flag counts even while your own is taken."
+            openrac_say("Chaos: a flag counts even while your own is taken.")
         );
         rac3_front_text(option->value, sizeof option->value, g_new.style ? 0x1659 : 0x1658);
         option = add_named(
@@ -313,7 +322,7 @@ static void list_rules(void) {
             OPENRAC_FRONT_OPTION_CHOICE,
             PAGE_RULES,
             0x1656,
-            "The first team with this many flags wins."
+            openrac_say("The first team with this many flags wins.")
         );
         set_limit(option, g_new.captures, 0x1657);
     } else {
@@ -322,7 +331,7 @@ static void list_rules(void) {
             OPENRAC_FRONT_OPTION_CHOICE,
             PAGE_RULES,
             0xF52,
-            "The first with this many kills wins."
+            openrac_say("The first with this many kills wins.")
         );
         set_limit(option, g_new.kills, 0x1328);
         option = add_named(
@@ -330,32 +339,32 @@ static void list_rules(void) {
             OPENRAC_FRONT_OPTION_TOGGLE,
             PAGE_RULES,
             0x162B,
-            "Play in up to eight teams, or everyone alone."
+            openrac_say("Play in up to eight teams, or everyone alone.")
         );
         set_switch(option, g_new.teams, 1);
     }
 
-    add_heading(PAGE_RULES, "Players");
+    add_heading(PAGE_RULES, openrac_say("Players"));
     option =
         add(NEW_MOST,
             OPENRAC_FRONT_OPTION_CHOICE,
             PAGE_RULES,
-            "Most players",
-            "How many players fit in.");
+            openrac_say("Most players"),
+            openrac_say("How many players fit in."));
     snprintf(option->value, sizeof option->value, "%d", g_new.most);
     option =
         add(NEW_SEATS,
             OPENRAC_FRONT_OPTION_CHOICE,
             PAGE_RULES,
-            "Players on this screen",
-            "Two players share the screen, each with a controller.");
+            openrac_say("Players on this screen"),
+            openrac_say("Two players share the screen, each with a controller."));
     snprintf(option->value, sizeof option->value, "%d", g_new.seats);
     option =
         add(NEW_PASSWORD,
             OPENRAC_FRONT_OPTION_SECRET,
             PAGE_RULES,
-            "Password",
-            "Only players who know it can join. Leave it empty for none.");
+            openrac_say("Password"),
+            openrac_say("Only players who know it can join. Leave it empty for none."));
     option->most = 16;
     rac3_front_copy(option->value, sizeof option->value, g_new.password);
 }
@@ -363,7 +372,7 @@ static void list_rules(void) {
 static void list_weapons(void) {
     openrac_front_option* option;
 
-    add_heading(PAGE_WEAPONS, "Weapons in the game");
+    add_heading(PAGE_WEAPONS, openrac_say("Weapons in the game"));
 
     for (int n = 0; n < WEAPONS; n++) {
         option = add_named(
@@ -376,17 +385,21 @@ static void list_weapons(void) {
         set_switch(option, g_new.weapons[n], 1);
     }
 
-    add_heading(PAGE_WEAPONS, "How they are given");
+    add_heading(PAGE_WEAPONS, openrac_say("How they are given"));
     option = add_named(
         NEW_ARMED,
         OPENRAC_FRONT_OPTION_TOGGLE,
         PAGE_WEAPONS,
         0x17F2,
-        "Everyone starts with the weapons instead of finding them."
+        openrac_say("Everyone starts with the weapons instead of finding them.")
     );
     set_switch(option, g_new.armed, 1);
     option = add_named(
-        NEW_AMMO, OPENRAC_FRONT_OPTION_TOGGLE, PAGE_WEAPONS, 0x17F1, "Weapons never run out."
+        NEW_AMMO,
+        OPENRAC_FRONT_OPTION_TOGGLE,
+        PAGE_WEAPONS,
+        0x17F1,
+        openrac_say("Weapons never run out.")
     );
     set_switch(option, g_new.ammo, 1);
 }
@@ -394,13 +407,14 @@ static void list_weapons(void) {
 static void list_advanced(void) {
     openrac_front_option* option;
 
-    add_heading(PAGE_ADVANCED, "On the map");
+    add_heading(PAGE_ADVANCED, openrac_say("On the map"));
     option = add_named(
         NEW_VEHICLES,
         OPENRAC_FRONT_OPTION_TOGGLE,
         PAGE_ADVANCED,
         0xF41,
-        has_vehicles() ? "Turbosliders and hovercrafts." : "This map has none."
+        has_vehicles() ? openrac_say("Turbosliders and hovercrafts.")
+                       : openrac_say("This map has none.")
     );
     set_switch(option, has_vehicles() && g_new.vehicles, has_vehicles());
     option = add_named(
@@ -408,23 +422,27 @@ static void list_advanced(void) {
         OPENRAC_FRONT_OPTION_TOGGLE,
         PAGE_ADVANCED,
         0x1628,
-        !has_nodes()     ? "This map or mode has none."
-        : is_attrition() ? "Attrition is played over the nodes."
-                         : "Take them to come back closer to the fight."
+        !has_nodes()     ? openrac_say("This map or mode has none.")
+        : is_attrition() ? openrac_say("Attrition is played over the nodes.")
+                         : openrac_say("Take them to come back closer to the fight.")
     );
     set_switch(option, wants_nodes(), has_nodes() && !is_attrition());
     option = add_named(
-        NEW_BASES, OPENRAC_FRONT_OPTION_TOGGLE, PAGE_ADVANCED, 0x17F0, "Turrets guard the bases."
+        NEW_BASES,
+        OPENRAC_FRONT_OPTION_TOGGLE,
+        PAGE_ADVANCED,
+        0x17F0,
+        openrac_say("Turrets guard the bases.")
     );
     set_switch(option, wants_bases(), has_nodes() && !is_attrition());
 
-    add_heading(PAGE_ADVANCED, "The players");
+    add_heading(PAGE_ADVANCED, openrac_say("The players"));
     option = add_named(
         NEW_NAMES,
         OPENRAC_FRONT_OPTION_TOGGLE,
         PAGE_ADVANCED,
         0x1642,
-        "Names over the other players' heads."
+        openrac_say("Names over the other players' heads.")
     );
     set_switch(option, g_new.names, 1);
     option = add_named(
@@ -432,14 +450,14 @@ static void list_advanced(void) {
         OPENRAC_FRONT_OPTION_TOGGLE,
         PAGE_ADVANCED,
         0x17F3,
-        "Everyone has the Charge Boots."
+        openrac_say("Everyone has the Charge Boots.")
     );
     set_switch(option, g_new.boots, 1);
 }
 
 /* The rules the server checks: who may come in, on what and how close. */
 static void list_host_rules(void) {
-    add_heading(PAGE_PLAYERS, "Who may join");
+    add_heading(PAGE_PLAYERS, openrac_say("Who may join"));
 
     for (int row = 0; row < mp_filter_count(1); row++) {
         const char* value = mp_filter_value(1, row, mp_filter_choice(1, row));
@@ -454,11 +472,13 @@ static void list_host_rules(void) {
             add(NEW_HOST_RULE + row,
                 toggles ? OPENRAC_FRONT_OPTION_TOGGLE : OPENRAC_FRONT_OPTION_CHOICE,
                 PAGE_PLAYERS,
-                mp_filter_name(1, row),
+                openrac_say(mp_filter_name(1, row)),
                 "");
 
         option->on = toggles && mp_filter_choice(1, row) == 1;
-        rac3_front_copy(option->value, sizeof option->value, value != NULL ? value : "");
+        rac3_front_copy(
+            option->value, sizeof option->value, value != NULL ? openrac_say(value) : ""
+        );
     }
 }
 
@@ -467,17 +487,18 @@ static void describe_map(char* out, size_t size) {
     snprintf(
         out,
         size,
-        "%s%s",
-        has_siege(g_new.map) ? "Siege, Capture the Flag and Deathmatch."
-                             : "Capture the Flag and Deathmatch.",
-        has_vehicles()         ? " Vehicles and nodes."
-        : has_siege(g_new.map) ? " Nodes, no vehicles."
-                               : " On foot."
+        "%s %s",
+        has_siege(g_new.map) ? openrac_say("Siege, Capture the Flag and Deathmatch.")
+                             : openrac_say("Capture the Flag and Deathmatch."),
+        has_vehicles()         ? openrac_say("Vehicles and nodes.")
+        : has_siege(g_new.map) ? openrac_say("Nodes, no vehicles.")
+                               : openrac_say("On foot.")
     );
 }
 
 void rac3_front_fill_create(openrac_front_state* state) {
     static const char* const NAMES[PAGES] = {"RULES", "WEAPONS", "ADVANCED", "PLAYERS"};
+    static const char* names[PAGES];
 
     start();
     g_option_count = 0;
@@ -487,7 +508,13 @@ void rac3_front_fill_create(openrac_front_state* state) {
     list_host_rules();
     state->create = g_options;
     state->create_count = g_option_count;
-    state->create_pages = NAMES;
+
+    /* The language can change between two frames. */
+    for (int page = 0; page < PAGES; page++) {
+        names[page] = openrac_say(NAMES[page]);
+    }
+
+    state->create_pages = names;
     state->create_page_count = PAGES;
 
     if (openrac_front_screen() == OPENRAC_FRONT_CREATE) {

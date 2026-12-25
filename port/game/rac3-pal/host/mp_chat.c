@@ -9,6 +9,7 @@
 #include "mp_net_internal.h"
 #include "mp_rooms.h"
 #include "mp_text.h"
+#include "mpui/words.h"
 #include "openrac/game_host.h"
 #include "openrac/social.h"
 
@@ -307,10 +308,12 @@ static void history(chat_line line) {
     }
 }
 
-static void system_line(const chat_member* player, const char* action) {
+/* Adds what a player did to the chat: `english` follows the name, in the game's language. */
+static void system_line(const chat_member* player, const char* english) {
     if (player && !openrac_social_blocked(openrac_social_key(player->session))
         && openrac_game_option("game_chat", 1)) {
         chat_line line = {.team = -1, .quick = -1};
+        const char* const action = openrac_say(english);
         size_t end = sizeof line.text - strlen(action) - 2;
         while (end && ((unsigned char)player->name[end] & 0xc0) == 0x80) {
             end--;

@@ -57,6 +57,9 @@ void rac3_front_text(char* out, size_t size, int id);
 /* Copies `text` to `out`, cut between characters. */
 void rac3_front_copy(char* out, size_t size, const char* text);
 
+/* Lists the filters of FIND GAME. */
+void rac3_front_fill_filters(openrac_front_state* state);
+
 /* Steps one of the list's own filters (mp_front_state.c keeps the map and the friends ones), or
  * clears every filter with `id` 0. */
 void rac3_front_filter(int id, int by);

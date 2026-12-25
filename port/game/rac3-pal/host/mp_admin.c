@@ -8,6 +8,7 @@
 #include "mp_fairplay.h"
 #include "mp_net_internal.h"
 #include "mp_text.h"
+#include "mpui/words.h"
 #include "openrac/game_host.h"
 
 /* A complete page replaces the previous one in one step. */
@@ -359,22 +360,25 @@ void mp_notice_clear(void) {
     notice_count = 0;
 }
 
-/* Says how much of a sanction is left, to follow its name. A kick has no length. */
+/* Says how much of a sanction is left in the game's language, to follow its name. A kick has no
+ * length. */
 static void sanction_length(char* out, size_t size, const mp_sanction* item) {
     const int minutes = (int)(((int64_t)item->seconds + 59) / 60);
 
     if (item->game_only) {
-        snprintf(out, size, " until this game ends");
+        snprintf(out, size, "%s", openrac_say(" until this game ends"));
     } else if (item->seconds < 0) {
-        snprintf(out, size, " for ever");
+        snprintf(out, size, "%s", openrac_say(" for ever"));
     } else if (item->seconds == 0) {
         *out = 0;
     } else if (minutes <= 120) {
-        snprintf(out, size, " for %d min", minutes);
+        openrac_say_count(out, size, minutes, " for {0} min", " for {0} min", NULL);
     } else if (minutes <= 2880) {
-        snprintf(out, size, " for %d hours", (minutes + 59) / 60);
+        openrac_say_count(out, size, (minutes + 59) / 60, " for {0} hour", " for {0} hours", NULL);
     } else {
-        snprintf(out, size, " for %d days", (minutes + 1439) / 1440);
+        openrac_say_count(
+            out, size, (minutes + 1439) / 1440, " for {0} day", " for {0} days", NULL
+        );
     }
 }
 
@@ -440,19 +444,18 @@ static int sanction_packet(reader r) {
     if (notice_count < 8) {
         notice_count++;
     }
-    char when[48];
+    char when[64];
     sanction_length(when, sizeof when, &item);
     char message[768];
-    snprintf(
+    /* The reason is an admin's own words or one of mp_admin_reason's. */
+    openrac_say_with(
         message,
         sizeof message,
-        "%s%s. Reason: %s. By %s.%s%s",
-        item.action,
-        when,
-        item.reason,
-        item.author,
-        *item.domain ? " Appeal at " : "",
-        item.domain
+        *item.domain ? "{0}{1}. Reason: {2}. By {3}. Appeal at {4}"
+                     : "{0}{1}. Reason: {2}. By {3}.",
+        (
+            const char* const[]
+        ){openrac_say(item.action), when, openrac_say(item.reason), item.author, item.domain, NULL}
     );
     if (item.closing || srv.login != LOGIN_READY) {
         srv.refusal_text = TEXT_LOGIN_REFUSED;

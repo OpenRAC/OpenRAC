@@ -10,6 +10,7 @@
 #include "mp_filters.h"
 #include "mp_front_parts.h"
 #include "mp_text.h"
+#include "mpui/words.h"
 #include "openrac/game_host.h"
 #include "openrac/social.h"
 
@@ -418,14 +419,15 @@ static const char* disabled(int id, const preferences* current) {
     return NULL;
 }
 
-/* Row indices are the command ids. The heading rows are never selectable. */
+/* Row indices are the command ids. The heading rows are never selectable. `label` and `help` are
+ * English, shown in the game's language. */
 static openrac_front_option* describe(
     int id, int page, int kind, const char* label, const char* help
 ) {
     openrac_front_option* row = &rows[id];
     *row = (openrac_front_option){.id = id, .kind = kind, .page = page, .enabled = 1};
-    snprintf(row->label, sizeof row->label, "%s", label);
-    snprintf(row->help, sizeof row->help, "%s", help);
+    snprintf(row->label, sizeof row->label, "%s", openrac_say(label));
+    snprintf(row->help, sizeof row->help, "%s", openrac_say(help));
     return row;
 }
 
@@ -443,13 +445,13 @@ static void describe_option(int id, const preferences* current) {
         snprintf(row->value, sizeof row->value, "%d%s", v, opt->unit);
     } else if (id == MICROPHONE || id == OUTPUT) {
         const char* device = current->devices[id - MICROPHONE];
-        display_value(row, device[0] ? device : "Default");
+        display_value(row, device[0] ? device : openrac_say("Default"));
     } else if (id == TALK_PAD) {
-        display_value(row, talk_buttons[v]);
+        display_value(row, openrac_say(talk_buttons[v]));
     } else if (id == CHAT_PAD) {
-        display_value(row, chat_buttons[v]);
+        display_value(row, openrac_say(chat_buttons[v]));
     } else {
-        display_value(row, ping_buttons[v]);
+        display_value(row, openrac_say(ping_buttons[v]));
     }
 }
 
@@ -464,11 +466,11 @@ static void describe_wheel(const preferences* current) {
         const char* phrase = current->phrases[id];
         openrac_front_option* text =
             describe(PHRASE_FIRST + i, CHAT, OPENRAC_FRONT_OPTION_TEXT, directions[i], "");
-        snprintf(
+        openrac_say_with(
             text->help,
             sizeof text->help,
-            "Write a message or enter \"%s\" to restore the preset.",
-            preset
+            "Write a message or enter \"{0}\" to restore the preset.",
+            (const char* const[]){preset, NULL}
         );
         text->most = PHRASE_BYTES;
         display_value(text, *phrase && !current->values[QUICK_ONLY] ? phrase : preset);
@@ -522,26 +524,27 @@ static void describe_filters(const preferences* current, int host) {
     );
     for (int i = 0; i < mp_filter_count(host); ++i) {
         const int id = first + i;
-        char label[40];
-        snprintf(label, sizeof label, "%s:", mp_filter_name(host, i));
-
-        /* Multiplayer tab labels use plain ASCII. */
-        for (char* c = label; *c; ++c) {
-            if (*c >= 'a' && *c <= 'z') {
-                *c -= 'a' - 'A';
-            }
-        }
+        char label[64];
+        openrac_say_with(
+            label,
+            sizeof label,
+            "{0}:",
+            (const char* const[]){openrac_say(mp_filter_name(host, i)), NULL}
+        );
+        openrac_to_capitals(label);
 
         openrac_front_option* row = describe(
             id, CONNECTION, OPENRAC_FRONT_OPTION_CHOICE, label, host ? host_help[i] : list_help[i]
         );
-        display_value(row, mp_filter_value(host, i, current->values[id]));
+        display_value(row, openrac_say(mp_filter_value(host, i, current->values[id])));
 
         /* The filter module always requires at least one platform. */
         if (i >= MP_FILTER_WINDOWS && i <= MP_FILTER_OTHER
             && platforms == (1 << (i - MP_FILTER_WINDOWS))) {
             row->enabled = 0;
-            snprintf(row->help, sizeof row->help, "Allow another platform first.");
+            snprintf(
+                row->help, sizeof row->help, "%s", openrac_say("Allow another platform first.")
+            );
         }
     }
 }
@@ -565,7 +568,7 @@ static void update_rows(void) {
         const char* reason = disabled(i, &current);
         if (reason && rows[i].kind != OPENRAC_FRONT_OPTION_HEADING) {
             rows[i].enabled = 0;
-            snprintf(rows[i].help, sizeof rows[i].help, "%s", reason);
+            snprintf(rows[i].help, sizeof rows[i].help, "%s", openrac_say(reason));
         }
     }
 
@@ -574,10 +577,16 @@ static void update_rows(void) {
 }
 
 void rac3_front_fill_settings(openrac_front_state* state) {
+    static const char* names[COUNT(pages)];
+
     update_rows();
+    for (int i = 0; i < COUNT(pages); ++i) {
+        names[i] = openrac_say(pages[i]);
+    }
+
     state->settings = rows;
     state->setting_count = COUNT(rows);
-    state->setting_pages = pages;
+    state->setting_pages = names;
     state->setting_page_count = COUNT(pages);
 }
 

@@ -264,14 +264,21 @@ std::vector<std::string> Painter::wrap(std::string_view text, TextStyle style, f
 float Painter::text(
     const Area& area, std::string_view text, TextStyle style, Colour colour, Align align
 ) {
-    // The narrowest a text gets before it loses its end.
+    // The narrowest a text gets before it prints smaller, and the smallest before it loses its end.
     constexpr float kNarrowest = 0.78f;
+    constexpr float kSmallest = 0.8f;
     std::string cut;
     float wide = m_canvas.text_width(text, style);
 
     // A text a little too wide is printed narrower, as the game's own menus do.
     if (wide > area.w + 0.5f) {
         style.across = std::max(area.w / wide, kNarrowest);
+        wide = m_canvas.text_width(text, style);
+    }
+
+    // Most languages need more room than English: a long word prints smaller rather than cut.
+    if (wide > area.w + 0.5f) {
+        style.size *= std::max(area.w / wide, kSmallest);
         wide = m_canvas.text_width(text, style);
     }
 
@@ -315,9 +322,25 @@ float Painter::wrapped(
     float pitch,
     Align align
 ) {
+    // A text with too many lines prints smaller, by these steps, until all of them fit.
+    constexpr std::array kSteps{0.92f, 0.85f, 0.78f};
+    const TextStyle full = style;
+    const float apart = pitch;
+    std::vector<std::string> lines = wrap_lines(m_canvas, text, style, area.w);
+
+    for (const float step : kSteps) {
+        if (static_cast<float>(lines.size()) * pitch <= area.h + 0.5f) {
+            break;
+        }
+
+        style.size = full.size * step;
+        pitch = apart * step;
+        lines = wrap_lines(m_canvas, text, style, area.w);
+    }
+
     float used = 0.0f;
 
-    for (const std::string& each : wrap_lines(m_canvas, text, style, area.w)) {
+    for (const std::string& each : lines) {
         // A line that would leave the area is not printed.
         if (used + pitch > area.h + 0.5f) {
             break;

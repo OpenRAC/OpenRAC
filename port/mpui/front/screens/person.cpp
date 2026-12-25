@@ -68,7 +68,7 @@ void add_clan_actions(Front& front, const openrac_front_person& person, std::vec
     if (row == nullptr) {
         if (person.clan[0] == 0 && !has(person, OPENRAC_FRONT_BLOCKED)) {
             out.push_back(
-                {"INVITE TO CLAN",
+                {say("INVITE TO CLAN"),
                  has(person, OPENRAC_FRONT_ONLINE_NOW),
                  theme::kGold,
                  [&front, key] {
@@ -80,7 +80,7 @@ void add_clan_actions(Front& front, const openrac_front_person& person, std::vec
         return;
     }
     if (has(*row, OPENRAC_FRONT_INVITED)) {
-        out.push_back({"UNDO CLAN INVITE", true, theme::kGold, [&front, key] {
+        out.push_back({say("UNDO CLAN INVITE"), true, theme::kGold, [&front, key] {
                            front.send(OPENRAC_FRONT_DO_CLAN, OPENRAC_FRONT_CLAN_WITHDRAW, 0, key);
                            front.close_popup();
                        }});
@@ -103,20 +103,24 @@ void add_clan_actions(Front& front, const openrac_front_person& person, std::vec
         };
     };
     out.push_back(
-        {"MAKE CLAN LEADER",
+        {say("MAKE CLAN LEADER"),
          true,
          theme::kGold,
          asked(
              OPENRAC_FRONT_CLAN_PROMOTE,
-             "CLAN LEADER",
-             "Make " + name + " the clan's leader? You stay in the clan as a member."
+             say("CLAN LEADER"),
+             say("Make {0} the clan's leader? You stay in the clan as a member.", name)
          )}
     );
     out.push_back(
-        {"REMOVE FROM CLAN",
+        {say("REMOVE FROM CLAN"),
          true,
          theme::kGold,
-         asked(OPENRAC_FRONT_CLAN_REMOVE, "REMOVE FROM CLAN", "Remove " + name + " from the clan?")}
+         asked(
+             OPENRAC_FRONT_CLAN_REMOVE,
+             say("REMOVE FROM CLAN"),
+             say("Remove {0} from the clan?", name)
+         )}
     );
 }
 
@@ -140,16 +144,16 @@ std::vector<Action> actions_for(Front& front, const openrac_front_person& person
 
     if (has(person, OPENRAC_FRONT_SELF)) {
         if (state.stage == OPENRAC_FRONT_STAGE_ROOM) {
-            out.push_back({"TEAM AND SKIN", true, theme::kGold, [&front] {
+            out.push_back({say("TEAM AND SKIN"), true, theme::kGold, [&front] {
                                front.close_popup();
                                front.show(Popup::PICKER);
                            }});
         }
-        out.push_back({"MY STATS", true, theme::kGold, [&front] {
+        out.push_back({say("MY STATS"), true, theme::kGold, [&front] {
                            front.close_popup();
                            front.open(OPENRAC_FRONT_STATS);
                        }});
-        out.push_back({"PRIVACY", true, theme::kGold, [&front] {
+        out.push_back({say("PRIVACY"), true, theme::kGold, [&front] {
                            front.close_popup();
                            front.open(OPENRAC_FRONT_SETTINGS);
                        }});
@@ -161,17 +165,17 @@ std::vector<Action> actions_for(Front& front, const openrac_front_person& person
 
     if (has(person, OPENRAC_FRONT_REQUESTED)) {
         out.push_back(
-            {"ACCEPT REQUEST",
+            {say("ACCEPT REQUEST"),
              true,
              theme::kFriend,
              close_and(OPENRAC_FRONT_DO_ANSWER_FRIEND, 1, key)}
         );
         out.push_back(
-            {"DECLINE", true, theme::kGold, close_and(OPENRAC_FRONT_DO_ANSWER_FRIEND, 0, key)}
+            {say("DECLINE"), true, theme::kGold, close_and(OPENRAC_FRONT_DO_ANSWER_FRIEND, 0, key)}
         );
     } else if (has(person, OPENRAC_FRONT_IS_FRIEND)) {
         out.push_back(
-            {"JOIN GAME",
+            {say("JOIN GAME"),
              has(person, OPENRAC_FRONT_JOINABLE),
              theme::kGold,
              close_and(OPENRAC_FRONT_DO_JOIN_PERSON, 0, key)}
@@ -179,7 +183,7 @@ std::vector<Action> actions_for(Front& front, const openrac_front_person& person
     } else if (!blocked) {
         const bool sent = has(person, OPENRAC_FRONT_INVITED);
         out.push_back(
-            {sent ? "REQUEST SENT" : "ADD FRIEND",
+            {sent ? say("REQUEST SENT") : say("ADD FRIEND"),
              !sent && state.social != 0,
              theme::kGold,
              keep_and(OPENRAC_FRONT_DO_ADD_FRIEND, 0, key)}
@@ -187,18 +191,21 @@ std::vector<Action> actions_for(Front& front, const openrac_front_person& person
     }
 
     out.push_back(
-        {"WHISPER", online && !blocked, theme::kGold, [&front, key, name] {
+        {say("WHISPER"), online && !blocked, theme::kGold, [&front, key, name] {
              openrac_front_command then{};
              then.kind = OPENRAC_FRONT_DO_WHISPER;
              then.key = key;
              front.close_popup();
-             front.ask("WHISPER", "To " + name + ". Nobody else sees it.", then, false, 62);
+             front.ask(say("WHISPER"), say("To {0}. Nobody else sees it.", name), then, false, 62);
          }}
     );
 
     if (state.stage == OPENRAC_FRONT_STAGE_ROOM && person.slot < 0) {
         out.push_back(
-            {"INVITE TO GAME", online, theme::kGold, close_and(OPENRAC_FRONT_DO_INVITE, 0, key)}
+            {say("INVITE TO GAME"),
+             online,
+             theme::kGold,
+             close_and(OPENRAC_FRONT_DO_INVITE, 0, key)}
         );
     }
     if (state.clan_leader != 0) {
@@ -210,7 +217,7 @@ std::vector<Action> actions_for(Front& front, const openrac_front_person& person
         out.push_back({"", true, theme::kGold, {}});
         const bool muted = has(person, OPENRAC_FRONT_MUTED_VOICE);
         out.push_back(
-            {muted ? "HEAR VOICE" : "MUTE VOICE",
+            {muted ? say("HEAR VOICE") : say("MUTE VOICE"),
              true,
              theme::kGold,
              keep_and(OPENRAC_FRONT_DO_MUTE_VOICE, muted ? 0 : 1, key)}
@@ -219,7 +226,7 @@ std::vector<Action> actions_for(Front& front, const openrac_front_person& person
 
     const bool hidden = has(person, OPENRAC_FRONT_MUTED_CHAT);
     out.push_back(
-        {hidden ? "SHOW MESSAGES" : "HIDE MESSAGES",
+        {hidden ? say("SHOW MESSAGES") : say("HIDE MESSAGES"),
          true,
          theme::kGold,
          keep_and(OPENRAC_FRONT_DO_MUTE_CHAT, hidden ? 0 : 1, key)}
@@ -228,31 +235,33 @@ std::vector<Action> actions_for(Front& front, const openrac_front_person& person
     if (state.stage == OPENRAC_FRONT_STAGE_ROOM) {
         const bool pings = has(person, OPENRAC_FRONT_MUTED_PINGS);
         out.push_back(
-            {pings ? "SHOW PINGS" : "HIDE PINGS",
+            {pings ? say("SHOW PINGS") : say("HIDE PINGS"),
              true,
              theme::kGold,
              keep_and(OPENRAC_FRONT_DO_MUTE_PINGS, pings ? 0 : 1, key)}
         );
     }
     if (has(person, OPENRAC_FRONT_IS_FRIEND)) {
-        out.push_back(
-            {"REMOVE FRIEND", true, theme::kGold, [&front, key, name] {
-                 openrac_front_command then{};
-                 then.kind = OPENRAC_FRONT_DO_REMOVE_FRIEND;
-                 then.key = key;
-                 front.close_popup();
-                 front.confirm("REMOVE FRIEND", "Remove " + name + " from your friends?", then);
-             }}
-        );
+        out.push_back({say("REMOVE FRIEND"), true, theme::kGold, [&front, key, name] {
+                           openrac_front_command then{};
+                           then.kind = OPENRAC_FRONT_DO_REMOVE_FRIEND;
+                           then.key = key;
+                           front.close_popup();
+                           front.confirm(
+                               say("REMOVE FRIEND"),
+                               say("Remove {0} from your friends?", name),
+                               then
+                           );
+                       }});
     }
 
     out.push_back(
-        {blocked ? "UNBLOCK" : "BLOCK",
+        {blocked ? say("UNBLOCK") : say("BLOCK"),
          true,
          theme::kGold,
          keep_and(OPENRAC_FRONT_DO_BLOCK, blocked ? 0 : 1, key)}
     );
-    out.push_back({"REPORT", true, theme::kGold, [&front] {
+    out.push_back({say("REPORT"), true, theme::kGold, [&front] {
                        front.memory().reason = 0;
                        front.memory().share = false;
                        front.memory().prompt.clear();
@@ -272,7 +281,7 @@ void draw_head(Front& front, Area area, const openrac_front_person& person) {
         Area talking = title.cut_right(72.0f);
         paint.icon(Icon::TALKING, talking.cut_left(16.0f), 13.0f, theme::kFriend);
         talking.cut_left(4.0f);
-        paint.text(talking, "talking", kBodyText, theme::kFriend);
+        paint.text(talking, say("talking"), kBodyText, theme::kFriend);
     }
 
     const float wide = paint.text(title, person.name, {Font::PLAIN, 20.0f}, theme::kBright);
@@ -289,17 +298,17 @@ void draw_head(Front& front, Area area, const openrac_front_person& person) {
     std::string facts = describe_card(person);
 
     if (has(person, OPENRAC_FRONT_GUEST)) {
-        facts += "    Guest";
+        facts += std::string("    ") + say("Guest");
     } else if (person.rank > 0) {
-        facts += "    Rank " + std::to_string(person.rank);
+        facts += "    " + say("Rank {0}", std::to_string(person.rank));
     }
     if (person.clan[0] != 0) {
         facts += "    " + std::string(person.clan);
     }
     if (has(person, OPENRAC_FRONT_ADMIN | OPENRAC_FRONT_HEAD_ADMIN)) {
-        facts += "    Admin";
+        facts += std::string("    ") + say("Admin");
     } else if (has(person, OPENRAC_FRONT_MODERATOR)) {
-        facts += "    Moderator";
+        facts += std::string("    ") + say("Moderator");
     }
 
     paint.text(line, facts, kBodyText, theme::kGold);
@@ -332,9 +341,9 @@ void draw_right(Front& front, Area area, const openrac_front_person& person) {
             (person.powers & (OPENRAC_FRONT_POWER_BAN | OPENRAC_FRONT_POWER_MUTE_CHAT)) == 0;
         paint.text(
             area.cut_top(18.0f).inset(theme::kPad, 0.0f),
-            host                                             ? "Host"
-            : has(front.state().me, OPENRAC_FRONT_MODERATOR) ? "Moderator"
-                                                             : "Admin",
+            host                                             ? say("Host")
+            : has(front.state().me, OPENRAC_FRONT_MODERATOR) ? say("Moderator")
+                                                             : say("Admin"),
             kSmallText,
             theme::kMuted
         );
@@ -343,7 +352,7 @@ void draw_right(Front& front, Area area, const openrac_front_person& person) {
             if ((person.powers & static_cast<std::uint32_t>(power.bit)) == 0) {
                 continue;
             }
-            if (!ui.action(row(), power.label, true)) {
+            if (!ui.action(row(), say(power.label), true)) {
                 continue;
             }
 
@@ -372,39 +381,50 @@ void draw_right(Front& front, Area area, const openrac_front_person& person) {
     area = area.inset(theme::kPad, 0.0f);
     paint.text(
         area.cut_top(20.0f),
-        own ? std::string("Your record") : "You and " + std::string(person.name),
+        own ? say("Your record") : say("You and {0}", person.name),
         kSmallText,
         theme::kMuted
     );
-    const auto fact = [&](std::string_view label, const std::string& value) {
-        if (area.h < theme::kRow) {
-            return;
-        }
+    const auto fact =
+        [&](std::string_view label, const std::string& value, TextStyle style = kBodyText) {
+            if (area.h < theme::kRow) {
+                return;
+            }
 
-        Area line = area.cut_top(theme::kRow);
-        line.cut_left(paint.text(line, label, kBodyText, theme::kGold) + theme::kPad);
-        paint.text(line, value, kBodyText, theme::kBright, Align::RIGHT);
-    };
+            Area line = area.cut_top(theme::kRow);
+            line.cut_left(paint.text(line, label, kBodyText, theme::kGold) + theme::kPad);
+            paint.text(line, value, style, theme::kBright, Align::RIGHT);
+        };
 
+    // A player's own build has a long name, which stands alone when the label leaves too little.
     if (person.version[0] != 0) {
-        fact("Version", person.version);
+        const float wide = paint.width(say("Version"), kBodyText) + theme::kPad
+                           + paint.width(person.version, kSmallText) * 0.7f;
+        fact(wide <= area.w ? say("Version") : "", person.version, kSmallText);
     }
     if (own) {
-        fact("Rank", person.rank > 0 ? std::to_string(person.rank) : "-");
-        fact("Wins", count_text(person.wins));
-        fact("Losses", count_text(state.losses));
+        fact(say("Rank"), person.rank > 0 ? std::to_string(person.rank) : "-");
+        fact(say("Wins"), count_text(person.wins));
+        fact(say("Losses"), count_text(state.losses));
         return;
     }
     if (person.games <= 0) {
-        paint.wrapped(area, "You have not played together yet.", kBodyText, theme::kGold, 17.0f);
+        // Half of the sentence would say the opposite.
+        if (area.h < 34.0f) {
+            return;
+        }
+
+        paint.wrapped(
+            area, say("You have not played together yet."), kBodyText, theme::kGold, 17.0f
+        );
         return;
     }
 
-    fact("Games", count_text(person.games));
-    fact("Wins", count_text(person.wins));
+    fact(say("Games"), count_text(person.games));
+    fact(say("Wins"), count_text(person.wins));
 
     if (person.last_map[0] != 0) {
-        fact("Last", person.last_map);
+        fact(say("Last map"), person.last_map);
     }
 }
 
@@ -422,8 +442,10 @@ void draw_person_popup(Front& front) {
     // They left while the card was open.
     if (person == nullptr) {
         Area area = begin_popup(front, "person", kWidth, 120.0f, memory.person_name);
-        paint.wrapped(area, "This player is not here any more.", kBodyText, theme::kGold, 18.0f);
-        ui.hints({{PRESS_BACK, "CLOSE"}});
+        paint.wrapped(
+            area, say("This player is not here any more."), kBodyText, theme::kGold, 18.0f
+        );
+        ui.hints({{PRESS_BACK, say("CLOSE")}});
         close_on_back(front);
         ui.end_layer();
         return;
@@ -431,7 +453,8 @@ void draw_person_popup(Front& front) {
 
     const std::vector<Action> actions = actions_for(front, *person);
     const float rows = static_cast<float>(std::clamp<std::size_t>(actions.size(), 7, 10));
-    Area area = begin_popup(front, "person", kWidth, 112.0f + rows * theme::kRow, "PLAYER DETAILS");
+    Area area =
+        begin_popup(front, "person", kWidth, 112.0f + rows * theme::kRow, say("PLAYER DETAILS"));
     draw_head(front, area.cut_top(44.0f), *person);
     paint.fill({area.x, area.y + 2.0f, area.w, 1.3f}, theme::kLine);
     area.cut_top(9.0f);
@@ -447,7 +470,7 @@ void draw_person_popup(Front& front) {
             float share = static_cast<float>(person->volume) / 200.0f;
             const std::string value = std::to_string(person->volume) + "%";
 
-            if (ui.slider(line, "VOLUME", share, 0.05f, value)) {
+            if (ui.slider(line, say("VOLUME"), share, 0.05f, value)) {
                 front.send(
                     OPENRAC_FRONT_DO_VOLUME, 0, static_cast<int>(share * 200.0f + 0.5f), person->key
                 );
@@ -458,7 +481,7 @@ void draw_person_popup(Front& front) {
     }
 
     draw_right(front, area, *person);
-    ui.hints({{PRESS_ACCEPT, "SELECT"}, {PRESS_BACK, "CLOSE"}});
+    ui.hints({{PRESS_ACCEPT, say("SELECT")}, {PRESS_BACK, say("CLOSE")}});
     close_on_back(front);
     ui.end_layer();
 }
@@ -470,11 +493,13 @@ void draw_report_popup(Front& front) {
     Memory& memory = front.memory();
     const bool shares = state.report_issuer[0] != 0;
     const float rows = static_cast<float>(state.reason_count + (shares ? 1 : 0)) * theme::kRow;
-    Area area = begin_popup(front, "report", 400.0f, 172.0f + rows, "REPORT " + memory.person_name);
+    Area area =
+        begin_popup(front, "report", 400.0f, 172.0f + rows, say("REPORT {0}", memory.person_name));
     paint.wrapped(
         area.cut_top(36.0f),
-        "The server's admins see your report with the last lines of chat. The player is not told "
-        "who sent it.",
+        say("The server's admins see your report with the last lines of chat. The player is not "
+            "told "
+            "who sent it."),
         kSmallText,
         theme::kMuted,
         16.0f
@@ -492,7 +517,7 @@ void draw_report_popup(Front& front) {
         );
         paint.text(
             Area{line.x + 24.0f, line.y, line.w - 24.0f, line.h},
-            state.reasons[n],
+            say(state.reasons[n]),
             kBodyText,
             it.focused ? theme::kBright : theme::kGold
         );
@@ -505,17 +530,19 @@ void draw_report_popup(Front& front) {
     // Nothing leaves this server unless the player says so.
     if (shares) {
         ui.toggle(
-            area.cut_top(theme::kRow), "ALSO SEND TO " + capitals(state.report_issuer), memory.share
+            area.cut_top(theme::kRow),
+            say("ALSO SEND TO {0}", capitals(state.report_issuer)),
+            memory.share
         );
     }
 
     area.cut_top(6.0f);
     ui.text_field(
-        area.cut_top(24.0f), "report note", memory.prompt, "What happened? (optional)", 80
+        area.cut_top(24.0f), "report note", memory.prompt, say("What happened? (optional)"), 80
     );
     area.cut_top(6.0f);
 
-    if (ui.command(area.cut_top(theme::kRow + 2.0f), "SEND REPORT")) {
+    if (ui.command(area.cut_top(theme::kRow + 2.0f), say("SEND REPORT"))) {
         front.send(
             OPENRAC_FRONT_DO_REPORT,
             memory.reason,
@@ -526,7 +553,7 @@ void draw_report_popup(Front& front) {
         front.close_popup();
     }
 
-    ui.hints({{PRESS_ACCEPT, "SELECT"}, {PRESS_BACK, "CANCEL"}});
+    ui.hints({{PRESS_ACCEPT, say("SELECT")}, {PRESS_BACK, say("CANCEL")}});
     close_on_back(front);
     ui.end_layer();
 }
@@ -538,22 +565,23 @@ void draw_penalty_popup(Front& front) {
     const bool mutes = memory.power == OPENRAC_FRONT_POWER_MUTE_CHAT
                        || memory.power == OPENRAC_FRONT_POWER_MUTE_VOICE;
     const bool timed = memory.power == OPENRAC_FRONT_POWER_BAN || (mutes && state.game_mutes == 0);
-    const char* title = memory.power == OPENRAC_FRONT_POWER_BAN          ? "BAN"
-                        : memory.power == OPENRAC_FRONT_POWER_KICK       ? "KICK"
-                        : memory.power == OPENRAC_FRONT_POWER_RENAME     ? "RENAME"
-                        : memory.power == OPENRAC_FRONT_POWER_MUTE_VOICE ? "MUTE MICROPHONE"
-                                                                         : "MUTE CHAT";
-    const char* effect = memory.power == OPENRAC_FRONT_POWER_KICK ? "They leave this game now."
+    const char* title = memory.power == OPENRAC_FRONT_POWER_BAN          ? say("BAN")
+                        : memory.power == OPENRAC_FRONT_POWER_KICK       ? say("KICK")
+                        : memory.power == OPENRAC_FRONT_POWER_RENAME     ? say("RENAME")
+                        : memory.power == OPENRAC_FRONT_POWER_MUTE_VOICE ? say("MUTE MICROPHONE")
+                                                                         : say("MUTE CHAT");
+    const char* effect = memory.power == OPENRAC_FRONT_POWER_KICK ? say("They leave this game now.")
                          : memory.power == OPENRAC_FRONT_POWER_RENAME
-                             ? "They have to choose another name to play here again."
-                             : "Until this game ends.";
+                             ? say("They have to choose another name to play here again.")
+                             : say("Until this game ends.");
     Area area = begin_popup(
         front, "penalty", 400.0f, 192.0f, std::string(title) + " " + memory.person_name
     );
 
     if (state.reason_count > 0) {
         memory.reason = std::clamp(memory.reason, 0, state.reason_count - 1);
-        const int step = ui.option(area.cut_top(theme::kRow), "WHY:", state.reasons[memory.reason]);
+        const int step =
+            ui.option(area.cut_top(theme::kRow), say("WHY:"), say(state.reasons[memory.reason]));
 
         if (step != 0) {
             memory.reason =
@@ -566,8 +594,9 @@ void draw_penalty_popup(Front& front) {
     if (timed) {
         const int count = std::max(lengths(state), 1);
         memory.minutes = std::clamp(memory.minutes, 0, count - 1);
-        const int step =
-            ui.option(length, "FOR:", kMinuteNames[static_cast<std::size_t>(memory.minutes)]);
+        const int step = ui.option(
+            length, say("FOR:"), say(kMinuteNames[static_cast<std::size_t>(memory.minutes)])
+        );
 
         if (step != 0) {
             memory.minutes = (memory.minutes + (step < 0 ? count - 1 : 1)) % count;
@@ -578,7 +607,11 @@ void draw_penalty_popup(Front& front) {
 
     area.cut_top(6.0f);
     ui.text_field(
-        area.cut_top(24.0f), "penalty reason", memory.prompt, "In your own words (optional)", 80
+        area.cut_top(24.0f),
+        "penalty reason",
+        memory.prompt,
+        say("In your own words (optional)"),
+        80
     );
     area.cut_top(10.0f);
 
@@ -597,7 +630,7 @@ void draw_penalty_popup(Front& front) {
         front.close_popup();
     }
 
-    ui.hints({{PRESS_ACCEPT, "SELECT"}, {PRESS_BACK, "CANCEL"}});
+    ui.hints({{PRESS_ACCEPT, say("SELECT")}, {PRESS_BACK, say("CANCEL")}});
     close_on_back(front);
     ui.end_layer();
 }

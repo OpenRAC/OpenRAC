@@ -49,7 +49,7 @@ void draw_lobby(Front& front, Area body) {
 
     if (front.wide()) {
         const Area rows = draw_heading(
-            ui, draw_box(ui, body.cut_left(150.0f)), "ROOMS", count_text(state.room_count)
+            ui, draw_box(ui, body.cut_left(150.0f)), say("ROOMS"), count_text(state.room_count)
         );
         body.cut_left(theme::kGap);
         ListSpec spec;
@@ -58,7 +58,7 @@ void draw_lobby(Front& front, Area body) {
         spec.key = [&state](int n) {
             return static_cast<std::uint64_t>(state.rooms[n].id);
         };
-        spec.empty = "Looking...";
+        spec.empty = say("Looking...");
         const ListResult result = ui.list(rows, spec, [&](const ListRow& row) {
             const openrac_front_room& room = state.rooms[row.index];
             Area line = row.area.inset(theme::kPad * 0.5f, 0.0f);
@@ -83,17 +83,17 @@ void draw_lobby(Front& front, Area body) {
     const Area side = body.cut_right(front.wide() ? 180.0f : 170.0f);
     body.cut_right(theme::kGap);
     const Area people =
-        draw_heading(ui, draw_box(ui, side), "PLAYERS", count_text(state.people_count));
+        draw_heading(ui, draw_box(ui, side), say("PLAYERS"), count_text(state.people_count));
 
     // ---- The talk ----
 
     Area talk = draw_box(ui, body);
-    const std::string_view room =
-        state.room_count > 0 ? std::string_view(state.rooms[here].name) : std::string_view("LOBBY");
+    const std::string_view room = state.room_count > 0 ? std::string_view(state.rooms[here].name)
+                                                       : std::string_view(say("LOBBY"));
     std::string right;
 
     if (!front.wide() && state.room_count > 0) {
-        right = "Room " + std::to_string(here + 1) + " of " + std::to_string(state.room_count);
+        right = say("Room {0} of {1}", std::to_string(here + 1), std::to_string(state.room_count));
     }
 
     Area head{talk.x, talk.y, talk.w, theme::kRow};
@@ -130,9 +130,9 @@ void draw_lobby(Front& front, Area body) {
     } else if ((state.can_talk != 0 || state.voice_off != 0) && front.wide()) {
         // Hold to talk, lit while it is held, or the way to switch voice chat on.
         const bool on = state.talking != 0;
-        const std::string_view label = state.voice_off != 0 ? "TURN ON VOICE"
-                                       : on                 ? "TALKING"
-                                                            : "HOLD TO TALK";
+        const std::string_view label = state.voice_off != 0 ? say("TURN ON VOICE")
+                                       : on                 ? say("TALKING")
+                                                            : say("HOLD TO TALK");
         const float wide = paint.width(label, kHeadingText);
         const float cue = ui.prompt_width(15.0f, PRESS_L2);
         Area hold{head.right() - wide - cue - 10.0f, head.y, wide + cue + 8.0f, head.h};
@@ -153,7 +153,7 @@ void draw_lobby(Front& front, Area body) {
     spec.key = [&state](int n) {
         return state.people[n].key;
     };
-    spec.empty = "Nobody here yet";
+    spec.empty = say("Nobody here yet");
     const ListResult players = ui.list(people, spec, [&](const ListRow& row) {
         draw_player(front, row, state.people[row.index]);
     });
@@ -185,12 +185,12 @@ void draw_lobby(Front& front, Area body) {
 
     ui.hints(
         {{PRESS_ACCEPT,
-          on_rooms          ? "ENTER ROOM"
-          : players.focused ? "OPEN CARD"
-                            : "TYPE"},
-         {PRESS_SQUARE, players.focused ? "CARD" : "PLAYERS"},
-         {PRESS_CIRCLE, "QUICK CHAT"},
-         {PRESS_BACK, "BACK"}}
+          on_rooms          ? say("ENTER ROOM")
+          : players.focused ? say("OPEN CARD")
+                            : say("TYPE")},
+         {PRESS_SQUARE, players.focused ? say("CARD") : say("PLAYERS")},
+         {PRESS_CIRCLE, say("QUICK CHAT")},
+         {PRESS_BACK, say("BACK")}}
     );
 }
 

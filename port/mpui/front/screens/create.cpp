@@ -99,7 +99,11 @@ void draw_create(Front& front, Area body) {
         front.send(OPENRAC_FRONT_DO_CREATE_GAME);
     }
 
-    ui.hints({{PRESS_ACCEPT, "SELECT"}, {PRESS_CIRCLE, "CREATE GAME"}, {PRESS_BACK, "BACK"}});
+    ui.hints(
+        {{PRESS_ACCEPT, say("SELECT")},
+         {PRESS_CIRCLE, say("CREATE GAME")},
+         {PRESS_BACK, say("BACK")}}
+    );
 }
 
 }  // namespace openrac::mpui::front

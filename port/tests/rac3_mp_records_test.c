@@ -248,7 +248,7 @@ static void test_verified(void) {
     }
     answer(STATS_LADDER_READ);
     assert(state.me.games == 12 && state.me.wins == 8 && state.losses < 0);
-    assert(!strcmp(value(0, "RANKED GAMES", "Time played"), "1 h 01 m 01 s"));
+    assert(!strcmp(value(0, "RANKED GAMES", "Time played"), "1 h 01 min 01 s"));
     assert(!strcmp(value(0, "RANKED GAMES", "Kill/death ratio"), "2.00"));
     assert(!strcmp(value(0, "RANKED GAMES", "Kills minus suicides"), "26"));
     assert(!*value(1, "RECORD", "Wins"));

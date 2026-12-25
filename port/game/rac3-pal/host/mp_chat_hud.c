@@ -17,6 +17,7 @@
 #include "mp_ping.h"
 #include "mp_score_hud.h"
 #include "mp_text.h"
+#include "mpui/words.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/mp_badges.h"
@@ -45,6 +46,12 @@ static int setting(const char* name, int initial, int lo, int hi) {
 
 static void convert(char out[129], const char* utf8) {
     mp_text_hud(out, 129, utf8, openrac_online.hud.glyphs);
+}
+
+/* Writes the text `english` in the game's language, in the bytes of its font. */
+static const char* caption(char out[129], const char* english) {
+    convert(out, openrac_say(english));
+    return out;
 }
 
 /* FontPrint uses the selected font's kerning. Keep the natural height when
@@ -447,7 +454,15 @@ static void keyboard(const View* v, float y, float pitch) {
 /* Screen 37 is lobby-only. Give the eight saved commands the same
  * single selection and gold rows in the map's HUD. */
 static void commands(const View* v, float y, float pitch) {
-    static const char* const directions[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+    static const char* const directions[] =
+        {"compass|N",
+         "compass|NE",
+         "compass|E",
+         "compass|SE",
+         "compass|S",
+         "compass|SW",
+         "compass|W",
+         "compass|NW"};
     const struct openrac_chat_editor* c = v->edit;
     for (int i = 0; i < 8; i++) {
         char item[144];
@@ -460,7 +475,8 @@ static void commands(const View* v, float y, float pitch) {
         if (!*phrase || openrac_game_option("game_quick_only", 0)) {
             phrase = openrac_online.quick[id];
         }
-        const int start = snprintf(item, sizeof item, "%s   ", directions[i]);
+        char direction[129];
+        const int start = snprintf(item, sizeof item, "%s   ", caption(direction, directions[i]));
         mp_text_marked(
             item + start, marks + start, sizeof item - start, phrase, openrac_online.hud.glyphs
         );
@@ -511,12 +527,15 @@ static void roster(const View* v) {
         team_badge(v, player->team, v->w * .43f, cy, 20 * v->scale, title_colour);
         card_badges(v, &player->card, v->w * .46f, cy, 20 * v->scale, v->w * .16f, GOLD);
     } else {
-        snprintf(title, sizeof title, "%s", "Player left");
+        caption(title, "Player left");
     }
-    snprintf(rows[0], 64, "%s", player && player->muted ? "UNMUTE CHAT" : "MUTE CHAT");
+    char text[129];
+    snprintf(
+        rows[0], 64, "%s", caption(text, player && player->muted ? "UNMUTE CHAT" : "MUTE CHAT")
+    );
     const int voice_muted = openrac_roster_row(player, OPENRAC_ROSTER_MUTE_VOICE)
                             && openrac_online.voice_mute(player, 0);
-    snprintf(rows[1], 64, "%s", voice_muted ? "UNMUTE VOICE" : "MUTE VOICE");
+    snprintf(rows[1], 64, "%s", caption(text, voice_muted ? "UNMUTE VOICE" : "MUTE VOICE"));
     snprintf(rows[2], 64, "%s", mp_hud_caption(v->game, 0x1398, "CANCEL"));
     const char* const texts[MP_PANEL_ROWS] = {rows[0], rows[1], rows[2]};
     static const int actions[MP_PANEL_ROWS] =
@@ -703,7 +722,8 @@ static void composer(const View* v) {
                          : input == 1 ? "Cross Choose    L3 Channel    Circle Close"
                          : input == 2 ? "B Choose    L stick Channel    A Close"
                                       : "A Choose    L stick Channel    B Close";
-    hud_label(v, prompt, mid, v->h * .956f, v->w * .8f, .72f * v->scale, GOLD, 1);
+    char shown[129];
+    hud_label(v, caption(shown, prompt), mid, v->h * .956f, v->w * .8f, .72f * v->scale, GOLD, 1);
     if (c->quick) {
         commands(v, start, pitch);
     } else {
@@ -730,12 +750,13 @@ static void radio(const View* v) {
     float y = v->h * 0.29f;
     const float pitch = 20 * s;
     if (hud->talk) {
+        char text[129];
         const float cx = v->w * 0.71f + v->side;
         const float cy = v->h * 0.09f;
         button(
             v,
             OPENRAC_CHAT_TALK,
-            hud->held ? "Talking" : "Hold to talk",
+            caption(text, hud->held ? "Talking" : "Hold to talk"),
             cx,
             cy,
             78 * s,
@@ -781,7 +802,10 @@ static void radio(const View* v) {
         float available = x + w - next - 5;
         if (waiting) {
             const float width = fminf(42 * s, available * .45f);
-            hud_label(v, "Waiting", next + available - width, y, width, .6f * s, ink, 0);
+            char text[129];
+            hud_label(
+                v, caption(text, "Waiting"), next + available - width, y, width, .6f * s, ink, 0
+            );
             available -= width + 1;
         }
         char name[129];
@@ -876,16 +900,19 @@ static void scoreboard(const View* v, const MpBoard* b) {
     const char* names = mp_hud_caption(v->game, 0x1332, "Player");
     hud_label(v, names, v->w * .14f, y, v->w * .21f, scale, WHITE, 0);
     if (b->pages > 1) {
-        char turn[48];
+        char turn[160], text[129];
         const char* input = openrac_online.input == 5   ? "Swipe"
                             : openrac_online.input == 4 ? "PgUp / PgDn"
                                                         : "L1 / R1";
-        snprintf(turn, sizeof turn, "%s   %u/%u", input, b->page + 1, b->pages);
+        snprintf(turn, sizeof turn, "%s   %u/%u", caption(text, input), b->page + 1, b->pages);
         hud_label(v, turn, v->w * .42f, y, v->w * .17f, scale, GOLD, 1);
     }
-    hud_label(v, b->flags ? "Captures" : "Score", v->w * .57f, y, v->w * .11f, scale, WHITE, 1);
-    hud_label(v, b->flags ? "Returns" : "Deaths", v->w * .70f, y, v->w * .11f, scale, WHITE, 1);
-    hud_label(v, "Ping", v->w * .80f, y, v->w * .07f, scale, WHITE, 1);
+    char head[129];
+    caption(head, b->flags ? "Captures" : "Score");
+    hud_label(v, head, v->w * .57f, y, v->w * .11f, scale, WHITE, 1);
+    caption(head, b->flags ? "Returns" : "Deaths");
+    hud_label(v, head, v->w * .70f, y, v->w * .11f, scale, WHITE, 1);
+    hud_label(v, caption(head, "Ping"), v->w * .80f, y, v->w * .07f, scale, WHITE, 1);
     badge(v, MPUI_MIC, v->w * .87f, y, pitch * .86f, WHITE);
     for (int g = 0; g < page->group_count; ++g) {
         if (b->teams) {
@@ -894,8 +921,10 @@ static void scoreboard(const View* v, const MpBoard* b) {
             y += pitch;
             strip(v, v->w / 2, y, v->w * .82f, pitch - 1, 0x500D0A08u);
             team_badge(v, team.team, v->w * .11f, y, pitch * .96f, colour);
-            char name[16];
-            snprintf(name, sizeof name, "Team %d", team.team + 1);
+            char number[4], text[64], name[129];
+            snprintf(number, sizeof number, "%d", team.team + 1);
+            openrac_say_with(text, sizeof text, "Team {0}", (const char* const[]){number, NULL});
+            convert(name, text);
             hud_label(v, name, v->w * .14f, y, v->w * .28f, scale, colour, 0);
             points(v, team, y, scale, colour);
         }
@@ -934,7 +963,7 @@ static void notice(const View* v) {
     const float hx = v->w * 0.15f, line = split ? 11 : 14;
     const float scale = split ? 0.55f : 0.72f;
     char text[129], lines[4][129];
-    convert(text, hud->warning);
+    caption(text, hud->warning);
 
     /* Break at spaces to the box's width, as its layout box does. */
     GFRAME(str, 136);

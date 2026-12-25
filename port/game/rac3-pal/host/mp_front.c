@@ -36,6 +36,11 @@
 
 /* The first glyph of the characters the game writes in two bytes. */
 #define TWO_BYTE_GLYPHS 0x7Fu
+/* The French joined oe, which the lobby's keyboard does not type: Unicode's codes and the game's. */
+#define UNICODE_CAPITAL_OE 0x152u
+#define UNICODE_OE 0x153u
+#define GAME_CAPITAL_OE 0x8037u
+#define GAME_OE 0x8038u
 /* A font's kerning list ends well before this many pairs. */
 #define KERNING_MOST 64
 
@@ -45,6 +50,9 @@ static unsigned game_code(uint32_t code) {
 
     if (code > 32 && code < 127) {
         return code;
+    }
+    if (code == UNICODE_CAPITAL_OE || code == UNICODE_OE) {
+        return code == UNICODE_OE ? GAME_OE : GAME_CAPITAL_OE;
     }
     if (code < 0xA1 || code > 0xFF) {
         return 0;

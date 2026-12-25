@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "mpui/front/common.h"
@@ -15,7 +16,7 @@ namespace openrac::mpui::front {
 namespace {
 
 // The tabs of modes, "ALL" first; the numbers are the game's.
-constexpr std::array<std::string_view, 4> kTabs{"ALL", "SIEGE", "CTF", "DEATHMATCH"};
+constexpr std::array<const char*, 4> kTabs{"games|ALL", "SIEGE", "CTF", "DEATHMATCH"};
 
 // The list's columns at the right of the game's name.
 constexpr float kPing = 48.0f;
@@ -74,7 +75,7 @@ void draw_detail(Front& front, Area area, const openrac_front_game* game) {
         );
         paint.wrapped(
             {box.x, box.y + box.h * 0.3f + 38.0f, box.w, 60.0f},
-            "Select a game to see its map, its rules and who is in it",
+            say("Select a game to see its map, its rules and who is in it"),
             kSmallText,
             theme::kMuted,
             16.0f,
@@ -94,31 +95,28 @@ void draw_detail(Front& front, Area area, const openrac_front_game* game) {
     }
 
     paint.text(title, game->name, kNameText, theme::kBright);
-    paint.text(
-        box.cut_top(17.0f),
-        std::string(game->map_name) + ", " + game->mode_name,
-        kBodyText,
-        theme::kGold
+    draw_pair(front, box, game->map_name, game->mode_name, kBodyText, theme::kGold, 17.0f);
+    draw_pair(
+        front, box, minutes_text(game->minutes), game->rules, kSmallText, theme::kMuted, 15.0f
     );
-    paint.text(
-        box.cut_top(15.0f),
-        minutes_text(game->minutes) + (game->rules[0] != 0 ? ", " : "") + game->rules,
-        kSmallText,
-        theme::kMuted
-    );
-    paint.text(box.cut_top(15.0f), "Host: " + std::string(game->host), kSmallText, theme::kMuted);
+    paint.text(box.cut_top(15.0f), say("Host: {0}", game->host), kSmallText, theme::kMuted);
 
     // Why the game cannot be joined comes before who is in it.
-    const char* reason = game->reason[0] != 0                              ? game->reason
-                         : (game->flags & OPENRAC_FRONT_GAME_FULL) != 0    ? "This game is full"
-                         : (game->flags & OPENRAC_FRONT_GAME_STARTED) != 0 ? "The match has started"
-                                                                           : nullptr;
+    const char* reason = game->reason[0] != 0                           ? game->reason
+                         : (game->flags & OPENRAC_FRONT_GAME_FULL) != 0 ? say("This game is full")
+                         : (game->flags & OPENRAC_FRONT_GAME_STARTED) != 0
+                             ? say("The match has started")
+                             : nullptr;
 
     if (reason != nullptr) {
-        Area line = box.cut_top(18.0f);
-        paint.icon(Icon::WARNING, line.cut_left(15.0f), 12.0f, theme::kDanger);
-        line.cut_left(3.0f);
-        paint.text(line, reason, kSmallText, theme::kDanger);
+        const Area sign = box.cut_left(15.0f);
+        paint.icon(Icon::WARNING, {sign.x, sign.y, sign.w, 18.0f}, 12.0f, theme::kDanger);
+        box.cut_left(3.0f);
+        box.cut_top(1.5f);
+        box.cut_top(
+            paint.wrapped({box.x, box.y, box.w, 30.0f}, reason, kSmallText, theme::kDanger, 15.0f)
+        );
+        box = {sign.x, box.y, box.right() - sign.x, box.h};
     }
 
     box.cut_top(3.0f);
@@ -149,10 +147,7 @@ void draw_find(Front& front, Area body) {
     Memory& memory = front.memory();
     Ui& ui = front.ui();
 
-    const Area top = cut_tabs(ui, body);
-    // The game numbers Siege 0, Capture the Flag 1 and Deathmatch 2.
-    memory.game_mode = ui.tabs(top, kTabs, memory.game_mode + 1) - 1;
-
+    Area top = cut_tabs(ui, body);
     std::vector<int> shown;
 
     for (int n = 0; n < state.game_count; ++n) {
@@ -166,22 +161,29 @@ void draw_find(Front& front, Area body) {
 
     if (front.wide()) {
         const std::string text =
-            count_text(count) + (count == 1 ? " game" : " games")
-            + (hidden > 0 ? ", " + std::to_string(hidden) + " hidden" : std::string());
-        front.paint().text(top, text, kSmallText, theme::kMuted, Align::RIGHT);
+            say_count(count, "{0} game", "{0} games")
+            + (hidden > 0 ? ", " + say_count(hidden, "one|{0} hidden", "many|{0} hidden")
+                          : std::string());
+        const float room = front.paint().width(text, kSmallText) + theme::kPad;
+        front.paint().text(top.cut_right(room), text, kSmallText, theme::kMuted, Align::RIGHT);
     }
+
+    // The game numbers Siege 0, Capture the Flag 1 and Deathmatch 2.
+    std::array<std::string_view, kTabs.size()> labels;
+    std::ranges::transform(kTabs, labels.begin(), [](const char* tab) { return say(tab); });
+    memory.game_mode = ui.tabs(top, labels, memory.game_mode + 1) - 1;
 
     const Area detail = body.cut_right(front.wide() ? 252.0f : 172.0f);
     body.cut_right(theme::kGap);
     const Area table = draw_box(ui, body);
-    const Area rows = draw_heading(ui, table, "GAME", {}, Align::LEFT);
+    const Area rows = draw_heading(ui, table, say("GAME"), {}, Align::LEFT);
     constexpr TextStyle kColumn{Font::WIDE, 13.0f};
     Area head = Area{table.x, table.y, table.w, theme::kRow}.inset(theme::kPad * 0.5f, 0.0f);
-    front.paint().text(head.cut_right(kPing), "PING", kColumn, theme::kGold, Align::RIGHT);
+    front.paint().text(head.cut_right(kPing), say("PING"), kColumn, theme::kGold, Align::RIGHT);
     head.cut_right(kPlayers + 6.0f + kMark * kMarks);
 
     if (front.wide()) {
-        front.paint().text(head.cut_right(kMap), "MAP", kColumn, theme::kGold);
+        front.paint().text(head.cut_right(kMap), say("MAP"), kColumn, theme::kGold);
     }
 
     ListSpec spec;
@@ -190,10 +192,10 @@ void draw_find(Front& front, Area body) {
     spec.key = [&](int n) {
         return state.games[shown[static_cast<std::size_t>(n)]].key;
     };
-    spec.empty = state.searching != 0   ? "Looking for games..."
-                 : state.game_count > 0 ? "No game in this mode"
-                 : hidden > 0           ? "Your filters hide every game"
-                                        : "No game is open. Create the first!";
+    spec.empty = state.searching != 0   ? say("Looking for games...")
+                 : state.game_count > 0 ? say("No game in this mode")
+                 : hidden > 0           ? say("Your filters hide every game")
+                                        : say("No game is open. Create the first!");
 
     // A game chosen on another screen is the one selected here.
     if (memory.game != 0) {
@@ -227,8 +229,7 @@ void draw_find(Front& front, Area body) {
             openrac_front_command join{};
             join.kind = OPENRAC_FRONT_DO_JOIN_GAME;
             join.key = key;
-            front
-                .ask("PASSWORD", std::string(selected->name) + " asks for a password.", join, true);
+            front.ask(say("PASSWORD"), say("{0} asks for a password.", selected->name), join, true);
         } else {
             front.send(OPENRAC_FRONT_DO_JOIN_GAME, 0, 0, key);
         }
@@ -243,18 +244,19 @@ void draw_find(Front& front, Area body) {
     }
 
     ui.hints(
-        {{PRESS_ACCEPT, "JOIN", selected != nullptr},
-         {PRESS_SQUARE, state.filters_on != 0 ? "FILTERS ON" : "FILTERS"},
-         {PRESS_CIRCLE, "REFRESH"},
-         {PRESS_BACK, "BACK"}}
+        {{PRESS_ACCEPT, say("JOIN"), selected != nullptr},
+         {PRESS_SQUARE, state.filters_on != 0 ? say("FILTERS ON") : say("FILTERS")},
+         {PRESS_CIRCLE, say("REFRESH")},
+         {PRESS_BACK, say("BACK")}}
     );
 }
 
 void draw_filters_popup(Front& front) {
     const openrac_front_state& state = front.state();
     Ui& ui = front.ui();
-    const Area area = begin_popup(front, "filters", 420.0f, 12.0f * theme::kRow + 52.0f, "FILTERS");
-    static constexpr std::array<const char*, 1> kCommands{"RESET FILTERS"};
+    const Area area =
+        begin_popup(front, "filters", 420.0f, 12.0f * theme::kRow + 52.0f, say("FILTERS"));
+    const std::array<const char*, 1> commands{say("RESET FILTERS")};
     const OptionsResult result = draw_options(
         front,
         area,
@@ -262,7 +264,7 @@ void draw_filters_popup(Front& front) {
         state.filters,
         state.filter_count,
         0,
-        kCommands,
+        commands,
         OPENRAC_FRONT_DO_FILTER,
         OPENRAC_FRONT_DO_NOTHING
     );
@@ -271,7 +273,7 @@ void draw_filters_popup(Front& front) {
         front.send(OPENRAC_FRONT_DO_FILTER);
     }
 
-    ui.hints({{PRESS_ACCEPT, "CHANGE"}, {PRESS_BACK, "DONE"}});
+    ui.hints({{PRESS_ACCEPT, say("CHANGE")}, {PRESS_BACK, say("DONE")}});
 
     if (ui.take(PRESS_BACK) || ui.take(PRESS_SQUARE)) {
         ui.sound(SOUND_BACK);

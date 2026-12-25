@@ -10,6 +10,7 @@
 
 #include "mp_net_internal.h"
 #include "mp_score_pings.h"
+#include "mpui/words.h"
 #include "openrac/game_host.h"
 #include "openrac/player_login.h"
 
@@ -316,13 +317,18 @@ static void refusal(net_link* link, int reason, reader* r) {
             GREF(int32_t, NET_BLOCK + 0x634) = 2;
             rac3_mp_ui_join_error(0x28);
         }
-        char message[128];
+        char message[192];
         if (!strncmp(detail, "update ", 7)) {
             snprintf(message, sizeof message, "Please update the game.");
         } else if (!strncmp(detail, "server-old ", 11)) {
             snprintf(message, sizeof message, "This server is too old.");
         } else if (detail[0]) {
-            snprintf(message, sizeof message, "This server needs %s.", detail);
+            openrac_say_with(
+                message,
+                sizeof message,
+                "This server needs {0}.",
+                (const char* const[]){detail, NULL}
+            );
         } else {
             snprintf(message, sizeof message, "This server needs another version of the game.");
         }

@@ -25,18 +25,18 @@ void draw_without(Front& front, Area body) {
     box.cut_top(8.0f);
     paint.text(
         box.cut_top(theme::kTitle),
-        invited ? "CLAN INVITATION" : "NO CLAN YET",
+        invited ? say("CLAN INVITATION") : say("NO CLAN YET"),
         kHeadingText,
         theme::kBright,
         Align::CENTRE
     );
     paint.wrapped(
         box.cut_top(58.0f),
-        invited ? std::string(state.invitation.from) + " invites you " + state.invitation.text + "."
+        invited ? say("{0} invites you {1}.", state.invitation.from, state.invitation.text)
         : state.social != 0
-            ? "A clan is a group with a name of its own, a message for its members and its own row "
-              "in the ranking. Start one, or wait for a clan's leader to invite you."
-            : "Sign in with the launcher to start or join a clan.",
+            ? say("A clan is a group with a name of its own, a message for its members and its own "
+                  "row in the ranking. Start one, or wait for a clan's leader to invite you.")
+            : say("Sign in with the launcher to start or join a clan."),
         kBodyText,
         theme::kGold,
         18.0f,
@@ -48,20 +48,20 @@ void draw_without(Front& front, Area body) {
     };
 
     if (invited) {
-        if (ui.command(row(), "JOIN CLAN", true, theme::kFriend)) {
+        if (ui.command(row(), say("JOIN CLAN"), true, theme::kFriend)) {
             front.answer_invitation(true);
         }
-        if (ui.command(row(), "DECLINE")) {
+        if (ui.command(row(), say("DECLINE"))) {
             front.answer_invitation(false);
         }
     }
-    if (ui.command(row(), "CREATE CLAN", state.social != 0)) {
+    if (ui.command(row(), say("CREATE CLAN"), state.social != 0)) {
         openrac_front_command then{};
         then.kind = OPENRAC_FRONT_DO_CLAN;
         then.id = OPENRAC_FRONT_CLAN_CREATE;
         front.ask(
-            "CREATE CLAN",
-            "The clan's name: up to 16 letters, numbers and spaces.",
+            say("CREATE CLAN"),
+            say("The clan's name: up to 16 letters, numbers and spaces."),
             then,
             false,
             kLongestName
@@ -78,7 +78,7 @@ void draw_clan(Front& front, Area body) {
 
     if (state.clan_name[0] == 0) {
         draw_without(front, body);
-        ui.hints({{PRESS_ACCEPT, "SELECT", state.social != 0}, {PRESS_BACK, "BACK"}});
+        ui.hints({{PRESS_ACCEPT, say("SELECT"), state.social != 0}, {PRESS_BACK, say("BACK")}});
         return;
     }
 
@@ -90,14 +90,14 @@ void draw_clan(Front& front, Area body) {
             return !has(person, OPENRAC_FRONT_INVITED);
         });
     const Area rows =
-        draw_heading(ui, draw_box(ui, body), "MEMBERS", count_text(static_cast<int>(members)));
+        draw_heading(ui, draw_box(ui, body), say("MEMBERS"), count_text(static_cast<int>(members)));
     ListSpec spec;
     spec.name = "clan rows";
     spec.count = state.clan_count;
     spec.key = [&state](int n) {
         return state.clan[n].key;
     };
-    spec.empty = "Looking for the members...";
+    spec.empty = say("Looking for the members...");
     const ListResult result = ui.list(rows, spec, [&](const ListRow& row) {
         const openrac_front_person& person = state.clan[row.index];
         Area line = row.area.inset(theme::kPad * 0.5f, 0.0f);
@@ -117,12 +117,13 @@ void draw_clan(Front& front, Area body) {
             online ? name_colour(person.flags, row.item.focused) : theme::kMuted
         );
         line.cut_left(6.0f);
+        const std::string where = place_text(front, person.where, line.w);
         paint.text(
             line,
-            asked                 ? "Invited"
-            : online              ? person.where
+            asked                 ? say("Invited")
+            : online              ? where.c_str()
             : person.seen[0] != 0 ? person.seen
-                                  : "Away",
+                                  : say("Away"),
             kBodyText,
             theme::kMuted
         );
@@ -148,7 +149,7 @@ void draw_clan(Front& front, Area body) {
     box.cut_top(5.0f);
     paint.wrapped(
         box,
-        state.clan_message[0] != 0 ? state.clan_message : "The leader has left no message.",
+        state.clan_message[0] != 0 ? state.clan_message : say("The leader has left no message."),
         kBodyText,
         state.clan_message[0] != 0 ? theme::kGold : theme::kMuted,
         18.0f
@@ -157,35 +158,40 @@ void draw_clan(Front& front, Area body) {
     then.kind = OPENRAC_FRONT_DO_CLAN;
 
     if (state.clan_leader != 0) {
-        if (ui.command(commands.row(), "EDIT MESSAGE")) {
+        if (ui.command(commands.row(), say("EDIT MESSAGE"))) {
             then.id = OPENRAC_FRONT_CLAN_MESSAGE;
             front.ask(
-                "CLAN MESSAGE", "Every member reads it here.", then, false, 160, state.clan_message
+                say("CLAN MESSAGE"),
+                say("Every member reads it here."),
+                then,
+                false,
+                160,
+                state.clan_message
             );
         }
-        if (ui.command(commands.row(), "INVITE PLAYER")) {
+        if (ui.command(commands.row(), say("INVITE PLAYER"))) {
             openrac_front_command invite{};
             invite.kind = OPENRAC_FRONT_DO_INVITE_CLAN;
-            front.ask("INVITE TO CLAN", "The name of the player.", invite);
+            front.ask(say("INVITE TO CLAN"), say("The name of the player."), invite);
         }
-        if (ui.command(commands.row(), "DISBAND")) {
+        if (ui.command(commands.row(), say("DISBAND"))) {
             then.id = OPENRAC_FRONT_CLAN_DISBAND;
             front.confirm(
-                "DISBAND CLAN",
-                "The clan and its record go away for every member. This cannot be undone.",
+                say("DISBAND CLAN"),
+                say("The clan and its record go away for every member. This cannot be undone."),
                 then
             );
         }
-    } else if (ui.command(commands.row(), "LEAVE CLAN")) {
+    } else if (ui.command(commands.row(), say("LEAVE CLAN"))) {
         then.id = OPENRAC_FRONT_CLAN_LEAVE;
-        front.confirm("LEAVE CLAN", "You need a new invitation to come back.", then);
+        front.confirm(say("LEAVE CLAN"), say("You need a new invitation to come back."), then);
     }
 
     if (result.chosen >= 0) {
         front.show_person(state.clan[result.chosen]);
     }
 
-    ui.hints({{PRESS_ACCEPT, "SELECT"}, {PRESS_BACK, "BACK"}});
+    ui.hints({{PRESS_ACCEPT, say("SELECT")}, {PRESS_BACK, say("BACK")}});
 }
 
 }  // namespace openrac::mpui::front

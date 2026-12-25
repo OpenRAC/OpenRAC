@@ -13,6 +13,8 @@
 #include "mp_rooms.h"
 #include "mp_social.h"
 #include "mp_text.h"
+#include "mpui/words.h"
+#include "openrac/game_host.h"
 
 static const lobby_reply lobby_replies[] = {
     {1, 0x03, 1, 0x04, 0x030, 0}, /* LOBBY_SESSION_OPEN_REQUEST */
@@ -1383,18 +1385,27 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
                 const int k = net_login.picked >= 0 && net_login.picked < lobby.regions_count
                                   ? net_login.picked
                                   : 0;
-                char city[NET_CITY_LONG_TEXT + 1], text[128];
+                char city[NET_CITY_LONG_TEXT + 1], text[256], shown[256];
                 mp_net_city_text(k, NET_CITY_LONG_TEXT, city, sizeof city);
-                snprintf(
-                    text, sizeof text,
-                    "By playing online on %s you agree to its rules and privacy policy.", city
+                openrac_say_with(
+                    text,
+                    sizeof text,
+                    "By playing online on {0} you agree to its rules and privacy policy.",
+                    (const char* const[]){city, NULL}
                 );
-                put_text(reply + M_BODY, text, 256);
+                mp_text_hud(shown, sizeof shown, text, openrac_online.hud.glyphs);
+                put_text(reply + M_BODY, shown, 256);
             } else {
-                put_text(
-                    reply + M_BODY,
-                    "By playing online you agree to this server's rules and privacy policy.", 256
+                char shown[256];
+                mp_text_hud(
+                    shown,
+                    sizeof shown,
+                    openrac_say(
+                        "By playing online you agree to this server's rules and privacy policy."
+                    ),
+                    openrac_online.hud.glyphs
                 );
+                put_text(reply + M_BODY, shown, 256);
             }
 
             break;

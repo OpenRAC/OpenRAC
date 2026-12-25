@@ -74,11 +74,12 @@ void draw_results(Front& front, Area body) {
     const float column = front.wide() ? 88.0f : 58.0f;
     const Area table = draw_box(ui, body);
     Area head = Area{table.x, table.y, table.w, theme::kRow}.inset(theme::kPad * 0.5f, 0.0f);
-    const Area rows = draw_heading(ui, table, "PLAYER", {}, Align::LEFT);
+    const Area rows = draw_heading(ui, table, say("PLAYER"), {}, Align::LEFT);
 
     for (int n = heads - 1; n >= 0; --n) {
+        // Two long headings side by side keep a gap.
         paint.text(
-            head.cut_right(column),
+            head.cut_right(column).cut_right(column - 6.0f),
             state.result_heads[n],
             {front.wide() ? Font::WIDE : Font::PLAIN, 11.5f},
             theme::kGold,
@@ -94,7 +95,7 @@ void draw_results(Front& front, Area body) {
     spec.heading = [&lines](int n) {
         return lines[static_cast<std::size_t>(n)].result < 0;
     };
-    spec.empty = "Waiting for the results...";
+    spec.empty = say("Waiting for the results...");
     const ListResult result = ui.list(rows, spec, [&](const ListRow& row) {
         const Line& at = lines[static_cast<std::size_t>(row.index)];
         Area line = row.area.inset(theme::kPad * 0.5f, 0.0f);
@@ -109,14 +110,16 @@ void draw_results(Front& front, Area body) {
             line.cut_left(20.0f);
             const float wide = paint.text(
                 line,
-                capitals(std::string(team_name(state, at.team)) + " team"),
+                capitals(say("{0} team", std::string(team_name(state, at.team)))),
                 kHeadingText,
                 theme::kBright
             );
 
             if (won) {
                 line.cut_left(wide + 12.0f);
-                ui.chip({line.x, line.middle_y() - 7.5f}, "Winner", theme::kFriend, Icon::TROPHY);
+                ui.chip(
+                    {line.x, line.middle_y() - 7.5f}, say("Winner"), theme::kFriend, Icon::TROPHY
+                );
             }
 
             return;
@@ -170,10 +173,10 @@ void draw_results(Front& front, Area body) {
     }
 
     ui.hints(
-        {{PRESS_ACCEPT, "CARD", result.cursor >= 0},
-         {PRESS_CIRCLE, "PLAY AGAIN"},
-         {PRESS_SQUARE, "CHAT"},
-         {PRESS_BACK, "LEAVE"}}
+        {{PRESS_ACCEPT, say("CARD"), result.cursor >= 0},
+         {PRESS_CIRCLE, say("PLAY AGAIN")},
+         {PRESS_SQUARE, say("CHAT")},
+         {PRESS_BACK, say("LEAVE")}}
     );
 }
 

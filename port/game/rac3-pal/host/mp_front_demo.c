@@ -4,12 +4,18 @@
  * TEST ONLY, off unless OPENRAC_RAC3_FRONT_DEMO=SCREEN is set: a made-up server for the online
  * front end, so every screen can be tried and photographed without one. SCREEN is the screen to
  * start on (online, servers, find, create, lobby, staging, results, friends, clan, stats,
- * settings). The commands work on the made-up data: rooms fill, chat answers, options step. */
+ * settings). The commands work on the made-up data: rooms fill and chat answers. The options of a new
+ * game, the filters and the settings are the real ones. What the game would say is in its language;
+ * names, chat and the server's own texts stay as they are written here. */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "mp_front.h"
+#include "mp_front_live.h"
+#include "mp_front_parts.h"
+#include "mpui/words.h"
+#include "openrac/game_host.h"
 #include "openrac/host_env.h"
 
 #define COUNT(list) ((int)(sizeof(list) / sizeof((list)[0])))
@@ -22,7 +28,6 @@ static int g_ready;
 static int g_countdown = -1;
 static int g_frames;
 static int g_shown_map; /* on the game list */
-static int g_new_map;   /* a new game's */
 static int g_searching; /* frames of a search still to go */
 static int g_line_count;
 static uint64_t g_line_id;
@@ -93,7 +98,7 @@ static openrac_front_person g_friends[] = {
      .tag = "52BB",
      .clan = "QFRC",
      .platform_name = "macOS",
-     .seen = "2 days ago"},
+     .seen = "{0} days ago"},
     {.key = 15,
      .session = 0,
      .ping = -1,
@@ -105,7 +110,7 @@ static openrac_front_person g_friends[] = {
      .flags = OPENRAC_FRONT_IS_FRIEND,
      .name = "Slim",
      .tag = "0D91",
-     .seen = "3 weeks ago"},
+     .seen = "{0} weeks ago"},
     {.key = 16,
      .session = 0,
      .ping = -1,
@@ -118,7 +123,7 @@ static openrac_front_person g_friends[] = {
      .flags = OPENRAC_FRONT_REQUESTED | OPENRAC_FRONT_ONLINE_NOW,
      .name = "Jürgen_88",
      .tag = "C7E0",
-     .seen = "now"},
+     .seen = "Just now"},
 };
 
 static openrac_front_person g_people[] = {
@@ -320,7 +325,7 @@ static openrac_front_game g_games[] = {
      .host = "Skrunch",
      .map_name = "Bakisi Isles",
      .mode_name = "Siege",
-     .rules = "All weapons, vehicles on",
+     .rules = "All weapons, vehicles",
      .people = {"Skrunch", "Rivet", "Kit", "Plumber", "Zurgo", "Nadiya"}},
     {.key = 302,
      .flags = OPENRAC_FRONT_GAME_LOCKED,
@@ -334,7 +339,7 @@ static openrac_front_game g_games[] = {
      .name = "Clan practice",
      .host = "Helga",
      .map_name = "Hoven Gorge",
-     .mode_name = "Capture the Flag",
+     .mode_name = "CTF",
      .rules = "Lancer, Flux, Gravity Bomb",
      .people = {"Helga", "Slim", "Sasha", "Al"}},
     {.key = 303,
@@ -377,7 +382,7 @@ static openrac_front_game g_games[] = {
      .minutes = 0,
      .seated = 5,
      .name = "Metropolis free for all",
-     .reason = "Your ping is above its limit",
+     .reason = "Ping too high.",
      .host = "Ace",
      .map_name = "Metropolis",
      .mode_name = "Deathmatch",
@@ -392,275 +397,55 @@ static openrac_front_room g_rooms[] = {
     {.id = 4, .players = 0, .most = 64, .name = "Tournaments"},
 };
 
-enum {
-    CREATE_NAME = 1,
-    CREATE_MAP,
-    CREATE_MODE,
-    CREATE_TIME,
-    CREATE_PLAYERS,
-    CREATE_PASSWORD,
-    CREATE_VOICE,
-    CREATE_FRIENDS,
-    CREATE_VEHICLES,
-    CREATE_LANCER,
-};
-
-static openrac_front_option g_create[] = {
-    {.id = 100, .kind = OPENRAC_FRONT_OPTION_HEADING, .page = 0, .enabled = 1, .label = "GAME"},
-    {.id = CREATE_NAME,
-     .kind = OPENRAC_FRONT_OPTION_TEXT,
-     .page = 0,
-     .enabled = 1,
-     .most = 24,
-     .label = "NAME:",
-     .value = "Veradictus's game",
-     .help = "What the game is called in the list."},
-    {.id = CREATE_MAP,
-     .kind = OPENRAC_FRONT_OPTION_CHOICE,
-     .page = 0,
-     .enabled = 1,
-     .label = "MAP:",
-     .value = "Bakisi Isles",
-     .help = "Where the game is played."},
-    {.id = CREATE_MODE,
-     .kind = OPENRAC_FRONT_OPTION_CHOICE,
-     .page = 0,
-     .enabled = 1,
-     .label = "MODE:",
-     .value = "Siege",
-     .help = "Siege: destroy the other team's base."},
-    {.id = CREATE_TIME,
-     .kind = OPENRAC_FRONT_OPTION_CHOICE,
-     .page = 0,
-     .enabled = 1,
-     .label = "TIME LIMIT:",
-     .value = "20 minutes",
-     .help = "The game ends after this long."},
-    {.id = CREATE_PLAYERS,
-     .kind = OPENRAC_FRONT_OPTION_CHOICE,
-     .page = 0,
-     .enabled = 1,
-     .label = "PLAYERS:",
-     .value = "8",
-     .help = "How many players fit in."},
-    {.id = 101,
-     .kind = OPENRAC_FRONT_OPTION_HEADING,
-     .page = 0,
-     .enabled = 1,
-     .label = "WHO MAY JOIN"},
-    {.id = CREATE_PASSWORD,
-     .kind = OPENRAC_FRONT_OPTION_SECRET,
-     .page = 0,
-     .enabled = 1,
-     .most = 16,
-     .label = "PASSWORD:",
-     .value = "",
-     .help = "Only players who know it can join. Empty for none."},
-    {.id = CREATE_VOICE,
-     .kind = OPENRAC_FRONT_OPTION_TOGGLE,
-     .page = 0,
-     .enabled = 1,
-     .on = 1,
-     .label = "VOICE CHAT",
-     .help = "Players can talk to each other."},
-    {.id = CREATE_FRIENDS,
-     .kind = OPENRAC_FRONT_OPTION_TOGGLE,
-     .page = 0,
-     .enabled = 1,
-     .label = "FRIENDS ONLY",
-     .help = "Only your friends see the game."},
-    {.id = CREATE_LANCER,
-     .kind = OPENRAC_FRONT_OPTION_TOGGLE,
-     .page = 1,
-     .enabled = 1,
-     .on = 1,
-     .label = "N60 STORM"},
-    {.id = 21,
-     .kind = OPENRAC_FRONT_OPTION_TOGGLE,
-     .page = 1,
-     .enabled = 1,
-     .on = 1,
-     .label = "BLITZ GUN"},
-    {.id = 22,
-     .kind = OPENRAC_FRONT_OPTION_TOGGLE,
-     .page = 1,
-     .enabled = 1,
-     .on = 1,
-     .label = "FLUX RIFLE"},
-    {.id = 23,
-     .kind = OPENRAC_FRONT_OPTION_TOGGLE,
-     .page = 1,
-     .enabled = 1,
-     .on = 1,
-     .label = "ROCKET TUBE"},
-    {.id = 24,
-     .kind = OPENRAC_FRONT_OPTION_TOGGLE,
-     .page = 1,
-     .enabled = 1,
-     .on = 0,
-     .label = "GRAVITY BOMB"},
-    {.id = 25,
-     .kind = OPENRAC_FRONT_OPTION_TOGGLE,
-     .page = 1,
-     .enabled = 1,
-     .on = 1,
-     .label = "LAVA GUN"},
-    {.id = CREATE_VEHICLES,
-     .kind = OPENRAC_FRONT_OPTION_TOGGLE,
-     .page = 2,
-     .enabled = 1,
-     .on = 1,
-     .label = "VEHICLES",
-     .help = "Turbosliders and hovercrafts on the map."},
-    {.id = 31,
-     .kind = OPENRAC_FRONT_OPTION_TOGGLE,
-     .page = 2,
-     .enabled = 1,
-     .on = 1,
-     .label = "PLAYER NAMES",
-     .help = "Names over the other players' heads."},
-    {.id = 32,
-     .kind = OPENRAC_FRONT_OPTION_TOGGLE,
-     .page = 2,
-     .enabled = 0,
-     .on = 0,
-     .label = "NODES",
-     .help = "Only Siege has nodes."},
-};
-
-static openrac_front_option g_filters[] = {
-    {.id = 1, .kind = OPENRAC_FRONT_OPTION_CHOICE, .enabled = 1, .label = "MAP:", .value = "Any"},
-    {.id = 2,
-     .kind = OPENRAC_FRONT_OPTION_CHOICE,
-     .enabled = 1,
-     .label = "HIGHEST PING:",
-     .value = "Any"},
-    {.id = 3, .kind = OPENRAC_FRONT_OPTION_CHOICE, .enabled = 1, .label = "INPUT:", .value = "All"},
-    {.id = 4, .kind = OPENRAC_FRONT_OPTION_TOGGLE, .enabled = 1, .label = "WITH FRIENDS ONLY"},
-    {.id = 5, .kind = OPENRAC_FRONT_OPTION_TOGGLE, .enabled = 1, .label = "WITH VOICE CHAT"},
-    {.id = 6, .kind = OPENRAC_FRONT_OPTION_TOGGLE, .enabled = 1, .label = "TRUSTED PLAYERS ONLY"},
-    {.id = 7,
-     .kind = OPENRAC_FRONT_OPTION_TOGGLE,
-     .enabled = 1,
-     .label = "HIDE GAMES WITH A PASSWORD"},
-    {.id = 8,
-     .kind = OPENRAC_FRONT_OPTION_TOGGLE,
-     .enabled = 1,
-     .on = 1,
-     .label = "HIDE FULL GAMES"},
-};
-
-static openrac_front_option g_settings[] = {
-    {.id = 1, .kind = OPENRAC_FRONT_OPTION_HEADING, .page = 0, .enabled = 1, .label = "VOICE CHAT"},
-    {.id = 2,
-     .kind = OPENRAC_FRONT_OPTION_TOGGLE,
-     .page = 0,
-     .enabled = 1,
-     .on = 1,
-     .label = "VOICE CHAT",
-     .help = "Hear the other players and talk to them."},
-    {.id = 3,
-     .kind = OPENRAC_FRONT_OPTION_SLIDER,
-     .page = 0,
-     .enabled = 1,
-     .share = 0.7f,
-     .step = 0.05f,
-     .label = "VOICE VOLUME",
-     .value = "70%",
-     .help = "How loud the other players are."},
-    {.id = 4,
-     .kind = OPENRAC_FRONT_OPTION_CHOICE,
-     .page = 0,
-     .enabled = 1,
-     .label = "MICROPHONE:",
-     .value = "Built-in microphone"},
-    {.id = 5,
-     .kind = OPENRAC_FRONT_OPTION_TOGGLE,
-     .page = 0,
-     .enabled = 1,
-     .on = 1,
-     .label = "PUSH TO TALK",
-     .help = "Hold L2 to talk. Off: the microphone opens when you speak."},
-    {.id = 6,
-     .kind = OPENRAC_FRONT_OPTION_HEADING,
-     .page = 1,
-     .enabled = 1,
-     .label = "WHO CAN REACH YOU"},
-    {.id = 7,
-     .kind = OPENRAC_FRONT_OPTION_CHOICE,
-     .page = 1,
-     .enabled = 1,
-     .label = "WHISPERS FROM:",
-     .value = "Everyone"},
-    {.id = 8,
-     .kind = OPENRAC_FRONT_OPTION_CHOICE,
-     .page = 1,
-     .enabled = 1,
-     .label = "INVITATIONS FROM:",
-     .value = "Friends"},
-    {.id = 9,
-     .kind = OPENRAC_FRONT_OPTION_TOGGLE,
-     .page = 1,
-     .enabled = 1,
-     .on = 0,
-     .label = "HIDE PLATFORM",
-     .help = "Others do not see what you play on."},
-};
-
-static const openrac_front_fact FACTS[] = {
-    {0, "TOTALS", ""},
+static openrac_front_fact g_facts[] = {
+    {0, "OVERALL", ""},
     {0, "Games played", "412"},
     {0, "Wins", "231"},
-    {0, "Losses", "181"},
-    {0, "Kills", "3,904"},
-    {0, "Deaths", "3,120"},
+    {0, "Kills", "3904"},
+    {0, "Deaths", "3120"},
     {0, "Time played", "96 h"},
     {0, "SIEGE", ""},
     {0, "Wins", "140"},
     {0, "Nodes taken", "812"},
-    {0, "Bases destroyed", "96"},
+    {0, "Base damage", "96"},
     {1, "N60 STORM", ""},
     {1, "Kills", "820"},
     {1, "Deaths", "610"},
-    {1, "BLITZ GUN", ""},
+    {1, "BLITZ CANNON", ""},
     {1, "Kills", "744"},
     {1, "Deaths", "502"},
 };
 
-static const char* const REASONS[] =
+static const char* g_reasons[] =
     {"Cheating", "Harassment or hate", "Offensive name", "Spam", "Something else"};
 
-static const openrac_front_board BOARDS[] = {{0, "OVERALL", 0}, {1, "SIEGE", 0}, {4, "CLANS", 1}};
+static openrac_front_board g_boards[] = {{0, "OVERALL", 0}, {1, "SIEGE", 0}, {4, "CLANS", 1}};
 
 static const openrac_front_rank RANKS[] = {
-    {1, 1, 0, "Helga", "QFRC", "2,140", "512 - 201"},
-    {2, 2, 0, "Ace", "HERO", "2,091", "498 - 240"},
-    {3, 3, OPENRAC_FRONT_IS_FRIEND, "Skrunch", "QFRC", "1,988", "402 - 233"},
-    {4, 4, 0, "Zurgo", "", "1,902", "377 - 251"},
-    {5, 31, OPENRAC_FRONT_SELF, "Veradictus", "QFRC", "1,540", "231 - 181"},
+    {1, 1, 0, "Helga", "QFRC", "2140", "512 - 201"},
+    {2, 2, 0, "Ace", "HERO", "2091", "498 - 240"},
+    {3, 3, OPENRAC_FRONT_IS_FRIEND, "Skrunch", "QFRC", "1988", "402 - 233"},
+    {4, 4, 0, "Zurgo", "", "1902", "377 - 251"},
+    {5, 31, OPENRAC_FRONT_SELF, "Veradictus", "QFRC", "1540", "231 - 181"},
 };
 
 static openrac_front_result g_results[] = {
-    {.team = 0, .won = 1, .cells = {"24", "9", "3", "2", "1,240"}},
-    {.team = 0, .won = 1, .cells = {"18", "12", "5", "1", "1,010"}},
-    {.team = 0, .won = 1, .cells = {"11", "14", "2", "0", "640"}},
-    {.team = 1, .cells = {"20", "15", "1", "0", "905"}},
-    {.team = 1, .cells = {"12", "17", "0", "0", "520"}},
-    {.team = 1, .cells = {"4", "21", "0", "0", "180"}},
+    {.team = 0, .won = 1, .cells = {"24", "9", "3", "2"}},
+    {.team = 0, .won = 1, .cells = {"18", "12", "5", "1"}},
+    {.team = 0, .won = 1, .cells = {"11", "14", "2", "0"}},
+    {.team = 1, .cells = {"20", "15", "1", "0"}},
+    {.team = 1, .cells = {"12", "17", "0", "0"}},
+    {.team = 1, .cells = {"4", "21", "0", "0"}},
 };
 static const int RESULT_PEOPLE[] = {0, 1, 4, 2, 5, 3};
 
-static const openrac_front_fact TERMS[] = {
-    {0, "Base defences", "On"},
-    {0, "Time limit", "20 minutes"},
-    {0, "Vehicles are on", ""},
-    {0, "Friendly fire is off", ""},
-    {0, "Nodes can be hacked", ""},
-};
+/* The rules LOADING names, by the game's own texts: the vehicles, the nodes, the base defences and the
+ * players' names. */
+static const int TERM_TEXTS[] = {0xF41, 0x1628, 0x17F0, 0x1642};
+static openrac_front_fact g_terms[1 + COUNT(TERM_TEXTS)];
 
-static const char* const CREATE_PAGES[] = {"RULES", "WEAPONS", "ADVANCED"};
-static const char* const SETTING_PAGES[] = {"VOICE", "PRIVACY"};
-static const char* const FACT_PAGES[] = {"OVERVIEW", "WEAPONS"};
+static const char* g_fact_pages[] = {"OVERVIEW", "WEAPONS"};
+static const char* g_heads[] = {"column|KILLS", "column|DEATHS", "column|NODES", "column|SUICIDES"};
 static const char* const SKINS[] = {
     "Ratchet", "Robo Ratchet", "Skrunch", "Dr. Nefarious", "Qwark", "Tyhrranoid", "Snowman", "Bunny"
 };
@@ -686,6 +471,93 @@ static void add_line(
     snprintf(line->text, sizeof line->text, "%s", text);
 }
 
+/* Puts `text`, words of the game's between ", ", in the game's language, each word on its own. */
+static void say_list(char* text, size_t size) {
+    char rest[256];
+    char* next = rest;
+
+    rac3_front_copy(rest, sizeof rest, text);
+    text[0] = 0;
+
+    while (next != NULL) {
+        char word[64];
+        char* end = strstr(next, ", ");
+
+        if (end != NULL) {
+            *end = 0;
+        }
+
+        /* A rule after the first is known by its comma too (", vehicles"). */
+        const size_t used = strlen(text);
+        snprintf(word, sizeof word, ", %s", next);
+        const char* said = openrac_say(word);
+
+        if (used == 0) {
+            rac3_front_copy(text, size, openrac_say(next));
+        } else if (strcmp(said, word) != 0) {
+            rac3_front_copy(text + used, size - used, said);
+        } else {
+            snprintf(text + used, size - used, ", %s", openrac_say(next));
+        }
+
+        next = end != NULL ? end + 2 : NULL;
+    }
+}
+
+/* Puts what the game would say of `count` people in its language. */
+static void say_people(openrac_front_person* people, int count) {
+    for (int n = 0; n < count; n++) {
+        char seen[sizeof people[n].seen];
+
+        say_list(people[n].where, sizeof people[n].where);
+        openrac_say_with(seen, sizeof seen, people[n].seen, (const char* const[]){"3", NULL});
+        rac3_front_copy(people[n].seen, sizeof people[n].seen, seen);
+    }
+}
+
+/* Puts each of the `count` texts in the game's language. */
+static void say_texts(const char** texts, int count) {
+    for (int n = 0; n < count; n++) {
+        texts[n] = openrac_say(texts[n]);
+    }
+}
+
+/* Puts the made-up server's lists in the game's language, once. */
+static void say_all(void) {
+    say_people(g_friends, COUNT(g_friends));
+    say_people(g_people, COUNT(g_people));
+
+    for (int n = 0; n < COUNT(g_servers); n++) {
+        say_list(g_servers[n].offers, sizeof g_servers[n].offers);
+    }
+    for (int n = 0; n < COUNT(g_games); n++) {
+        openrac_front_game* game = &g_games[n];
+
+        say_list(game->map_name, sizeof game->map_name);
+        say_list(game->mode_name, sizeof game->mode_name);
+        say_list(game->rules, sizeof game->rules);
+        say_list(game->reason, sizeof game->reason);
+    }
+    for (int n = 0; n < COUNT(g_boards); n++) {
+        g_boards[n].name = openrac_say(g_boards[n].name);
+    }
+
+    for (int n = 0; n < COUNT(g_facts); n++) {
+        say_list(g_facts[n].label, sizeof g_facts[n].label);
+    }
+    for (int n = 0; n < COUNT(TERM_TEXTS); n++) {
+        rac3_front_text(g_terms[1 + n].label, sizeof g_terms[1 + n].label, TERM_TEXTS[n]);
+    }
+
+    rac3_front_copy(g_terms[0].label, sizeof g_terms[0].label, openrac_say("Time limit"));
+    openrac_say_count(
+        g_terms[0].value, sizeof g_terms[0].value, 20, "{0} minute", "{0} minutes", NULL
+    );
+    say_texts(g_reasons, COUNT(g_reasons));
+    say_texts(g_fact_pages, COUNT(g_fact_pages));
+    say_texts(g_heads, COUNT(g_heads));
+}
+
 /* Starts on the screen the variable names. */
 static void start(const char* wanted) {
     static const struct {
@@ -708,6 +580,7 @@ static void start(const char* wanted) {
     };
 
     g_stage = OPENRAC_FRONT_STAGE_MENU;
+    say_all();
 
     for (int n = 0; n < COUNT(SCREENS); n++) {
         if (strcmp(wanted, SCREENS[n].name) == 0) {
@@ -719,7 +592,7 @@ static void start(const char* wanted) {
         }
     }
 
-    add_line(OPENRAC_FRONT_LINE_SYSTEM, 0, 0, -1, "", "Małgosia came in.");
+    add_line(OPENRAC_FRONT_LINE_SYSTEM, 0, 0, -1, "", "Małgosia");
     add_line(
         OPENRAC_FRONT_LINE_CHAT, OPENRAC_FRONT_IS_FRIEND, 211, 0, "Skrunch", "one more on Bakisi?"
     );
@@ -799,13 +672,13 @@ int rac3_front_demo(openrac_front_state* state) {
     match->map = 40;
     match->minutes = 20;
     snprintf(match->name, sizeof match->name, "Bakisi all night");
-    snprintf(match->map_name, sizeof match->map_name, "Bakisi Isles");
-    snprintf(match->mode_name, sizeof match->mode_name, "Siege");
-    snprintf(match->rules, sizeof match->rules, "All weapons, vehicles on");
-    snprintf(match->voice, sizeof match->voice, "Team");
+    rac3_front_copy(match->map_name, sizeof match->map_name, rac3_front_map_name(0));
+    rac3_front_copy(match->mode_name, sizeof match->mode_name, rac3_front_mode_name(0, 1));
+    rac3_front_copy(match->rules, sizeof match->rules, g_games[0].rules);
+    rac3_front_copy(match->voice, sizeof match->voice, openrac_say("Team only"));
     snprintf(match->host_name, sizeof match->host_name, "Veradictus");
-    snprintf(match->team_names[0], sizeof match->team_names[0], "Blue");
-    snprintf(match->team_names[1], sizeof match->team_names[1], "Red");
+    rac3_front_copy(match->team_names[0], sizeof match->team_names[0], openrac_say("Blue"));
+    rac3_front_copy(match->team_names[1], sizeof match->team_names[1], openrac_say("Red"));
 
     /* The host's countdown runs out into the results, and those lead back to the room. */
     if (g_countdown > 0 && --g_countdown == 0) {
@@ -834,9 +707,7 @@ int rac3_front_demo(openrac_front_state* state) {
     state->server_count = COUNT(g_servers);
     state->games = g_games;
     state->game_count = state->searching ? 0 : COUNT(g_games);
-    state->filters = g_filters;
-    state->filter_count = COUNT(g_filters);
-    state->filters_on = 1;
+    rac3_front_fill_filters(state);
     state->rooms = g_rooms;
     state->room_count = COUNT(g_rooms);
     state->people = g_people;
@@ -857,52 +728,48 @@ int rac3_front_demo(openrac_front_state* state) {
     state->clan_leader = 1;
     state->lines = g_lines;
     state->line_count = g_line_count;
-    state->create = g_create;
-    state->create_count = COUNT(g_create);
-    state->create_pages = CREATE_PAGES;
-    state->create_page_count = COUNT(CREATE_PAGES);
-    state->settings = g_settings;
-    state->setting_count = COUNT(g_settings);
-    state->setting_pages = SETTING_PAGES;
-    state->setting_page_count = COUNT(SETTING_PAGES);
-    state->facts = FACTS;
-    state->fact_count = COUNT(FACTS);
-    state->fact_pages = FACT_PAGES;
-    state->fact_page_count = COUNT(FACT_PAGES);
+    rac3_front_fill_create(state);
+    rac3_front_fill_settings(state);
+    state->facts = g_facts;
+    state->fact_count = COUNT(g_facts);
+    state->fact_pages = g_fact_pages;
+    state->fact_page_count = COUNT(g_fact_pages);
     state->ranks = RANKS;
     state->rank_count = COUNT(RANKS);
-    state->boards = BOARDS;
-    state->board_count = COUNT(BOARDS);
+    state->boards = g_boards;
+    state->board_count = COUNT(g_boards);
     state->results = g_results;
     state->result_count = COUNT(g_results);
-    state->result_heads[0] = "KILLS";
-    state->result_heads[1] = "DEATHS";
-    state->result_heads[2] = "NODES";
-    state->result_heads[3] = "BASES";
-    state->result_heads[4] = "POINTS";
-    snprintf(state->result_title, sizeof state->result_title, "Blue team wins");
+
+    for (int n = 0; n < COUNT(g_heads); n++) {
+        state->result_heads[n] = g_heads[n];
+    }
+
+    openrac_say_with(
+        state->result_title,
+        sizeof state->result_title,
+        "{0} team wins",
+        (const char* const[]){match->team_names[0], NULL}
+    );
     state->skins = SKINS;
     state->skin_ids = SKIN_IDS;
     state->skin_count = COUNT(SKINS);
     state->result_icons = 1;
-    state->reasons = REASONS;
-    state->reason_count = COUNT(REASONS);
+    state->reasons = g_reasons;
+    state->reason_count = COUNT(g_reasons);
     snprintf(state->report_issuer, sizeof state->report_issuer, "OpenRAC");
-    state->quick[0] = "Follow me";
-    state->quick[1] = "Defend the base";
-    state->quick[2] = "Attack";
-    state->quick[3] = "Need help";
-    state->quick[4] = "Good game";
 
-    snprintf(
+    for (int n = 0; n < COUNT(state->quick); n++) {
+        state->quick[n] = openrac_online.quick[n];
+    }
+
+    rac3_front_copy(
         state->goal,
         sizeof state->goal,
-        "Take the nodes on the way to the enemy's base, then break through its defences and "
-        "destroy "
-        "its core. The team that holds more nodes sends stronger troops."
+        openrac_say("Destroy the other team's base. Nodes bring your team closer to it.")
     );
-    state->terms = TERMS;
-    state->term_count = COUNT(TERMS);
+    state->terms = g_terms;
+    state->term_count = COUNT(g_terms);
     state->weapon_count = COUNT(state->weapon_pictures);
     state->weapons_on = 0xDF;
 
@@ -910,55 +777,13 @@ int rac3_front_demo(openrac_front_state* state) {
         state->weapon_pictures[n] = RAC3_FRONT_TEXTURE + 0x24 + n;
     }
 
-    const int map = openrac_front_screen() == OPENRAC_FRONT_CREATE ? g_new_map : g_shown_map;
-    state->map_picture = RAC3_FRONT_MAP_PHOTO + map;
-    state->map_plan = RAC3_FRONT_MAP_PLAN + map;
-    snprintf(state->create_map, sizeof state->create_map, "%s", g_create[CREATE_MAP].value);
-    snprintf(state->create_mode, sizeof state->create_mode, "%s", g_create[CREATE_MODE].value);
-    snprintf(
-        state->map_about,
-        sizeof state->map_about,
-        "Two bases across a bay. Boats and turbosliders reach the nodes in the middle first."
-    );
+    /* CREATE GAME shows the map of the game being made. */
+    if (openrac_front_screen() != OPENRAC_FRONT_CREATE) {
+        state->map_picture = RAC3_FRONT_MAP_PHOTO + g_shown_map;
+        state->map_plan = RAC3_FRONT_MAP_PLAN + g_shown_map;
+    }
 
     return 1;
-}
-
-/* Steps a made-up option. */
-static void step_option(
-    openrac_front_option* options, int count, const openrac_front_command* command
-) {
-    static const char* const MAPS[] =
-        {"Bakisi Isles", "Hoven Gorge", "Outpost X12", "Korgon Outpost", "Metropolis"};
-    static const char* const MODES[] = {"Siege", "Capture the Flag", "Deathmatch"};
-    static int mode, players = 8;
-
-    for (int n = 0; n < count; n++) {
-        openrac_front_option* option = &options[n];
-
-        if (option->id != command->id || option->kind == OPENRAC_FRONT_OPTION_HEADING) {
-            continue;
-        }
-        if (option->kind == OPENRAC_FRONT_OPTION_TOGGLE) {
-            option->on = command->value;
-        } else if (option->kind == OPENRAC_FRONT_OPTION_SLIDER) {
-            option->share = command->share;
-            snprintf(
-                option->value, sizeof option->value, "%d%%", (int)(command->share * 100.0f + 0.5f)
-            );
-        } else if (option->kind != OPENRAC_FRONT_OPTION_CHOICE) {
-            snprintf(option->value, sizeof option->value, "%.63s", command->text);
-        } else if (options == g_create && option->id == CREATE_MAP) {
-            g_new_map = (g_new_map + command->value + COUNT(MAPS)) % COUNT(MAPS);
-            snprintf(option->value, sizeof option->value, "%s", MAPS[g_new_map]);
-        } else if (options == g_create && option->id == CREATE_MODE) {
-            mode = (mode + command->value + COUNT(MODES)) % COUNT(MODES);
-            snprintf(option->value, sizeof option->value, "%s", MODES[mode]);
-        } else if (options == g_create && option->id == CREATE_PLAYERS) {
-            players = (players - 2 + command->value + 23) % 23 + 2;
-            snprintf(option->value, sizeof option->value, "%d", players);
-        }
-    }
 }
 
 void rac3_front_demo_command(const openrac_front_command* command) {
@@ -973,15 +798,17 @@ void rac3_front_demo_command(const openrac_front_command* command) {
             g_searching = 40;
             break;
         case OPENRAC_FRONT_DO_CREATE_STEP:
+            rac3_front_create_step(command->id, command->value);
+            break;
         case OPENRAC_FRONT_DO_CREATE_TEXT:
-            step_option(g_create, COUNT(g_create), command);
+            rac3_front_create_text(command->id, command->text);
             break;
         case OPENRAC_FRONT_DO_FILTER:
-            step_option(g_filters, COUNT(g_filters), command);
+            rac3_front_filter(command->id, command->value);
             break;
         case OPENRAC_FRONT_DO_SETTING:
         case OPENRAC_FRONT_DO_SETTING_TEXT:
-            step_option(g_settings, COUNT(g_settings), command);
+            rac3_front_settings_command(command);
             break;
         case OPENRAC_FRONT_DO_JOIN_GAME:
         case OPENRAC_FRONT_DO_CREATE_GAME:

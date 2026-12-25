@@ -13,6 +13,7 @@
 #include "mp_fairplay.h"
 #include "mp_net_internal.h"
 #include "mp_text.h"
+#include "mpui/words.h"
 #include "openrac/game_host.h"
 
 #ifndef _WIN32
@@ -547,8 +548,12 @@ static int net_split_address(
  * waits for the retail login popup to close. Never put local file paths in HELLO. */
 static int mods_loaded(const char* link) {
     /* The game's "Login failed" over the mods to turn off (it has no words for mods). */
-    char message[512] = "Please turn off these mods and try again: ";
+    char message[512];
     unsigned index = 0;
+
+    snprintf(
+        message, sizeof message, "%s", openrac_say("Please turn off these mods and try again: ")
+    );
 
     for (;;) {
         const struct openrac_online_mod mod = openrac_game_online_mod(index);

@@ -42,6 +42,7 @@
 #include <string.h>
 
 #include "game_protos.h"
+#include "mpui/words.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "rac3_version.h"
@@ -667,6 +668,7 @@ static void on_frame(unsigned frame) {
     if (language > 0) {
         openrac_game_set_option("game_language", language);
         openrac_game_language = language;
+        openrac_say_in(language);
     }
 
     openrac_game_set_option("game_subtitles", GREF(uint8_t, OPTION_SUBTITLES) != 0);

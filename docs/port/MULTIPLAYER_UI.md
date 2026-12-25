@@ -26,6 +26,7 @@ the online work. Its own screens, the lobby's rules and the calls we make into i
 
 | To change | Open |
 | --- | --- |
+| A text, in any language | `port/mpui/words_table.cpp` |
 | What a screen shows and where | `port/mpui/front/screens/<screen>.cpp` |
 | A colour, a text height, a row's height, a speed | `port/mpui/front/theme.h` |
 | What a game tells the menus, what the menus ask for | `port/mpui/front/contract.h` |
@@ -146,6 +147,25 @@ the open tab. It is cleared when the menus go away: at the logout and when a mat
 keep such things in a `static`: it would outlive the player's session.
 
 ## 4. Common changes
+
+### A new text
+
+The menus, the messages and the match's HUD follow the game's language: English, French, German,
+Spanish and Italian on PAL, English, French and Spanish on NTSC-U.
+
+1. Write the text in English where it is shown, through `say()` (C++, `mpui/front/words.h`) or
+   `openrac_say()` (C, `mpui/words.h`). Labels of option rows and messages go through it already.
+2. Add its row to `port/mpui/words_table.cpp`, with all four translations. A text without a row
+   stays English in every language.
+3. Look at it in German and French, the longest: section 9.
+
+- **Values** go in `{0}`, `{1}`: `say("Joining {0}...", name)`. Never join a sentence from pieces;
+  the order of words differs.
+- **Counts** need two texts: `say_count(n, "{0} player", "{0} players")`.
+- **One English word with two translations** gets its place before a bar: `"maps|Any"` and `"Any"`.
+- Use the words the game itself uses for maps, modes and weapons, and say "tu", "du" and "tú".
+- What goes over the wire, into the log or into the settings stays English: translate where a player
+  reads it. Names and texts from players and servers are shown as they are.
 
 ### A new option of CREATE GAME
 
@@ -543,7 +563,8 @@ OPENRAC_RAC3_FRONT_DEMO=staging <the game>
 
 The names are `online`, `servers`, `find`, `create`, `lobby`, `staging`, `results`, `friends`,
 `clan`, `stats`, `settings` and `page`, the first page of the description `OPENRAC_RAC3_MP_UI` names.
-Everything can be pressed; nothing reaches a server.
+Everything can be pressed; nothing reaches a server. `game_language = 2` in the settings
+file starts in French, 3 in Spanish, 4 in German, 5 in Italian.
 
 **Two players on one computer**, against a server of your own, about two minutes:
 
@@ -585,6 +606,7 @@ menus do nothing: a command waits as long as the lobby has a popup open.
 **Before a pull request**, look at the screen itself:
 
 - at 4:3 and at 16:9;
+- in German and in French;
 - with nothing in its lists, and with more rows than fit;
 - with the longest names, and one in another alphabet;
 - with a pad, a keyboard and a mouse;
@@ -610,6 +632,4 @@ shape numbers in `chrome.cpp` are its disc's; both have to become the game's cho
 
 - **The login, the profiles and local play** are still the game's own screens.
 - **A server's pages** have no pictures.
-- **The menus are in English.** The game's own words (maps, modes, weapons, rules) follow the
-  player's language; ours do not yet.
 - **The menus' keys** cannot be changed by the player.

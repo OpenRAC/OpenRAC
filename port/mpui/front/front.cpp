@@ -19,29 +19,29 @@ constexpr std::size_t kMostCommands = 64;
 std::string_view screen_title(int screen) {
     switch (screen) {
         case OPENRAC_FRONT_ONLINE:
-            return "ONLINE PLAY";
+            return say("ONLINE PLAY");
         case OPENRAC_FRONT_SERVERS:
-            return "SERVERS";
+            return say("SERVERS");
         case OPENRAC_FRONT_FIND:
-            return "FIND GAME";
+            return say("FIND GAME");
         case OPENRAC_FRONT_CREATE:
-            return "CREATE GAME";
+            return say("CREATE GAME");
         case OPENRAC_FRONT_LOBBY:
-            return "LOBBY";
+            return say("LOBBY");
         case OPENRAC_FRONT_STAGING:
-            return "STAGING";
+            return say("STAGING");
         case OPENRAC_FRONT_RESULTS:
-            return "GAME OVER";
+            return say("GAME OVER");
         case OPENRAC_FRONT_FRIENDS:
-            return "FRIENDS";
+            return say("FRIENDS");
         case OPENRAC_FRONT_CLAN:
-            return "CLAN";
+            return say("CLAN");
         case OPENRAC_FRONT_STATS:
-            return "STATS";
+            return say("STATS");
         case OPENRAC_FRONT_SETTINGS:
-            return "ONLINE SETTINGS";
+            return say("ONLINE SETTINGS");
         case OPENRAC_FRONT_MAP_LOADS:
-            return "LOADING";
+            return say("LOADING");
         default:
             return "";
     }
@@ -178,9 +178,9 @@ void Front::follow_talk() {
         openrac_front_command then{};
         then.kind = OPENRAC_FRONT_DO_VOICE_ON;
         confirm(
-            "VOICE CHAT",
-            "Voice chat is off. Turn it on to hear the others here, and to talk while you hold the "
-            "talk button?",
+            say("VOICE CHAT"),
+            say("Voice chat is off. Turn it on to hear the others here, and to talk while you hold "
+                "the talk button?"),
             then
         );
     }
@@ -406,7 +406,7 @@ void Front::draw_notice() {
         inside.cut_top(4.0f);
 
         if (m_ui.text_field(
-                inside.cut_top(24.0f), "notice text", m_notice_text, "Password", 32, true
+                inside.cut_top(24.0f), "notice text", m_notice_text, say("Password"), 32, true
             )
             && !m_notice_text.empty()) {
             answer = 1;
@@ -439,7 +439,8 @@ void Front::draw_notice() {
         }
 
         m_ui.hints(
-            {{PRESS_ACCEPT, "SELECT"}, {PRESS_BACK, notice.cancel[0] != 0 ? "CANCEL" : "CLOSE"}}
+            {{PRESS_ACCEPT, say("SELECT")},
+             {PRESS_BACK, notice.cancel[0] != 0 ? say("CANCEL") : say("CLOSE")}}
         );
 
         if (m_ui.take(PRESS_BACK)) {
@@ -478,7 +479,7 @@ void Front::draw_invitation() {
     const Area whole = paint().picture();
     constexpr float kButton = 14.0f;
     const float cue = m_ui.prompt_width(kButton, PRESS_SELECT);
-    const std::string from = std::string(invitation.from) + " invites you";
+    const std::string from = say("{0} invites you", invitation.from);
     const float wide = std::clamp(
         std::max(paint().width(from, kBodyText), paint().width(invitation.text, kSmallText)) + cue
             + 58.0f,
@@ -570,7 +571,7 @@ void Front::offer_page() {
     }
 
     // A narrow picture has no room for a long title beside the screen's own commands.
-    m_ui.add_hint({PRESS_SELECT, wide() ? capitals(m_pages.page(pages[0])->title) : "SERVER"});
+    m_ui.add_hint({PRESS_SELECT, wide() ? capitals(m_pages.page(pages[0])->title) : say("SERVER")});
 
     if (m_ui.take(PRESS_SELECT)) {
         m_ui.sound(SOUND_SELECT);
@@ -632,7 +633,7 @@ void Front::run_game(std::string_view name) {
     } else if (room && name == "leave") {
         openrac_front_command leave{};
         leave.kind = OPENRAC_FRONT_DO_LEAVE_GAME;
-        confirm("Leave game", "Do you want to leave this game?", leave);
+        confirm(say("Leave game"), say("Do you want to leave this game?"), leave);
     } else if (m_stage == OPENRAC_FRONT_STAGE_MENU && name == "quick_match") {
         send(OPENRAC_FRONT_DO_QUICK_MATCH);
     } else if (m_stage == OPENRAC_FRONT_STAGE_MENU) {
@@ -719,7 +720,7 @@ void Front::back() {
     } else if (here == OPENRAC_FRONT_STAGING) {
         openrac_front_command leave{};
         leave.kind = OPENRAC_FRONT_DO_LEAVE_GAME;
-        confirm("Leave game", "Do you want to leave this game?", leave);
+        confirm(say("Leave game"), say("Do you want to leave this game?"), leave);
     } else if (here == OPENRAC_FRONT_RESULTS) {
         // The game leaves the room, and the screen follows its stage.
         send(OPENRAC_FRONT_DO_LEAVE_GAME);

@@ -42,8 +42,8 @@ void draw_record(Front& front, Area body, int page) {
         paint.text(
             box,
             has(front.state().me, OPENRAC_FRONT_GUEST)
-                ? "Sign in with the launcher to keep a record"
-                : "Play a game and your record starts here",
+                ? say("Sign in with the launcher to keep a record")
+                : say("Play a game and your record starts here"),
             kBodyText,
             theme::kMuted,
             Align::CENTRE
@@ -107,7 +107,7 @@ void draw_record(Front& front, Area body, int page) {
     spec.heading = [&lines](int n) {
         return lines[static_cast<std::size_t>(n)].heading;
     };
-    spec.empty = "Nothing more yet";
+    spec.empty = say("Nothing more yet");
     ui.list(box, spec, [&](const ListRow& row) {
         const Line& line = lines[static_cast<std::size_t>(row.index)];
         const Area inner = row.area.inset(theme::kPad * 0.5f, 0.0f);
@@ -128,16 +128,17 @@ void draw_record(Front& front, Area body, int page) {
                 continue;
             }
 
-            const Area cell{
-                inner.x + static_cast<float>(n) * (half + kBetween), inner.y, half, inner.h
-            };
+            Area cell{inner.x + static_cast<float>(n) * (half + kBetween), inner.y, half, inner.h};
+            const char* const value = line.facts[n]->value;
+            const float digits = paint.width(value, kBodyText) + 1.0f;
+            paint.text(cell.cut_right(digits), value, kBodyText, theme::kBright, Align::RIGHT);
+            cell.cut_right(theme::kPad);
             paint.text(
                 cell,
                 line.facts[n]->label,
                 kBodyText,
                 row.item.focused ? theme::kBright : theme::kGold
             );
-            paint.text(cell, line.facts[n]->value, kBodyText, theme::kBright, Align::RIGHT);
         }
     });
 }
@@ -154,7 +155,7 @@ void draw_ranking(Front& front, Area body) {
     // Which ranking, where the server keeps more than one.
     if (state.board_count > 1) {
         const Area choice = table.cut_top(theme::kRow + 2.0f);
-        const int step = ui.option(choice, "RANKED BY", board->name);
+        const int step = ui.option(choice, say("RANKED BY"), board->name);
 
         if (step != 0) {
             const int next =
@@ -175,15 +176,15 @@ void draw_ranking(Front& front, Area body) {
     const float clan = front.wide() && !clans ? 150.0f : 0.0f;
     head.cut_left(kPlace);
     head.cut_right(8.0f);
-    paint.text(head.cut_right(kScore), "SCORE", kHeadingText, theme::kGold, Align::RIGHT);
+    paint.text(head.cut_right(kScore), say("SCORE"), kHeadingText, theme::kGold, Align::RIGHT);
 
     if (record > 0.0f) {
-        paint.text(head.cut_right(record), "RECORD", kHeadingText, theme::kGold, Align::RIGHT);
+        paint.text(head.cut_right(record), say("RECORD"), kHeadingText, theme::kGold, Align::RIGHT);
         head.cut_right(20.0f);
-        paint.text(head.cut_right(clan), "CLAN", kHeadingText, theme::kGold);
+        paint.text(head.cut_right(clan), say("CLAN"), kHeadingText, theme::kGold);
     }
 
-    paint.text(head, clans ? "CLAN" : "PLAYER", kHeadingText, theme::kGold);
+    paint.text(head, clans ? say("CLAN") : say("PLAYER"), kHeadingText, theme::kGold);
 
     ListSpec spec;
     spec.name = "ranks";
@@ -191,7 +192,8 @@ void draw_ranking(Front& front, Area body) {
     spec.key = [&state](int n) {
         return state.ranks[n].key;
     };
-    spec.empty = state.searching != 0 ? "Looking..." : "No ranked game has been played yet";
+    spec.empty =
+        state.searching != 0 ? say("Looking...") : say("No ranked game has been played yet");
     const ListResult result = ui.list(rows, spec, [&](const ListRow& row) {
         const openrac_front_rank& rank = state.ranks[row.index];
         constexpr Colour kCups[3] =
@@ -239,7 +241,7 @@ void draw_stats(Front& front, Area body) {
     Ui& ui = front.ui();
     const Area top = cut_tabs(ui, body);
     std::vector<std::string_view> tabs(state.fact_pages, state.fact_pages + state.fact_page_count);
-    tabs.push_back("RANKING");
+    tabs.push_back(say("RANKING"));
     memory.stat_tab =
         std::min(ui.tabs(top, tabs, memory.stat_tab), static_cast<int>(tabs.size()) - 1);
 
@@ -249,7 +251,7 @@ void draw_stats(Front& front, Area body) {
         draw_record(front, body, memory.stat_tab);
     }
 
-    ui.hints({{PRESS_BACK, "BACK"}});
+    ui.hints({{PRESS_BACK, say("BACK")}});
 }
 
 void draw_settings(Front& front, Area body) {
@@ -280,7 +282,7 @@ void draw_settings(Front& front, Area body) {
         front.paint().wrapped(help, result.selected->help, kBodyText, theme::kGold, 17.0f);
     }
 
-    ui.hints({{PRESS_ACCEPT, "CHANGE"}, {PRESS_BACK, "BACK"}});
+    ui.hints({{PRESS_ACCEPT, say("CHANGE")}, {PRESS_BACK, say("BACK")}});
 }
 
 }  // namespace openrac::mpui::front

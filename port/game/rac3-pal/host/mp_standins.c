@@ -10,6 +10,9 @@
  * and the rows of mp/libraries.tsv that name this file say how the generated code calls it. */
 
 #include "mp_net_internal.h"
+#include "mp_text.h"
+#include "mpui/words.h"
+#include "openrac/game_host.h"
 
 /* ---- The NETWORK STARTUP page (level 39's 0x0067D758) ---- */
 
@@ -127,10 +130,10 @@ int mp_func_00136ED0(gaddr a0, int a1, gaddr list) {
     char row[0x40];
 
     netcnf_server_host(host, sizeof host);
-    snprintf(row, sizeof row, "OpenRAC server (%s)", host);
+    openrac_say_with(row, sizeof row, "OpenRAC server ({0})", (const char* const[]){host, NULL});
     put_text((uint8_t*)G(slot + NETCNF_SLOT_NAME), "OpenRAC", 0x40);
     put_text((uint8_t*)G(slot + NETCNF_SLOT_ROW), row, sizeof row);
-    put_text((uint8_t*)G(slot + NETCNF_SLOT_DESCRIPTION), "OpenRAC server", 0x31);
+    put_text((uint8_t*)G(slot + NETCNF_SLOT_DESCRIPTION), openrac_say("OpenRAC server"), 0x31);
 
     return 1;
 }
@@ -142,16 +145,17 @@ int mp_func_00136ED0(gaddr a0, int a1, gaddr list) {
  * Replaces the game's func_L39_0067CED8 (rac3-decomp, src/levels/39_multiplayer_menu/gameplay/ascii_to_charset_inplace_b.c). */
 void mp_func_L39_0067CED8(void) {
     char host[64];
-    char text[NETCNF_MESSAGE_SIZE];
+    char message[256], text[NETCNF_MESSAGE_SIZE];
 
     netcnf_server_host(host, sizeof host);
-    snprintf(
-        text,
-        sizeof text,
-        "Online play starts at %s. Choose a server in the launcher under Settings > General "
+    openrac_say_with(
+        message,
+        sizeof message,
+        "Online play starts at {0}. Choose a server in the launcher under Settings > General "
         "> Browse servers.",
-        host
+        (const char* const[]){host, NULL}
     );
+    mp_text_hud(text, sizeof text, message, openrac_online.hud.glyphs);
 
     /* The page prints the message as a format. */
     for (char* c = text; *c != 0; c++) {

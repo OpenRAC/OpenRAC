@@ -6,6 +6,7 @@
 #include "mp_front_parts.h"
 #include "mp_net_internal.h"
 #include "mp_text.h"
+#include "mpui/words.h"
 #include "openrac/game_host.h"
 
 #define COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
@@ -102,9 +103,10 @@ static struct {
     int games, wins, losses;
     openrac_front_fact facts[FACT_LIMIT];
     int count, page_count;
+    int language; /* of the facts */
 } records;
 
-/* Add a section title when value is empty. */
+/* Add a section title when value is empty. `label` is English, shown in the game's language. */
 static void fact(int page, const char* label, const char* value) {
     /* Leave spare rows untouched when the next account has a shorter record. */
     if (records.count >= FACT_LIMIT) {
@@ -113,7 +115,7 @@ static void fact(int page, const char* label, const char* value) {
 
     openrac_front_fact* out = &records.facts[records.count++];
     out->page = page;
-    snprintf(out->label, sizeof out->label, "%s", label);
+    snprintf(out->label, sizeof out->label, "%s", openrac_say(label));
     snprintf(out->value, sizeof out->value, "%s", value);
 }
 
@@ -229,7 +231,7 @@ static void weapon_facts(void) {
          "MINE GLOVE",
          "MORPH-O-RAY",
          "BLITZ CANNON",
-         "ROCKET",
+         "ROCKET TUBE",
          "WRENCH"};
 
     for (int i = 0; i < COUNT(weapons); ++i) {
@@ -280,7 +282,7 @@ static void verified_facts(void) {
     counter(OVERVIEW, "Unfinished games", INDEX_PARTIALS);
     const int seconds = v[INDEX_SECONDS];
     snprintf(
-        text, sizeof text, "%d h %02d m %02d s", seconds / 3600, seconds / 60 % 60, seconds % 60
+        text, sizeof text, "%d h %02d min %02d s", seconds / 3600, seconds / 60 % 60, seconds % 60
     );
     fact(OVERVIEW, "Time played", text);
 }
@@ -353,6 +355,12 @@ static void sync_records(void) {
         records.source = source;
         records.dirty = 1;
         records.page_count = COUNT(modes);
+    }
+
+    /* The facts are kept as the player reads them. */
+    if (records.language != openrac_game_language) {
+        records.language = openrac_game_language;
+        records.dirty = 1;
     }
 
     /* Never substitute client-written data for a verified score. */
@@ -464,7 +472,12 @@ static void rank_score(openrac_front_rank* rank, const rank_list* list, const in
 
     if (records.source != STATS_RETAIL) {
         /* Draws are not itemised. Show wins out of games instead of claiming a loss count. */
-        snprintf(rank->record, sizeof rank->record, "%dW/%dG", v[INDEX_WINS], v[INDEX_FINISHED]);
+        char wins[12], games[12];
+        snprintf(wins, sizeof wins, "%d", v[INDEX_WINS]);
+        snprintf(games, sizeof games, "%d", v[INDEX_FINISHED]);
+        openrac_say_with(
+            rank->record, sizeof rank->record, "{0}W/{1}G", (const char* const[]){wins, games, NULL}
+        );
     } else {
         const mode_columns* m = record_mode(list);
         snprintf(rank->record, sizeof rank->record, "%d - %d", v[m->wins], v[m->losses]);
@@ -780,7 +793,14 @@ void rac3_front_fill_records(openrac_front_state* state) {
     state->losses = records.losses;
     state->facts = records.facts;
     state->fact_count = records.count;
-    state->fact_pages = pages;
+    /* The language can change between two frames. */
+    static const char* names[COUNT(pages)];
+
+    for (int page = 0; page < COUNT(pages); ++page) {
+        names[page] = openrac_say(pages[page]);
+    }
+
+    state->fact_pages = names;
     state->fact_page_count = records.page_count;
     state->ranks = rankings[records.active];
     state->rank_count = list->count;
@@ -788,7 +808,15 @@ void rac3_front_fill_records(openrac_front_state* state) {
 
     if (records.source != STATS_NONE) {
         const int retail = records.source == STATS_RETAIL;
-        state->boards = retail ? retail_boards : verified_boards;
+        static openrac_front_board boards[COUNT(retail_boards)];
+        const openrac_front_board* own = retail ? retail_boards : verified_boards;
+
+        for (int i = 0; i < (retail ? COUNT(retail_boards) : COUNT(verified_boards)); ++i) {
+            boards[i] = own[i];
+            boards[i].name = openrac_say(own[i].name);
+        }
+
+        state->boards = boards;
         state->board_count = retail ? COUNT(retail_boards) : COUNT(verified_boards);
 
         for (int n = 0; n < state->board_count; ++n) {

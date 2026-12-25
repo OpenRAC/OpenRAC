@@ -6,10 +6,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <numeric>
 #include <utility>
 
 #include "mpui/front/keys.h"
 #include "mpui/front/text_edit.h"
+#include "mpui/front/words.h"
 
 namespace openrac::mpui::front {
 namespace {
@@ -524,8 +526,9 @@ bool Ui::toggle(const Area& area, std::string_view label, bool& on, bool enabled
 bool Ui::toggle(const Item& it, const Area& area, std::string_view label, bool& on) {
     const bool enabled = it.enabled;
     const Area line = option_row(area, label, it);
-    m_painter
-        ->text(line, on ? "Yes" : "No", kBodyStyle, text_colour(it, theme::kGold), Align::RIGHT);
+    m_painter->text(
+        line, say(on ? "Yes" : "No"), kBodyStyle, text_colour(it, theme::kGold), Align::RIGHT
+    );
 
     const bool stepped = it.focused && enabled && (take(PRESS_LEFT) || take(PRESS_RIGHT));
 
@@ -588,6 +591,36 @@ bool Ui::slider(
     return share != before;
 }
 
+namespace {
+
+// Around a tab's name and between two tabs, in units.
+constexpr float kTabPad = 8.0f;
+constexpr float kTabGap = 4.0f;
+// The least part of its width a tab keeps to stand beside the others.
+constexpr float kNarrowestTab = 0.8f;
+
+// Returns the first tab shown and the one after the last: `current` with as many beside it as
+// `room` holds, `wide` being what each takes. The first ones stay as long as `current` fits.
+std::pair<int, int> tabs_shown(std::span<const float> wide, int current, float room) {
+    const int count = static_cast<int>(wide.size());
+    const auto taken = [&wide](int from, int to) {
+        return std::accumulate(wide.begin() + from, wide.begin() + to, 0.0f);
+    };
+    int first = 0;
+    int last = std::clamp(current + 1, 0, count);
+
+    while (first + 1 < last && taken(first, last) > room) {
+        ++first;
+    }
+    while (last < count && taken(first, last + 1) <= room) {
+        ++last;
+    }
+
+    return {first, last};
+}
+
+}  // namespace
+
 int Ui::tabs(const Area& area, std::span<const std::string_view> labels, int current) {
     const int count = static_cast<int>(labels.size());
     const float cue = 13.0f;
@@ -597,13 +630,24 @@ int Ui::tabs(const Area& area, std::span<const std::string_view> labels, int cur
     // The shoulder buttons' prompts stand at both ends of the row of tabs.
     line.cut_left(prompt({line.x, line.middle_y() - cue * 0.5f}, cue, PRESS_L1) + 8.0f);
 
-    for (int n = 0; n < count; ++n) {
+    // Long names share the row: every tab gives up the same part of its width.
+    std::vector<float> wants;
+
+    for (const std::string_view label : labels) {
+        wants.push_back(m_painter->width(label, kHeadingStyle) + 2.0f * kTabPad + kTabGap);
+    }
+
+    const float room = line.w - prompt_width(cue, PRESS_R1) - 4.0f;
+    const auto [first, last] = tabs_shown(wants, current, room / kNarrowestTab);
+    const float total = std::accumulate(wants.begin() + first, wants.begin() + last, 0.0f);
+    const float share = std::min(room / total, 1.0f);
+
+    for (int n = first; n < last; ++n) {
         const std::string_view label = labels[static_cast<std::size_t>(n)];
-        const float wide = m_painter->width(label, kHeadingStyle) + 16.0f;
-        const Area tab = line.cut_left(wide);
+        const Area tab =
+            line.cut_left(wants[static_cast<std::size_t>(n)] * share).inset(kTabGap * 0.5f, 0.0f);
         const bool over = m_reading && m_input.has_pointer && tab.contains(m_input.pointer);
         const float lit = glide(make_id(label, 0x7AB), n == current ? 1.0f : 0.0f, theme::kQuick);
-        line.cut_left(4.0f);
 
         if (lit > 0.01f || over) {
             m_painter
@@ -611,7 +655,11 @@ int Ui::tabs(const Area& area, std::span<const std::string_view> labels, int cur
         }
 
         m_painter->text(
-            tab, label, kHeadingStyle, mix(theme::kGold, theme::kBright, lit), Align::CENTRE
+            tab.inset(kTabPad * share, 0.0f),
+            label,
+            kHeadingStyle,
+            mix(theme::kGold, theme::kBright, lit),
+            Align::CENTRE
         );
 
         if (over && m_input.pointer_released && !m_dragged && n != current) {
@@ -1090,24 +1138,30 @@ void Ui::draw_keys() {
         || take(PRESS_R1)) {
         m_edit.page = 1 - m_edit.page;
     }
-    if (wide_key("key space", 3.5f, Icon::NONE, "Space") || take(PRESS_CIRCLE)) {
+    if (wide_key("key space", 3.5f, Icon::NONE, say("Space")) || take(PRESS_CIRCLE)) {
         m_edit.pending += ' ';
     }
     if (wide_key("key erase", 1.5f, Icon::BACKSPACE, "") || take(PRESS_SQUARE)) {
         m_edit.pending_edits |= EDIT_BACKSPACE;
         sound(SOUND_MOVE);
     }
-    if (wide_key("key done", 2.0f, Icon::NONE, "Done") || take(PRESS_START)) {
+    if (wide_key("key done", 2.0f, Icon::NONE, say("Done")) || take(PRESS_START)) {
         m_edit.pending_edits |= EDIT_ENTER;
     }
 
-    hints(
-        {{PRESS_ACCEPT, "TYPE"},
-         {PRESS_SQUARE, "ERASE"},
-         {PRESS_CIRCLE, "SPACE"},
-         {PRESS_START, "DONE"},
-         {PRESS_BACK, "CLOSE"}}
-    );
+    std::vector<Hint> commands{
+        {PRESS_ACCEPT, say("TYPE")}, {PRESS_SQUARE, say("ERASE")}, {PRESS_BACK, say("CLOSE")}
+    };
+
+    // At 4:3, less wide than this, the plate has no room for all: the keys have a space bar too.
+    constexpr float kWideFrom = 700.0f;
+
+    if (whole.w > kWideFrom) {
+        commands.push_back({PRESS_CIRCLE, say("SPACE")});
+    }
+
+    commands.push_back({PRESS_START, say("DONE")});
+    hints(std::move(commands));
     const bool closed = take(PRESS_BACK);
 
     // The arrows belong to the keys while they are up, not to the field.
@@ -1157,7 +1211,7 @@ constexpr PromptName kPromptNames[] = {
 // Returns the name of `press` on `device`, or "" for one drawn as a shape.
 std::string_view prompt_name(std::uint32_t press, Device device) {
     if (device == Device::KEYBOARD) {
-        return key_name(press);
+        return say(key_name(press));
     }
 
     for (const PromptName& name : kPromptNames) {

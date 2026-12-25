@@ -23,6 +23,7 @@
 #include "mp_notice.h"
 #include "mp_room.h"
 #include "mp_ui_parts.h"
+#include "mpui/words.h"
 
 /* The manager's message box (menus[11]), 0 before the lobby makes it, and its keyboard
  * (menus[19]). */
@@ -127,7 +128,7 @@ int rac3_mp_ui_message_waits(void) {
 
 void rac3_mp_ui_notice(const char* text) {
     mp_ui_sync();
-    queue_notice(1, 0, text);
+    queue_notice(1, 0, openrac_say(text));
 }
 
 void rac3_mp_ui_server_notice(const char* text, int kind, const char* action) {
@@ -146,7 +147,7 @@ void rac3_mp_ui_game_notice(int text) {
 
 void rac3_mp_ui_game_notice_detail(int text, const char* detail) {
     mp_ui_sync();
-    queue_notice(1, text, detail);
+    queue_notice(1, text, detail != NULL ? openrac_say(detail) : NULL);
 }
 
 void rac3_mp_ui_action_result(int accepted) {
@@ -340,8 +341,10 @@ void mp_ui_show_notices(gaddr mgr) {
         queue_notice(
             0,
             0,
-            "Microphone access denied. Please allow microphone access in your system settings "
-            "to talk."
+            openrac_say(
+                "Microphone access denied. Please allow microphone access in your system "
+                "settings to talk."
+            )
         );
     }
 

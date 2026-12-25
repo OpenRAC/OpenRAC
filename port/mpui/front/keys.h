@@ -18,7 +18,7 @@ namespace openrac::mpui::front {
 struct MenuKey {
     int usage;  // The key's number in the USB HID keyboard table.
     Press press;
-    std::string_view name;  // As a prompt prints it. "" for a second key of the same press.
+    const char* name;  // As a prompt prints it, in English. "" for a second key of the same press.
 };
 
 inline constexpr std::array<MenuKey, 27> kMenuKeys{{
@@ -62,10 +62,10 @@ constexpr std::uint32_t key_press(int usage) {
     return 0;
 }
 
-// Returns the name of the key that makes `press`, "" when none does.
-constexpr std::string_view key_name(std::uint32_t press) {
+// Returns the English name of the key that makes `press`, "" when none does.
+constexpr const char* key_name(std::uint32_t press) {
     for (const MenuKey& key : kMenuKeys) {
-        if (key.press == press && !key.name.empty()) {
+        if (key.press == press && key.name[0] != 0) {
             return key.name;
         }
     }

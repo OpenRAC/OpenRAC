@@ -117,12 +117,13 @@ int rac3_mp_ui_max_players(int fallback) {
     return limit < disc ? limit : disc;
 }
 
-/* The plain letter of each of U+00C0 to U+00FF: the game's font has no glyph for an accent. */
+/* The plain letter of each of U+00C0 to U+00FF, for one the game's font does not have. */
 static const char LATIN1_LETTERS[] =
     "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
 
-/* The font prints ASCII and the button signs from 0x10 to 0x1F. Any other character becomes a
- * question mark, a control character a space. */
+/* The font prints ASCII, the button signs from 0x10 to 0x1F and the letters of its languages, two
+ * bytes each (mp_ui_keyboard_share). Any other character becomes a question mark, a control
+ * character a space. */
 void mp_ui_printable(const char* text, char* out, size_t size) {
     size_t n = 0;
     const unsigned char* p = (const unsigned char*)text;
@@ -139,7 +140,16 @@ void mp_ui_printable(const char* text, char* out, size_t size) {
             continue;
         }
 
-        out[n++] = c == 0xC3 && (*p & 0xC0) == 0x80 ? LATIN1_LETTERS[*p & 0x3F] : '?';
+        /* U+00A1 to U+00FF, the letters the disc can have. */
+        const unsigned letter = c <= 0xC3 && (*p & 0xC0) == 0x80 ? (c & 3u) << 6 | (*p & 0x3Fu) : 0;
+        const unsigned code = openrac_online.hud.glyphs[letter];
+
+        if (code > 0xFF && n + 2 < size) {
+            out[n++] = (char)(code >> 8);
+            out[n++] = (char)code;
+        } else {
+            out[n++] = c == 0xC3 && letter != 0 ? LATIN1_LETTERS[letter & 0x3F] : '?';
+        }
 
         while ((*p & 0xC0) == 0x80) {
             p++;

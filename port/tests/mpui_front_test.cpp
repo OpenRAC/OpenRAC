@@ -18,6 +18,7 @@
 #include "mpui/front/front.h"
 #include "mpui/front/keys.h"
 #include "mpui/front/theme.h"
+#include "mpui/words.h"
 #include "tests/check.h"
 
 namespace {
@@ -675,7 +676,7 @@ void test_the_keyboards_keys() {
           PRESS_START,
           PRESS_SELECT,
           PRESS_CHAT}) {
-        CHECK(!key_name(press).empty());
+        CHECK(*key_name(press) != 0);
     }
 
     CHECK(key_press(0x3A) == 0);
@@ -1397,54 +1398,79 @@ void test_loading() {
     }
 }
 
-// Every screen draws with nothing to show and with everything, on both widths.
+// The console's language numbers go from 1, English, to this one, Italian.
+constexpr int kLanguages = 5;
+
+// Returns the lines of the last frame that leave the picture, and names them.
+int lines_outside(const Session& session, int screen) {
+    const float width = session.canvas.width();
+    int outside = 0;
+
+    for (const Recorder::Line& line : session.canvas.lines) {
+        // What a clip cuts off is not on the picture.
+        const float left = line.clip ? std::max(line.at.x, line.clip->x) : line.at.x;
+        const float right = line.clip ? std::min(line.at.x + line.wide, line.clip->x + line.clip->w)
+                                      : line.at.x + line.wide;
+
+        if (left >= -1.0f && right <= width + 1.0f && line.at.y >= -1.0f
+            && line.at.y <= kPictureHeight) {
+            continue;
+        }
+
+        ++outside;
+        std::fprintf(
+            stderr,
+            "  screen %d, %.0f wide: \"%s\" at %.0f, %.0f, %.0f wide\n",
+            screen,
+            width,
+            line.text.c_str(),
+            line.at.x,
+            line.at.y,
+            line.wide
+        );
+    }
+
+    return outside;
+}
+
+// Draws `screen` until it stands still: `full` with every list filled, or with nothing in it.
+void draw_screen(float width, int screen, bool full) {
+    Session session(width);
+
+    // Nothing has come from the server yet.
+    if (!full) {
+        session.world.state = {};
+        session.world.state.stage = OPENRAC_FRONT_STAGE_MENU;
+    }
+
+    session.frame();
+    session.open(screen, full);
+
+    for (int n = 0; n < 40; ++n) {
+        session.frame();
+    }
+
+    CHECK(session.front.screen() == screen);
+    CHECK(!session.canvas.lines.empty());
+    CHECK(lines_outside(session, screen) == 0);
+}
+
+// Every screen draws on both widths in each of the game's languages, with everything and with
+// nothing to show, inside the picture.
 void test_every_screen_draws() {
-    for (const float width : {kNarrowWidth, kWideWidth}) {
-        for (int screen = OPENRAC_FRONT_ONLINE; screen < OPENRAC_FRONT_SCREENS; ++screen) {
-            for (const bool full : {false, true}) {
-                Session session(width);
+    for (int language = 1; language <= kLanguages; ++language) {
+        openrac_say_in(language);
 
-                if (!full) {
-                    session.world.state = {};
-                    session.world.state.stage = OPENRAC_FRONT_STAGE_MENU;
-                }
-
-                session.frame();
-                session.open(screen, full);
-
-                for (int n = 0; n < 40; ++n) {
-                    session.frame();
-                }
-
-                CHECK(session.front.screen() == screen);
-                CHECK(!session.canvas.lines.empty());
-
-                for (const Recorder::Line& line : session.canvas.lines) {
-                    // What a clip cuts off is not on the picture.
-                    const float left = line.clip ? std::max(line.at.x, line.clip->x) : line.at.x;
-                    const float right =
-                        line.clip ? std::min(line.at.x + line.wide, line.clip->x + line.clip->w)
-                                  : line.at.x + line.wide;
-                    const bool inside = left >= -1.0f && right <= width + 1.0f && line.at.y >= -1.0f
-                                        && line.at.y <= kPictureHeight;
-                    CHECK(inside);
-
-                    if (!inside) {
-                        std::fprintf(
-                            stderr,
-                            "  screen %d, %.0f wide: \"%s\" at %.0f, %.0f, %.0f wide\n",
-                            screen,
-                            width,
-                            line.text.c_str(),
-                            line.at.x,
-                            line.at.y,
-                            line.wide
-                        );
-                    }
+        for (const float width : {kNarrowWidth, kWideWidth}) {
+            for (int screen = OPENRAC_FRONT_ONLINE; screen < OPENRAC_FRONT_SCREENS; ++screen) {
+                for (const bool full : {false, true}) {
+                    draw_screen(width, screen, full);
                 }
             }
         }
     }
+
+    openrac_say_in(1);
 }
 
 // Keep all lists long enough to expose the thumb, even on the widest screen.

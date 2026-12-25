@@ -14,7 +14,7 @@ namespace openrac::mpui::front {
 void draw_chat_popup(Front& front) {
     Ui& ui = front.ui();
     Memory& memory = front.memory();
-    Area area = begin_popup(front, "chat", 470.0f, 300.0f, "CHAT");
+    Area area = begin_popup(front, "chat", 470.0f, 300.0f, say("CHAT"));
     const Area entry = area.cut_bottom(24.0f);
     area.cut_bottom(5.0f);
     draw_chat_lines(front, area, "popup talk");
@@ -28,9 +28,9 @@ void draw_chat_popup(Front& front) {
     }
 
     ui.hints(
-        {{PRESS_ACCEPT, "TYPE"},
-         {PRESS_SQUARE, memory.team_chat ? "TO EVERYONE" : "TO MY TEAM", teams},
-         {PRESS_BACK, "CLOSE"}}
+        {{PRESS_ACCEPT, say("TYPE")},
+         {PRESS_SQUARE, memory.team_chat ? say("TO EVERYONE") : say("TO MY TEAM"), teams},
+         {PRESS_BACK, say("CLOSE")}}
     );
 
     if (ui.take(PRESS_BACK) || ui.take(PRESS_CHAT)) {
@@ -56,7 +56,7 @@ void draw_quick_popup(Front& front) {
         "quick",
         330.0f,
         58.0f + static_cast<float>(std::max(count, 2)) * theme::kRow,
-        "QUICK CHAT"
+        say("QUICK CHAT")
     );
 
     for (int n = 0; n < count; ++n) {
@@ -76,7 +76,7 @@ void draw_quick_popup(Front& front) {
         }
     }
 
-    ui.hints({{PRESS_ACCEPT, "SAY"}, {PRESS_BACK, "CLOSE"}});
+    ui.hints({{PRESS_ACCEPT, say("SAY")}, {PRESS_BACK, say("CLOSE")}});
 
     if (ui.take(PRESS_BACK) || ui.take(PRESS_CIRCLE) || ui.take(PRESS_SQUARE)) {
         ui.sound(SOUND_BACK);
@@ -106,10 +106,10 @@ void draw_prompt_popup(Front& front) {
     Area row = area.cut_top(26.0f);
     const float half = (row.w - 10.0f) * 0.5f;
     const bool filled = memory.prompt.find_first_not_of(' ') != std::string::npos;
-    done = ui.button(row.cut_left(half), Icon::CHECK, "OK", filled) || done;
+    done = ui.button(row.cut_left(half), Icon::CHECK, say("OK"), filled) || done;
     row.cut_left(10.0f);
-    bool closed = ui.button(row, Icon::CLOSE, "Cancel");
-    ui.hints({{PRESS_ACCEPT, "SELECT"}, {PRESS_BACK, "CANCEL"}});
+    bool closed = ui.button(row, Icon::CLOSE, say("Cancel"));
+    ui.hints({{PRESS_ACCEPT, say("SELECT")}, {PRESS_BACK, say("CANCEL")}});
 
     if (ui.take(PRESS_BACK)) {
         ui.sound(SOUND_BACK);
@@ -154,20 +154,21 @@ void draw_confirm_popup(Front& front) {
     if (asks) {
         const Area yes = row.cut_left(half);
         row.cut_left(10.0f);
-        ui.focus_first(make_id("No"));
+        ui.focus_first(make_id(say("No")));
 
-        if (ui.button(yes, Icon::CHECK, "Yes")) {
+        if (ui.button(yes, Icon::CHECK, say("Yes"))) {
             front.send(memory.prompt_then);
             closed = true;
         }
 
-        closed = ui.button(row, Icon::CLOSE, "No") || closed;
+        closed = ui.button(row, Icon::CLOSE, say("No")) || closed;
     } else {
-        closed =
-            ui.button(Area{row.middle_x() - half * 0.5f, row.y, half, row.h}, Icon::CHECK, "OK");
+        closed = ui.button(
+            Area{row.middle_x() - half * 0.5f, row.y, half, row.h}, Icon::CHECK, say("OK")
+        );
     }
 
-    ui.hints({{PRESS_ACCEPT, "SELECT"}, {PRESS_BACK, asks ? "CANCEL" : "CLOSE"}});
+    ui.hints({{PRESS_ACCEPT, say("SELECT")}, {PRESS_BACK, asks ? say("CANCEL") : say("CLOSE")}});
 
     if (ui.take(PRESS_BACK)) {
         ui.sound(SOUND_BACK);
@@ -190,29 +191,29 @@ void draw_invitation_popup(Front& front) {
         return;
     }
 
-    Area area = begin_popup(front, "invitation", 400.0f, 122.0f, "INVITATION");
+    Area area = begin_popup(front, "invitation", 400.0f, 122.0f, say("INVITATION"));
     Painter& paint = front.paint();
     Area who = area.cut_top(20.0f);
     paint.icon(Icon::FRIEND_ADD, who.cut_left(20.0f), 15.0f, theme::kFriend);
     who.cut_left(4.0f);
-    paint.text(who, std::string(invitation.from) + " invites you", kBodyText, theme::kBright);
+    paint.text(who, say("{0} invites you", invitation.from), kBodyText, theme::kBright);
     paint.text(area.cut_top(20.0f), invitation.text, kBodyText, theme::kGold);
     area.cut_top(8.0f);
     Area row = area.cut_top(26.0f);
     const float half = (row.w - 10.0f) * 0.5f;
     int answer = -1;
 
-    if (ui.button(row.cut_left(half), Icon::CHECK, "Join")) {
+    if (ui.button(row.cut_left(half), Icon::CHECK, say("Join"))) {
         answer = 1;
     }
 
     row.cut_left(10.0f);
 
-    if (ui.button(row, Icon::CLOSE, "Decline")) {
+    if (ui.button(row, Icon::CLOSE, say("Decline"))) {
         answer = 0;
     }
 
-    ui.hints({{PRESS_ACCEPT, "SELECT"}, {PRESS_BACK, "LATER"}});
+    ui.hints({{PRESS_ACCEPT, say("SELECT")}, {PRESS_BACK, say("LATER")}});
 
     // Back leaves the invitation open.
     if (ui.take(PRESS_BACK)) {

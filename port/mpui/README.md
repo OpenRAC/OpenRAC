@@ -26,6 +26,11 @@ A game's C reaches it through `game/common/include/openrac/mp_front.h`, whose ca
 2D layer is `game/common/lib/mp_front.cpp`. Up Your Arsenal's side is
 `game/rac3-pal/host/mp_front*.c`.
 
+## words.h: the texts' languages
+
+`openrac_say()` returns an English text in the game's language, which the game sets with
+`openrac_say_in()`. The translations are in `words_table.cpp`. `front/words.h` is the same for C++.
+
 ## Descriptions, and what the games share
 
 - `description.h`: `Description` and its parts, `parse_description`, `parse_action`: a server's JSON

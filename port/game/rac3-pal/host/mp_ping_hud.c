@@ -10,7 +10,9 @@
 
 #include "mp_hud_panel.h"
 #include "mp_ping.h"
+#include "mp_text.h"
 #include "mp_wide.h"
+#include "mpui/words.h"
 #include "openrac/ee.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -466,9 +468,9 @@ static void wheel(const PingHud* hud, const PingCamera* camera, int selection, i
     const char* prompt = openrac_online.input == 5   ? "Swipe and release"
                          : openrac_online.input == 4 ? "Arrows then release"
                                                      : "Right stick then release";
-    GFRAME(text, 32);
-    const int n = (int)strlen(prompt);
-    memcpy(G(text), prompt, (size_t)n + 1);
+    GFRAME(text, 128);
+    mp_text_hud((char*)G(text), 128, openrac_say(prompt), openrac_online.hud.glyphs);
+    const int n = (int)strlen((const char*)G(text));
     const float size = .59f * s;
     const float width = (float)hud->game->width((int)text, n, size);
     const float sx = width > 168 * s ? size * 168 * s / width : size;

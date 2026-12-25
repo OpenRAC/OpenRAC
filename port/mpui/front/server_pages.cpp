@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "mpui/front/ui.h"
+#include "mpui/front/words.h"
 
 namespace openrac::mpui::front {
 namespace {
@@ -61,7 +62,7 @@ void offer_bound_screens(Description& description) {
         at->on = {std::string(bound.place)};
 
         if (at->title.empty()) {
-            at->title = "SERVER";
+            at->title = say("SERVER");
         }
     }
 }

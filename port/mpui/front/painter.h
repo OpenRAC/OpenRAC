@@ -90,7 +90,8 @@ public:
     // Splits `text` into the lines that print within `width`, as wrapped() does.
     std::vector<std::string> wrap(std::string_view text, TextStyle style, float width) const;
 
-    // Prints `text` on one line in the middle of `area`'s height, shortened with "..." to its width.
+    // Prints `text` on one line in the middle of `area`'s height: narrower, then smaller to fit its
+    // width, and shortened with "..." when that is not enough.
     // Returns the width printed.
     float text(
         const Area& area,
@@ -100,8 +101,8 @@ public:
         Align align = Align::LEFT
     );
 
-    // Prints `text` on as many lines as it needs, `pitch` apart, from the top of `area`, as many as
-    // fit. Returns the height used.
+    // Prints `text` on as many lines as it needs, `pitch` apart, from the top of `area`; smaller when
+    // they do not all fit, and then as many as do. Returns the height used.
     float wrapped(
         const Area& area,
         std::string_view text,

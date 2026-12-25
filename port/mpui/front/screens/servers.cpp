@@ -4,8 +4,10 @@
 // SERVERS: every server the hub knows, the favourites, the ones played on lately and the ones with
 // friends on them, with what the selected one offers.
 
+#include <algorithm>
 #include <array>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "mpui/front/common.h"
@@ -13,7 +15,7 @@
 namespace openrac::mpui::front {
 namespace {
 
-constexpr std::array<std::string_view, 4> kTabs{"ALL", "FAVOURITES", "RECENT", "FRIENDS"};
+constexpr std::array<const char*, 4> kTabs{"servers|ALL", "FAVOURITES", "RECENT", "FRIENDS"};
 
 // Whether `server` belongs on tab `tab`.
 bool on_tab(const openrac_front_server& server, int tab) {
@@ -46,8 +48,9 @@ void draw_row(
     Area line = row.area.inset(theme::kPad * 0.5f, 0.0f);
 
     if ((server.flags & OPENRAC_FRONT_SERVER_AWAY) != 0) {
-        paint
-            .text(line.cut_right(columns.ping), "away", kSmallText, theme::kDisabled, Align::RIGHT);
+        paint.text(
+            line.cut_right(columns.ping), say("away"), kSmallText, theme::kDisabled, Align::RIGHT
+        );
     } else {
         front.ui().ping(line.cut_right(columns.ping), server.ping);
     }
@@ -62,8 +65,9 @@ void draw_row(
 
     if (columns.games > 0.0f) {
         line.cut_right(12.0f);
-        const std::string offers =
-            (server.flags & OPENRAC_FRONT_SERVER_VERSION) != 0 ? "Another version" : server.offers;
+        const std::string offers = (server.flags & OPENRAC_FRONT_SERVER_VERSION) != 0
+                                       ? say("Another version")
+                                       : server.offers;
         paint.text(
             line.cut_right(columns.games),
             offers,
@@ -98,8 +102,8 @@ void draw_about(Front& front, Area area, const openrac_front_server& server) {
     Painter& paint = front.paint();
     const std::string about = server.about[0] != 0 ? server.about
                               : (server.flags & OPENRAC_FRONT_SERVER_OFFICIAL) != 0
-                                  ? "Official server."
-                                  : "This server gives no description.";
+                                  ? say("Official server.")
+                                  : say("This server gives no description.");
     paint.wrapped(area.cut_top(area.h - 19.0f), about, kBodyText, theme::kBright, 17.0f);
 
     const auto fact = [&](Icon icon, const std::string& text, Colour tone = theme::kGold) {
@@ -117,13 +121,12 @@ void draw_about(Front& front, Area area, const openrac_front_server& server) {
     };
 
     if ((server.flags & OPENRAC_FRONT_SERVER_HERE) != 0) {
-        fact(Icon::CHECK, "You are here", theme::kFriend);
+        fact(Icon::CHECK, say("You are here"), theme::kFriend);
     }
     if (server.friends > 0) {
         fact(
             Icon::FRIEND,
-            std::to_string(server.friends)
-                + (server.friends == 1 ? " friend here" : " friends here"),
+            say_count(server.friends, "{0} friend here", "{0} friends here"),
             theme::kFriend
         );
     }
@@ -131,26 +134,19 @@ void draw_about(Front& front, Area area, const openrac_front_server& server) {
         fact(Icon::GLOBE, server.region);
     }
     if ((server.flags & OPENRAC_FRONT_SERVER_VOICE) != 0) {
-        fact(Icon::MICROPHONE, "Voice chat");
+        fact(Icon::MICROPHONE, say("Voice chat"));
     }
     if ((server.flags & OPENRAC_FRONT_SERVER_RANKED) != 0) {
-        fact(Icon::TROPHY, "Ranked");
+        fact(Icon::TROPHY, say("Ranked"));
     }
     if (server.admins >= 0) {
-        fact(
-            Icon::CROWN,
-            std::to_string(server.admins)
-                + (server.admins == 1 ? " admin online" : " admins online")
-        );
+        fact(Icon::CROWN, say_count(server.admins, "{0} admin online", "{0} admins online"));
     }
     if ((server.flags & OPENRAC_FRONT_SERVER_LOCKED) != 0) {
-        fact(Icon::LOCK, "Password");
+        fact(Icon::LOCK, say("Password"));
     }
     if (server.games >= 0) {
-        fact(
-            Icon::FLAG,
-            std::to_string(server.games) + (server.games == 1 ? " open game" : " open games")
-        );
+        fact(Icon::FLAG, say_count(server.games, "{0} open game", "{0} open games"));
     }
 }
 
@@ -161,9 +157,7 @@ void draw_servers(Front& front, Area body) {
     Memory& memory = front.memory();
     Ui& ui = front.ui();
 
-    const Area top = cut_tabs(ui, body);
-    memory.server_tab = ui.tabs(top, kTabs, memory.server_tab);
-
+    Area top = cut_tabs(ui, body);
     std::vector<int> shown;
 
     for (int n = 0; n < state.server_count; ++n) {
@@ -173,21 +167,21 @@ void draw_servers(Front& front, Area body) {
     }
 
     if (front.wide()) {
-        const int count = static_cast<int>(shown.size());
-        front.paint().text(
-            top,
-            count_text(count) + (count == 1 ? " server" : " servers"),
-            kSmallText,
-            theme::kMuted,
-            Align::RIGHT
-        );
+        const std::string text =
+            say_count(static_cast<int>(shown.size()), "{0} server", "{0} servers");
+        const float room = front.paint().width(text, kSmallText) + theme::kPad;
+        front.paint().text(top.cut_right(room), text, kSmallText, theme::kMuted, Align::RIGHT);
     }
+
+    std::array<std::string_view, kTabs.size()> labels;
+    std::ranges::transform(kTabs, labels.begin(), [](const char* tab) { return say(tab); });
+    memory.server_tab = ui.tabs(top, labels, memory.server_tab);
 
     const Area about = draw_box(ui, body.cut_bottom(52.0f));
     body.cut_bottom(theme::kGap);
     const Area table = draw_box(ui, body);
     const Columns columns{
-        front.wide() ? 190.0f : 0.0f, front.wide() ? 90.0f : 76.0f, front.wide() ? 72.0f : 62.0f
+        front.wide() ? 190.0f : 0.0f, front.wide() ? 100.0f : 92.0f, front.wide() ? 72.0f : 62.0f
     };
 
     // The headings stand over their columns.
@@ -195,15 +189,16 @@ void draw_servers(Front& front, Area body) {
     Area head = Area{table.x, table.y, table.w, theme::kRow}.inset(theme::kPad * 0.5f, 0.0f);
     head.w -= 8.0f;
     front.paint()
-        .text(head.cut_right(columns.ping), "PING", kHeadingText, theme::kGold, Align::RIGHT);
-    front.paint()
-        .text(head.cut_right(columns.players), "PLAYERS", kHeadingText, theme::kGold, Align::RIGHT);
+        .text(head.cut_right(columns.ping), say("PING"), kHeadingText, theme::kGold, Align::RIGHT);
+    front.paint().text(
+        head.cut_right(columns.players), say("PLAYERS"), kHeadingText, theme::kGold, Align::RIGHT
+    );
     if (columns.games > 0.0f) {
         head.cut_right(12.0f);
-        front.paint().text(head.cut_right(columns.games), "GAMES", kHeadingText, theme::kGold);
+        front.paint().text(head.cut_right(columns.games), say("GAMES"), kHeadingText, theme::kGold);
     }
     head.cut_left(24.0f);
-    front.paint().text(head, "SERVER", kHeadingText, theme::kGold);
+    front.paint().text(head, say("SERVER"), kHeadingText, theme::kGold);
 
     ListSpec spec;
     spec.name = "servers";
@@ -211,11 +206,11 @@ void draw_servers(Front& front, Area body) {
     spec.key = [&](int n) {
         return state.servers[shown[static_cast<std::size_t>(n)]].key;
     };
-    spec.empty = memory.server_tab == 1   ? "Mark a server with a star to keep it here"
-                 : memory.server_tab == 2 ? "The servers you play on appear here"
-                 : memory.server_tab == 3 ? "No friend is on another server now"
-                 : state.searching != 0   ? "Looking for servers..."
-                                          : "No server answers. Check your connection";
+    spec.empty = memory.server_tab == 1   ? say("Mark a server with a star to keep it here")
+                 : memory.server_tab == 2 ? say("The servers you play on appear here")
+                 : memory.server_tab == 3 ? say("No friend is on another server now")
+                 : state.searching != 0   ? say("Looking for servers...")
+                                          : say("No server answers. Check your connection");
     const ListResult result = ui.list(rows, spec, [&](const ListRow& row) {
         draw_row(front, row, state.servers[shown[static_cast<std::size_t>(row.index)]], columns);
     });
@@ -227,7 +222,7 @@ void draw_servers(Front& front, Area body) {
     if (selected == nullptr) {
         front.paint().text(
             about,
-            "Every OpenRAC server listed here plays with every version of the game.",
+            say("Every OpenRAC server listed here plays with every version of the game."),
             kSmallText,
             theme::kMuted
         );
@@ -257,10 +252,10 @@ void draw_servers(Front& front, Area body) {
     }
 
     ui.hints(
-        {{PRESS_ACCEPT, here ? "SELECT" : "CONNECT", selected != nullptr},
-         {PRESS_SQUARE, favourite ? "REMOVE STAR" : "FAVOURITE", selected != nullptr},
-         {PRESS_CIRCLE, "REFRESH"},
-         {PRESS_BACK, "BACK"}}
+        {{PRESS_ACCEPT, here ? say("SELECT") : say("CONNECT"), selected != nullptr},
+         {PRESS_SQUARE, favourite ? say("REMOVE STAR") : say("FAVOURITE"), selected != nullptr},
+         {PRESS_CIRCLE, say("REFRESH")},
+         {PRESS_BACK, say("BACK")}}
     );
 }
 

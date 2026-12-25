@@ -126,7 +126,7 @@ typedef struct openrac_front_person {
     char version[40]; /* "1.24.0 (9f3a1c2)", with "custom" for a build of their own */
     char skin_name[32];
     char last_map[32]; /* where they last played together */
-    char seen[24];     /* "2 days ago" for someone away */
+    char seen[32];     /* "2 days ago" for someone away */
 } openrac_front_person;
 
 /* openrac_front_server::flags. */
@@ -184,8 +184,8 @@ typedef struct openrac_front_game {
     char host[33];
     char map_name[32];
     char mode_name[32];
-    char rules[96];  /* "All weapons, vehicles on" */
-    char reason[64]; /* why this player cannot join it, "" when they can */
+    char rules[160];  /* "All weapons, vehicles on" */
+    char reason[128]; /* why this player cannot join it, "" when they can */
     char people[8][33];
 } openrac_front_game;
 
@@ -236,15 +236,15 @@ typedef struct openrac_front_option {
     float share; /* a slider's, 0 to 1 */
     float step;
     int most; /* a text's longest, in characters */
-    char label[40];
+    char label[64];
     char value[64];
-    char help[160]; /* one sentence, shown while it is selected */
+    char help[256]; /* one sentence, shown while it is selected */
 } openrac_front_option;
 
 /* One line of a player's record: a heading when `value` is empty. */
 typedef struct openrac_front_fact {
     int page;
-    char label[40];
+    char label[64];
     char value[32];
 } openrac_front_fact;
 
@@ -290,8 +290,8 @@ typedef struct openrac_front_notice {
     int kind;
     char title[64];
     char text[512];
-    char accept[24]; /* the buttons' labels, "" for none */
-    char cancel[24];
+    char accept[40]; /* the buttons' labels, "" for none */
+    char cancel[40];
 } openrac_front_notice;
 
 /* An invitation to a game or a clan, shown on the online menu and as a card over the others. */
@@ -314,8 +314,8 @@ typedef struct openrac_front_match {
     char name[64];
     char map_name[32];
     char mode_name[32];
-    char rules[128];
-    char voice[48];
+    char rules[192];
+    char voice[64];
     char host_name[33];
     char team_names[8][16];
 } openrac_front_match;
@@ -394,8 +394,8 @@ typedef struct openrac_front_state {
     const openrac_front_result* results;
     int result_count;
     const char* result_heads[5];
-    char voice_trouble[64];   /* why this player cannot talk, "" when nothing is wrong */
-    char result_title[48];    /* "Blue team wins" */
+    char voice_trouble[160];  /* why this player cannot talk, "" when nothing is wrong */
+    char result_title[64];    /* "Blue team wins" */
     const char* const* skins; /* the skins this player may wear */
     const int32_t* skin_ids;
     int skin_count;

@@ -15,7 +15,7 @@
 namespace openrac::mpui::front {
 namespace {
 
-constexpr std::array<std::string_view, 4> kTabs{"FRIENDS", "REQUESTS", "RECENT", "BLOCKED"};
+constexpr std::array<const char*, 4> kTabs{"FRIENDS", "REQUESTS", "RECENT", "BLOCKED"};
 
 // The people of tab `tab`.
 std::vector<const openrac_front_person*> people_of(const openrac_front_state& state, int tab) {
@@ -71,13 +71,16 @@ void draw_row(Front& front, const ListRow& row, const openrac_front_person& pers
                : theme::kMuted
     );
     line.cut_left(6.0f);
-    const char* where = has(person, OPENRAC_FRONT_REQUESTED) ? "Wants to be friends"
-                        : has(person, OPENRAC_FRONT_INVITED) ? "Request sent"
+    const char* where = has(person, OPENRAC_FRONT_REQUESTED) ? say("Wants to be friends")
+                        : has(person, OPENRAC_FRONT_INVITED) ? say("Request sent")
                         : online                             ? person.where
                         : person.seen[0] != 0                ? person.seen
-                                                             : "Away";
+                                                             : say("Away");
     paint.text(
-        line, where, kBodyText, has(person, OPENRAC_FRONT_JOINABLE) ? theme::kGold : theme::kMuted
+        line,
+        place_text(front, where, line.w),
+        kBodyText,
+        has(person, OPENRAC_FRONT_JOINABLE) ? theme::kGold : theme::kMuted
     );
 }
 
@@ -97,9 +100,8 @@ void draw_card(Front& front, Area area, const openrac_front_person* person) {
         );
         paint.wrapped(
             {box.x, box.y + box.h * 0.25f + 44.0f, box.w, 90.0f},
-            "Meet players in the lobby or in a game, then add them from their card. You can also "
-            "add "
-            "a friend by name.",
+            say("Meet players in the lobby or in a game, then add them from their card. You can "
+                "also add a friend by name."),
             kSmallText,
             theme::kMuted,
             16.0f,
@@ -124,10 +126,10 @@ void draw_card(Front& front, Area area, const openrac_front_person* person) {
     paint.text(line, describe_card(*person), kSmallText, theme::kGold);
 
     std::string facts =
-        person->rank > 0 ? "Rank " + std::to_string(person->rank) : std::string("Not ranked");
+        person->rank > 0 ? say("Rank {0}", std::to_string(person->rank)) : say("Not ranked");
 
     if (person->clan[0] != 0) {
-        facts += "   Clan " + std::string(person->clan);
+        facts += "   " + say("Clan {0}", person->clan);
     }
 
     paint.text(box.cut_top(17.0f), facts, kSmallText, theme::kMuted);
@@ -135,9 +137,9 @@ void draw_card(Front& front, Area area, const openrac_front_person* person) {
     if (person->games > 0) {
         paint.text(
             box.cut_top(17.0f),
-            "Together: " + std::to_string(person->games)
-                + (person->games == 1 ? " game, " : " games, ")
-                + std::to_string(std::max(person->wins, 0)) + " won",
+            say("Together: {0}, {1}",
+                say_count(person->games, "{0} game", "{0} games"),
+                say_count(std::max(person->wins, 0), "one|{0} won", "many|{0} won")),
             kSmallText,
             theme::kMuted
         );
@@ -146,37 +148,37 @@ void draw_card(Front& front, Area area, const openrac_front_person* person) {
     const std::uint64_t key = person->key;
 
     if (has(*person, OPENRAC_FRONT_REQUESTED)) {
-        if (ui.command(commands.row(), "ACCEPT", true, theme::kFriend)) {
+        if (ui.command(commands.row(), say("ACCEPT"), true, theme::kFriend)) {
             front.send(OPENRAC_FRONT_DO_ANSWER_FRIEND, 0, 1, key);
         }
-        if (ui.command(commands.row(), "DECLINE")) {
+        if (ui.command(commands.row(), say("DECLINE"))) {
             front.send(OPENRAC_FRONT_DO_ANSWER_FRIEND, 0, 0, key);
         }
     } else if (has(*person, OPENRAC_FRONT_BLOCKED)) {
-        if (ui.command(commands.row(), "UNBLOCK")) {
+        if (ui.command(commands.row(), say("UNBLOCK"))) {
             front.send(OPENRAC_FRONT_DO_BLOCK, 0, 0, key);
         }
     } else {
         if (has(*person, OPENRAC_FRONT_IS_FRIEND)) {
-            if (ui.command(commands.row(), "JOIN GAME", has(*person, OPENRAC_FRONT_JOINABLE))) {
+            if (ui.command(
+                    commands.row(), say("JOIN GAME"), has(*person, OPENRAC_FRONT_JOINABLE)
+                )) {
                 front.send(OPENRAC_FRONT_DO_JOIN_PERSON, 0, 0, key);
             }
-        } else if (ui.command(commands.row(), "ADD FRIEND", !has(*person, OPENRAC_FRONT_INVITED))) {
+        } else if (ui.command(
+                       commands.row(), say("ADD FRIEND"), !has(*person, OPENRAC_FRONT_INVITED)
+                   )) {
             front.send(OPENRAC_FRONT_DO_ADD_FRIEND, 0, 0, key);
         }
-        if (ui.command(commands.row(), "WHISPER", has(*person, OPENRAC_FRONT_ONLINE_NOW))) {
+        if (ui.command(commands.row(), say("WHISPER"), has(*person, OPENRAC_FRONT_ONLINE_NOW))) {
             openrac_front_command then{};
             then.kind = OPENRAC_FRONT_DO_WHISPER;
             then.key = key;
             front.ask(
-                "WHISPER",
-                "To " + std::string(person->name) + ". Nobody else sees it.",
-                then,
-                false,
-                62
+                say("WHISPER"), say("To {0}. Nobody else sees it.", person->name), then, false, 62
             );
         }
-        if (ui.command(commands.row(), "OPEN CARD")) {
+        if (ui.command(commands.row(), say("OPEN CARD"))) {
             front.show_person(*person);
         }
     }
@@ -193,9 +195,10 @@ void draw_friends(Front& front, Area body) {
     // Requests that wait are counted on their tab.
     const auto waiting = people_of(state, 1).size();
     const std::string requests =
-        waiting > 0 ? "REQUESTS " + std::to_string(waiting) : std::string("REQUESTS");
-    std::array<std::string_view, 4> labels = kTabs;
-    labels[1] = requests;
+        waiting > 0 ? say("REQUESTS {0}", std::to_string(waiting)) : std::string(say(kTabs[1]));
+    const std::array<std::string_view, 4> labels{
+        say(kTabs[0]), requests, say(kTabs[2]), say(kTabs[3])
+    };
     memory.friend_tab = ui.tabs(top, labels, memory.friend_tab);
 
     const std::vector<const openrac_front_person*> people = people_of(state, memory.friend_tab);
@@ -218,8 +221,8 @@ void draw_friends(Front& front, Area body) {
     spec.key = [&people](int n) {
         return people[static_cast<std::size_t>(n)]->key;
     };
-    spec.empty =
-        state.social == 0 && tab < 2 ? "Sign in with the launcher to have friends" : kEmpty[tab];
+    spec.empty = state.social == 0 && tab < 2 ? say("Sign in with the launcher to have friends")
+                                              : say(kEmpty[tab]);
     const ListResult result = ui.list(rows, spec, [&](const ListRow& row) {
         draw_row(front, row, *people[static_cast<std::size_t>(row.index)]);
     });
@@ -234,16 +237,16 @@ void draw_friends(Front& front, Area body) {
         openrac_front_command then{};
         then.kind = OPENRAC_FRONT_DO_ADD_FRIEND;
         front.ask(
-            "ADD FRIEND",
-            "The name of the player. They get a request and answer it when they like.",
+            say("ADD FRIEND"),
+            say("The name of the player. They get a request and answer it when they like."),
             then
         );
     }
 
     ui.hints(
-        {{PRESS_ACCEPT, "SELECT", selected != nullptr},
-         {PRESS_SQUARE, "ADD BY NAME", state.social != 0},
-         {PRESS_BACK, "BACK"}}
+        {{PRESS_ACCEPT, say("SELECT"), selected != nullptr},
+         {PRESS_SQUARE, say("ADD BY NAME"), state.social != 0},
+         {PRESS_BACK, say("BACK")}}
     );
 }
 
@@ -251,7 +254,7 @@ void draw_invite_popup(Front& front) {
     const openrac_front_state& state = front.state();
     Ui& ui = front.ui();
     Painter& paint = front.paint();
-    const Area area = begin_popup(front, "invite", 400.0f, 290.0f, "INVITE PLAYER");
+    const Area area = begin_popup(front, "invite", 400.0f, 290.0f, say("INVITE PLAYER"));
     std::vector<const openrac_front_person*> online;
 
     for (int n = 0; n < state.friend_count; ++n) {
@@ -271,7 +274,7 @@ void draw_invite_popup(Front& front) {
     spec.key = [&online](int n) {
         return online[static_cast<std::size_t>(n)]->key;
     };
-    spec.empty = "No other friend is online now";
+    spec.empty = say("No other friend is online now");
     const ListResult result = ui.list(area, spec, [&](const ListRow& row) {
         const openrac_front_person& person = *online[static_cast<std::size_t>(row.index)];
         Area line = row.area.inset(theme::kPad * 0.5f, 0.0f);
@@ -289,7 +292,12 @@ void draw_invite_popup(Front& front) {
             name_colour(person.flags, row.item.focused)
         );
         line.cut_left(6.0f);
-        paint.text(line, sent ? "Invited" : person.where, kBodyText, theme::kMuted);
+        paint.text(
+            line,
+            sent ? say("Invited") : place_text(front, person.where, line.w),
+            kBodyText,
+            theme::kMuted
+        );
     });
 
     if (result.chosen >= 0) {
@@ -298,7 +306,7 @@ void draw_invite_popup(Front& front) {
         );
     }
 
-    ui.hints({{PRESS_ACCEPT, "INVITE", result.cursor >= 0}, {PRESS_BACK, "DONE"}});
+    ui.hints({{PRESS_ACCEPT, say("INVITE"), result.cursor >= 0}, {PRESS_BACK, say("DONE")}});
 
     if (ui.take(PRESS_BACK)) {
         ui.sound(SOUND_BACK);

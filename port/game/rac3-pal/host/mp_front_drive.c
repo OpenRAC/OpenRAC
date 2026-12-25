@@ -19,6 +19,7 @@
 #include "mp_rooms.h"
 #include "mp_servers.h"
 #include "mp_text.h"
+#include "mpui/words.h"
 #include "openrac/game_host.h"
 #include "openrac/social.h"
 
@@ -71,15 +72,17 @@ static openrac_front_notice g_message;  /* the front end's own */
 static openrac_front_notice g_password; /* asks for a locked server's */
 static int32_t g_password_session;
 
+/* Makes a notice. Its texts are English, shown in the game's language; one that is already the
+ * player's stays as it is. */
 static openrac_front_notice notice_of(
     int kind, const char* title, const char* text, const char* accept, const char* cancel
 ) {
     openrac_front_notice notice = {.id = ++g_notice_id, .kind = kind};
 
-    rac3_front_copy(notice.title, sizeof notice.title, title);
-    rac3_front_copy(notice.text, sizeof notice.text, text);
-    rac3_front_copy(notice.accept, sizeof notice.accept, accept);
-    rac3_front_copy(notice.cancel, sizeof notice.cancel, cancel);
+    rac3_front_copy(notice.title, sizeof notice.title, openrac_say(title));
+    rac3_front_copy(notice.text, sizeof notice.text, openrac_say(text));
+    rac3_front_copy(notice.accept, sizeof notice.accept, openrac_say(accept));
+    rac3_front_copy(notice.cancel, sizeof notice.cancel, openrac_say(cancel));
 
     return notice;
 }
@@ -355,9 +358,11 @@ static void join(int32_t world, const char* password) {
     const int host_type = game->ad.host_type;
     const int locked = (game->policy.flags & MP_LOCKED) != 0;
     const int seats = rac3_front_seats();
-    char text[96];
+    char text[128];
 
-    snprintf(text, sizeof text, "Joining %.64s's game...", game->host);
+    openrac_say_with(
+        text, sizeof text, "Joining {0}'s game...", (const char* const[]){game->host, NULL}
+    );
     begin_call("JOIN GAME", text);
     snprintf((char*)G(secret), MP_PASSWORD_BYTES + 1, "%s", password);
     GREF(uint8_t, NET_SECOND_SEAT) = seats == 2;
@@ -451,9 +456,11 @@ static int enter_server(int n) {
     }
 
     const int index = rows[n].index;
-    char text[128];
+    char text[192];
 
-    snprintf(text, sizeof text, "Connecting to %.80s...", rows[n].name);
+    openrac_say_with(
+        text, sizeof text, "Connecting to {0}...", (const char* const[]){rows[n].name, NULL}
+    );
 
     if (index < 0 || !mp_net_city_enter(index)) {
         say(OPENRAC_FRONT_NOTICE_ERROR,
@@ -566,9 +573,11 @@ static void look_for_game(void) {
     for (int n = 0; g_wait.friend[0] != 0 && n < count; n++) {
         if (strcmp(peers[n].key, g_wait.friend) == 0 && peers[n].game[0] != 0
             && mp_friend_join(peers[n].session)) {
-            char text[96];
+            char text[128];
 
-            snprintf(text, sizeof text, "Joining %s...", peers[n].name);
+            openrac_say_with(
+                text, sizeof text, "Joining {0}...", (const char* const[]){peers[n].name, NULL}
+            );
             wait_for(WAIT_PARTY, FOLLOW_WAIT_MS, "JOIN GAME", text);
             return;
         }
@@ -704,7 +713,14 @@ static void fill_invitation(openrac_front_state* state) {
         g_invitation.kind = 1;
         g_invitation.match = last->id;
         rac3_front_copy(shown->from, sizeof shown->from, last->from.name);
-        snprintf(shown->text, sizeof shown->text, "%s, %s, %s", last->map, last->mode, last->seats);
+        snprintf(
+            shown->text,
+            sizeof shown->text,
+            "%s, %s, %s",
+            openrac_say(last->map),
+            openrac_say(last->mode),
+            last->seats
+        );
         g_invitation.id = shown->id = invitation_id(text);
         return;
     }
@@ -724,11 +740,11 @@ static void fill_invitation(openrac_front_state* state) {
         rac3_front_copy(g_invitation.target, sizeof g_invitation.target, note->target);
         rac3_front_copy(g_invitation.code, sizeof g_invitation.code, note->code);
         rac3_front_copy(shown->from, sizeof shown->from, note->from.name);
-        snprintf(
+        openrac_say_with(
             shown->text,
             sizeof shown->text,
-            clan ? "to the clan %.60s" : "to a game on %.60s",
-            note->target
+            clan ? "to the clan {0}" : "to a game on {0}",
+            (const char* const[]){note->target, NULL}
         );
         g_invitation.id = shown->id = invitation_id(note->id);
         return;
@@ -859,10 +875,12 @@ static void invite(const front_player* player) {
 
 static void join_person(const front_player* player) {
     const openrac_social_profile* profile = openrac_social_read();
-    char text[96];
+    char text[128];
 
     if (player->session != 0 && mp_friend_join(player->session)) {
-        snprintf(text, sizeof text, "Joining %s...", player->name);
+        openrac_say_with(
+            text, sizeof text, "Joining {0}...", (const char* const[]){player->name, NULL}
+        );
         wait_for(WAIT_PARTY, FOLLOW_WAIT_MS, "JOIN GAME", text);
         return;
     }
@@ -876,7 +894,12 @@ static void join_person(const front_player* player) {
         }
     }
 
-    snprintf(text, sizeof text, "%s is not in a game you can join.", player->name);
+    openrac_say_with(
+        text,
+        sizeof text,
+        "{0} is not in a game you can join.",
+        (const char* const[]){player->name, NULL}
+    );
     say(OPENRAC_FRONT_NOTICE_INFO, "JOIN GAME", text);
 }
 
@@ -1423,12 +1446,13 @@ void rac3_front_fill_messages(openrac_front_state* state) {
         if (lost.id == 0) {
             lost = notice_of(OPENRAC_FRONT_NOTICE_BUSY, "CONNECTION LOST", "", "", "GIVE UP");
         }
-        snprintf(
+        openrac_say_count(
             lost.text,
             sizeof lost.text,
-            "Your seat is kept. Trying to connect again, %d second%s left...",
             link.seconds_left,
-            link.seconds_left == 1 ? "" : "s"
+            "Your seat is kept. Trying to connect again, {0} second left...",
+            "Your seat is kept. Trying to connect again, {0} seconds left...",
+            NULL
         );
         state->notice = lost;
         return;
