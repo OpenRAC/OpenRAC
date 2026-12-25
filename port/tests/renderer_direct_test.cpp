@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -487,6 +488,33 @@ void test_a_screen_effects_depth_is_kept(Renderer& renderer, FrameBuffer& frame)
     }
 }
 
+// Checks that an effect weighed by distance can follow a render that keeps its depth, as a split
+// screen view's does (render_view, split_views.cpp).
+void test_a_views_depth_is_kept(Renderer& renderer, FrameBuffer& frame) {
+    RenderTarget target{frame.id(), kWidth, kHeight};
+    ScreenEffect effect;
+    ScreenEffects effects;
+    FrameInput input;
+
+    target.depth_lens = {0.0f, 1.0f};
+    effect.kind = ScreenEffectKind::Soften;
+    effect.depth = 0x1000U;
+    effect.near_plane = 1.0f;
+    effect.far_plane = 1000.0f;
+    input.keep_depth = true;
+    renderer.render(input, target);
+
+    // Let go, the depth would stop the effect.
+    try {
+        effects.apply(effect, target, frame.resolved());
+    } catch (const std::runtime_error& failure) {
+        std::fprintf(stderr, "%s\n", failure.what());
+        CHECK(false);
+    }
+
+    effects.release();
+}
+
 // Checks tiles over each picture width, both covering the whole window and not.
 void test_widescreen_tiles() {
     Renderer renderer;
@@ -544,6 +572,7 @@ int main() {
     test_scene(renderer, frame);
     test_window_edge(renderer);
     test_a_screen_effects_depth_is_kept(renderer, frame);
+    test_a_views_depth_is_kept(renderer, frame);
     test_widescreen_tiles();
 
     frame.release();

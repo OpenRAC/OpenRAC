@@ -135,7 +135,15 @@ std::vector<std::pair<renderer::BucketRenderer*, bool>> switch_view_buckets(
 void render_view(SceneFrame& frame, const renderer::FrameView& v, renderer::FrameBuffer& picture) {
     SceneRenderState& owner = frame.owner;
     const float aspect = static_cast<float>(picture.width()) / static_cast<float>(picture.height());
-    const renderer::FrameInput input = view_input(frame, v, aspect);
+    const std::vector<renderer::ScreenEffect>& effects = frame.scene.recording.screen_effects;
+    renderer::FrameInput input = view_input(frame, v, aspect);
+
+    // The view's effects run after its render: one weighed by distance reads the world's depth.
+    input.keep_depth = std::any_of(
+        v.screen_effects.begin(), v.screen_effects.end(), [&effects](std::uint32_t index) {
+            return effects.at(index).reads_depth();
+        }
+    );
 
     owner.scene.choose_scenery(
         frame.graphics.draw_distance_scale(),
@@ -170,8 +178,7 @@ void render_view(SceneFrame& frame, const renderer::FrameView& v, renderer::Fram
 
     // Each validated post pass copies and writes only this view's target, before any composition.
     for (const std::uint32_t index : v.screen_effects) {
-        owner.split_screen_effects
-            .apply(frame.scene.recording.screen_effects.at(index), target, picture.resolved());
+        owner.split_screen_effects.apply(effects.at(index), target, picture.resolved());
     }
 }
 

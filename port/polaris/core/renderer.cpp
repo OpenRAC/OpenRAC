@@ -605,10 +605,10 @@ void Renderer::finish_frame(FrameWalk& walk) {
         draw_ao_over_world(walk);
     }
 
-    // Nothing reads the frame's depth and stencil after it (the next frame clears them): a tiled
-    // GPU (a phone's) then does not write them back to memory at the end of the pass, which it does
-    // for every attachment it is not told to drop.
-    if (walk.target.framebuffer != 0) {
+    // Unless the caller keeps them, nothing reads the frame's depth and stencil after it (the next
+    // frame clears them): a tiled GPU (a phone's) then does not write them back to memory at the
+    // end of the pass, which it does for every attachment it is not told to drop.
+    if (walk.target.framebuffer != 0 && !walk.input.keep_depth) {
         gpu::drop(walk.target.framebuffer, gpu::kDepth | gpu::kStencil);
     }
 
