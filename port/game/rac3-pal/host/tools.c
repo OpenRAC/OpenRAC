@@ -168,13 +168,15 @@ static int loaded_level(void) {
  * rows func_003BD4B8, the loop, and func_003BD030, level_load: Veldin's 0x004D7AE0 and 0x004D7658),
  * not the boot program's: no program is loaded until the flight ends and 0x0013AFF8 copies the next
  * level over this one. level_load sets level_current to the level asked for as the loop starts, so
- * from then on it is not the loaded level. The window took the loaded level for the world drawn
+ * from then on it is not the loaded level, unless a save of the same planet is loaded: program.c
+ * says a flight is on then (rac3_program_leaving). The window took the loaded level for the world drawn
  * and drew the planet being left (its sky, and its terrain, which the flight's DrawTfrag copy,
  * Veldin's 0x004B1728, marks) round the ship with the flight's camera: Veldin's sky over the loading
  * screen. It is the loading screen's world instead, as the boot program's flight is
  * (GameProfile::loading_world, level 97 for the ship's scene: its mobys, no terrain and no sky). The
  * multiplayer maps have no flight. */
 int rac3_level_flight(void);
+int rac3_program_leaving(void); /* program.c */
 
 int rac3_level_flight(void) {
     const int level = loaded_level();
@@ -186,7 +188,12 @@ int rac3_level_flight(void) {
 
     const int32_t current = GREF(int32_t, LEVEL_CURRENT);
 
-    return current >= 0 && current < RAC3_LEVELS && current != level ? 0 : -1;
+    /* No level asked for: the front end is next, with no flight. */
+    if (current < 0 || current >= RAC3_LEVELS) {
+        return -1;
+    }
+
+    return current != level || rac3_program_leaving() ? 0 : -1;
 }
 
 /* openrac_game_loading_draws_world: the transition the game chose (level_load's table row, its

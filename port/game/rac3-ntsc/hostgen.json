@@ -620,6 +620,7 @@
       "func_L01_004B7948": "void (int)",
       "func_L01_004D4688": "int (void)",
       "func_L01_004D33B0": "int (int)",
+      "func_L01_004D3E20": "int (void)",
       "func_L01_00412E30": "void (int, int, int, int)",
       "func_L01_00413258": "void (int, int)",
       "func_L01_00412CA8": "void (void)",

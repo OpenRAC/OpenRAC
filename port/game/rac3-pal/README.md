@@ -828,7 +828,8 @@ loading screen (the catalogue's frontbin rows `func_003BD4B8`, the loop, and `fu
 level_load; Veldin's `0x004D7AE0` and `0x004D7658`), which runs before the next program is copied
 in. level_load sets level_current (`0x001D545C`) to the level asked for as the loop starts, so
 `host/tools.c` (`openrac_game_flight`) names the loading world while it differs from the level
-loaded: the window draws the trip's scene then too, not the planet being left (whose sky, and terrain, the
+loaded, and, for a save of the same planet, from level_switch until the next program is copied in
+(`host/program.c`): the window draws the trip's scene then too, not the planet being left (whose sky, and terrain, the
 flight's DrawTfrag copy marks, were drawn round the ship). The boot program's wrap of the hold is
 at its own addresses; the levels' copy of the ship's glass is wrapped too (`func_L01_004B04D8`, the
 catalogue's frontbin row `func_003A7AF8`), and their planet quads go through the levels'

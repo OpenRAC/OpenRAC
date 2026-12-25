@@ -40,6 +40,24 @@ gaddr func_0013AFF8__game(void);
 static int loaded_overlay = OPENRAC_OVERLAY_EXE;
 /* The programs loaded since the start (play.c's loads: a new count, the last level's mobys gone). */
 static uint32_t program_loads;
+/* The level loaded is flying to the next one: from its level_switch until a program is copied in. */
+static int leaving;
+
+/* Returns nonzero while the level loaded plays its flight to the next level. */
+int rac3_program_leaving(void);
+
+int rac3_program_leaving(void) {
+    return leaving;
+}
+
+int func_L01_004D7AE0__game(void);
+
+/* level_switch, the levels' copies: loads the level asked for and plays the flight to it. The level
+ * asked for can be the one loaded (a save of the same planet), so the numbers cannot tell. */
+int func_L01_004D7AE0(void) {
+    leaving = 1;
+    return func_L01_004D7AE0__game();
+}
 
 /* Returns the count of programs loaded since the start. */
 uint32_t rac3_program_loads(void);
@@ -146,6 +164,7 @@ gaddr func_0013AFF8(void) {
     const gaddr entry = func_0013AFF8__game();
 
     ++program_loads;
+    leaving = 0;
 
     /* Program identity comes from the record entry, not a boot-program function's address. */
     if (entry == RAC3_FRONTBIN_ENTRY) {
@@ -173,6 +192,7 @@ gaddr func_0013AFF8(void) {
  * and LoadExecPS2 (exec.c) that none is: the executable's own code. */
 void rac3_program_set_overlay(int overlay) {
     loaded_overlay = overlay;
+    leaving = 0;
 }
 
 /* hostgen.json: "overlay_hook": true. */
@@ -182,6 +202,7 @@ int openrac_game_loaded_overlay(void) {
 
 /* A warm save-state restores the program and the runtime's overlay together. */
 void openrac_game_restore_overlay(int overlay) {
+    leaving = 0;
     loaded_overlay = overlay == FRONTBIN_OVERLAY || (overlay >= 0 && overlay < LEVELS)
                          ? overlay
                          : OPENRAC_OVERLAY_EXE;

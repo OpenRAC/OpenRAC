@@ -28,6 +28,9 @@ void rac3_program_set_overlay(int overlay);
 void rac3_program_set_range(gaddr gp, gaddr low, gaddr high);
 void rac3_program_keep_level(int level, gaddr buffer_word);
 int rac3_start_level(int level);
+int rac3_program_leaving(void);
+// NOLINTNEXTLINE(readability-identifier-naming): the decompilation's name of the game's function
+int func_L01_004D7AE0(void);
 }
 
 namespace {
@@ -76,6 +79,7 @@ struct Context {
     gaddr low = 0;              // Last configured program range.
     gaddr high = 0;             // Last configured program range.
     int calls = 0;              // Requests to call a game routine.
+    int leaving = 0;            // Whether a flight was on inside level_switch.
     bool change_level = false;  // Stress-tests capture of pre-load caller state.
 };
 
@@ -305,6 +309,29 @@ void test_moby_settings_get_ntsc_numbers() {
     CHECK(peek<std::uint32_t>(kOutside) == handling[0]);
 }
 
+// A level that loads itself again (a save of the same planet) is in flight until the copy.
+void test_level_switch_flies_until_the_next_program() {
+    Context context;
+
+    use(context);
+    prepare(9, kLevelEntry);
+    CHECK(func_0013AFF8() == kLevelEntry);
+    CHECK(rac3_program_leaving() == 0);
+
+    CHECK(func_L01_004D7AE0() == 1);
+    CHECK(context.leaving != 0);
+    CHECK(rac3_program_leaving() != 0);
+
+    prepare(9, kLevelEntry);
+    CHECK(func_0013AFF8() == kLevelEntry);
+    CHECK(rac3_program_leaving() == 0);
+
+    // A restored state is not in the flight that was on.
+    CHECK(func_L01_004D7AE0() == 1);
+    openrac_game_restore_overlay(9);
+    CHECK(rac3_program_leaving() == 0);
+}
+
 }  // namespace
 
 extern "C" {
@@ -329,6 +356,13 @@ gaddr func_0013AFF8__game(void) {
     }
 
     return entry;
+}
+
+// Stands for the game's level_switch: notes whether the port says a flight is on.
+// NOLINTNEXTLINE(bugprone-reserved-identifier,readability-identifier-naming): hostgen's name
+int func_L01_004D7AE0__game(void) {
+    g_context->leaving = rac3_program_leaving();
+    return 1;
 }
 
 // Records the relocation the wrapper sets; it sets no range, only the small-data base.
@@ -383,6 +417,7 @@ int main() {
     test_unknown_entry_keeps_existing_fallback();
     test_level_data_gets_ntsc_numbers();
     test_moby_settings_get_ntsc_numbers();
+    test_level_switch_flies_until_the_next_program();
 
     return openrac::test::result();
 }
