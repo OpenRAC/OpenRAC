@@ -286,8 +286,8 @@ beside it. Each is a button over actions found by id in `actions.json`:
 | Edit levels           | `editor-open`, after `editor-extract` and `editor-import` when the project is not there yet (`runChain` in `lib/app.svelte.ts`) |
 
 On, the game's page gains one row of chips that lead to the Develop tab
-(`pages/Develop.svelte`): a list of the checkout, every version and the
-console, and beside it `components/DeveloperPanel.svelte`: the version's actions as rows
+(`pages/Develop.svelte`): a list of the checkout and every
+version, and beside it `components/DeveloperPanel.svelte`: the version's actions as rows
 (`ActionRow.svelte`), grouped by the action's `area` in `actions.json` so the
 game's two builds are never side by side: "PC port" (`port`), "Decompilation"
 (`decomp`, the default, with the progress), "Level editor" (`editor`: its
@@ -295,7 +295,9 @@ checks; editing is under Mods), then the files and the facts of the version.
 Develop's list shows each version's progress, and "This checkout"
 (`components/DevCheckout.svelte`) the checkout's own actions. On Android,
 Develop has no list and no checkout: it shows the game picked in Games (named
-by a chip, as on Mods), with its versions and the console as tabs. Mods,
+by a chip, as on Mods), with the overview and its versions as tabs. What
+ran is in Activity (`pages/Tasks.svelte`), which can run it again with
+Developer details on. Mods,
 Activity, Develop and the save editor load the first time they are opened
 (`App.svelte`); motion is in `lib/motion.ts` and stops with the system's
 reduced-motion setting. A version whose `play` or `editor-extract` is `planned`

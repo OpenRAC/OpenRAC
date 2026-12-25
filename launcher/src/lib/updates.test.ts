@@ -2,17 +2,35 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { type AppInfo, type Config, devTag, updateSourceOf } from "./api";
 import {
+  buildTime,
   checkRelease,
   gitHubRefusal,
   isNewerVersion,
   offeredVersion,
   offerUpdate,
   PUT_OFF_MS,
+  releaseNumber,
   switchingChannel,
   type UpdateInfo,
   updateLabel,
   versionLabel,
 } from "./updates";
+
+describe("a development build", () => {
+  it("is as old as its commit", () => {
+    expect(new Date(buildTime("1.2.1-dev.1040688") ?? 0).toISOString()).toBe(
+      "2026-12-24T16:48:00.000Z",
+    );
+    // A release, and a build from when the number was only a count.
+    expect(buildTime("1.2.1")).toBeNull();
+    expect(buildTime("0.8.0-dev.1341")).toBeNull();
+  });
+
+  it("belongs to a release", () => {
+    expect(releaseNumber("1.2.1-dev.1040688")).toBe("1.2.1");
+    expect(releaseNumber("1.2.1")).toBe("1.2.1");
+  });
+});
 
 describe("isNewerVersion", () => {
   it("detects major updates", () => {

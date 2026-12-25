@@ -3615,8 +3615,8 @@ export async function mockCall(
       return undefined;
     case "app_info":
       return delay<AppInfo>({
-        version: `${packageFile.version}-preview`,
-        commit: null,
+        version: query.has("devbuild") ? "1.2.1-dev.1037600" : `${packageFile.version}-preview`,
+        commit: query.has("devbuild") ? "136cfa544" : null,
         platform,
         configFile: "~/.config/dev.openrac.launcher/launcher.json",
         // ?standalone shows an installed launcher's pages: no checkout, nothing to find.
@@ -4999,6 +4999,15 @@ export async function mockCall(
     case "launcher_update_check":
     case "forge_releases":
       return delay(null);
+    case "forge_commits":
+      if (query.has("nochanges")) throw new Error("git.openrac.dev could not be reached");
+
+      return delay(
+        MOCK_COMMITS.slice(0, Number(query.get("commits") ?? MOCK_COMMITS.length)).map((line) => ({
+          hash: line.slice(0, 9),
+          subject: line.slice(10),
+        })),
+      );
     case "launcher_python_busy":
       return delay(false);
     case "update_install":
@@ -5011,7 +5020,7 @@ export async function mockCall(
 // ---- launcher updates ----------------------------------------------------------------
 
 /** The preview's answer to "is a newer launcher out?": ?update (one is, and installs itself;
- *  with ?download only from GitHub, with ?nobuild none for this system yet), ?latest (none), ?offline (GitHub cannot be reached); on the
+ *  with ?download only from its page, with ?nobuild none for this system yet, with ?nochanges without its commits), ?latest (none), ?offline (the server cannot be reached); on the
  *  other channel (SWITCHTO; ?devbuild with Stable chosen) the older release.
  *  Undefined: no switch, so the real check runs. */
 export function mockUpdate(
@@ -5028,29 +5037,78 @@ export function mockUpdate(
   const version =
     switchTo === "stable" ? `${major}.${Math.max(0, minor - 1)}.0` : `${major}.${minor + 1}.0`;
 
+  const dev = query.has("devbuild") && !switchTo;
+
   return {
-    version,
-    commit: "",
+    version: dev ? "1.2.1-dev.1040688" : version,
+    commit: dev ? "1555c093f" : "",
     tag: `v${version}`,
     url: "https://git.openrac.dev/OpenRAC/OpenRAC/releases",
     name: `OpenRAC Launcher v${version}`,
     body: [
       "- Every game has the same page; the list on the left switches between them.",
-      "- Develop: the checkout, each version's decompilation and the console in one tab.",
+      "- Develop: the checkout and each version's decompilation in one tab.",
       "- Ratchet & Clank: Size Matters joins the games.",
       "- Help beside your saves: a crash report to send in two clicks.",
     ].join("\n"),
     publishedAt: new Date(Date.now() - 86400000).toISOString(),
+    size: query.has("nobuild") ? null : MOCK_PACKAGE,
     canInstallDirectly: !query.has("download") && !query.has("nobuild"),
     missingBuild: query.has("nobuild"),
     switchTo,
   };
 }
 
-/** The preview's install: a 30 MB download in a few seconds, then installing; ?updatefail stops
+/** The commits of the preview's update. */
+const MOCK_COMMITS = [
+  "1555c093f chore(release): develop for master",
+  "c94e60ba6 fix(rac3): Veldin's flying carrier no longer crashes the game when it is destroyed (#1481)",
+  "48e203ed2 fix(rac3): the multiplayer HUD and menus have their frames and places again (#1480)",
+  "a0ed2c062 fix(baker): keep Embree's thread count still while a scene is built (#1478)",
+  "096bdf692 chore(release): develop for master",
+  "15e9c709c fix: two checks the dev build failed on (water_gpu, hostgen's file order on Windows) (#1476)",
+  "d496ad81b fix(port): archive with llvm-ar on macOS (#1475)",
+  "cea58cc17 fix(rac3): no cast warnings in the multiplayer menus' keyboard and pointer (#1474)",
+  "62b617c76 feat(rac3): replace the assembly from the disc with C (#1452)",
+  "22fe035ba fix(rac3): smooth background behind the multiplayer menus, typing on NTSC-U's on-screen keyboard (#1470)",
+  "e948ca293 fix(rac3): one picture behind the multiplayer menus, keys in the prompts, typing on the on-screen keyboard (#1469)",
+  "efbc14853 chore(import): move rac2-decomp to its named and sorted source (#1468)",
+  "e49076f98 chore(import): move rac3-decomp to its named and sorted source (#1467)",
+  "2e53d8f01 feat(sdk): give mods game memory that lasts across level loads (#1466)",
+  "796e03a8a feat(rac3): let a server put pages of its own in the online menus (#1465)",
+  "46f3f0244 feat(rac3): live multiplayer maps behind the online menus (#1454)",
+  "f3278f872 fix(port): keep a loaded save's mod data when the game saves it again (#1464)",
+  "c08da4a30 feat(rac3): a new native online menu for Up Your Arsenal (#1447)",
+  "ebba4a728 fix: widen the view as soon as a cutscene ends (#1463)",
+  "9c759801d fix: soften the metal shine in HDR (#1462)",
+  "bf4911f61 feat: keep cutscenes in their own frame, add blurred bars (#1461)",
+  "90ba93eb6 fix(port): keep movies in 16:9 inside the chosen picture (#1459)",
+  "93cb11818 fix(port): keep still glass panes still between ticks on Blarg (#1460)",
+  "1a4e7de75 fix(textures): draw SVG pack pictures as if made at the screen's size (#1458)",
+  "605876122 fix(launcher): say up to date when the updater finds nothing newer (#1456)",
+  "f960395fe fix(launcher): install a release's Android build and explain install errors (#1455)",
+  "1dea6f7e3 fix(port): use a common safe SPIR-V optimization pass set (#1453)",
+  "be8429f9e fix(rac3): call the port's wrappers from the levels' main loop (#1450)",
+  "323bc6960 feat(rac3): run objects of other multiplayer maps, and editor skins in rac2 and rac3 (#1405)",
+  "d93546344 fix(textures): keep big PCSX2 packs within a phone's memory (#1449)",
+  "245d92cf8 fix(port): keep a movie's sound ahead of the device (#1446)",
+  "0ddccb4c4 fix(launcher): read progress from openrac.dev instead of bytematch.dev (#1448)",
+  "28e2a6268 fix(ci): the AppImage carries libfontconfig (#1445)",
+  "182cb663e fix(rac2): keep arena trap bases out of Maktar's and Joba's sky (#1444)",
+  "6d19f7b41 chore(deps): update npm packages (#1409)",
+  "6d82ce9ee fix(rac2): hide a far room's ceiling from Yeedil's sky (#1443)",
+  "a5eb6376f ci: run the Vulkan and baker tests only for a dev release (#1451)",
+  "30c053e26 feat(port): hide the ship, fine turning and a panorama lens in photo mode (#1437)",
+  "1e27c1f55 feat(port): nicer on-screen button editing, menu headings in Inter (#1440)",
+];
+
+/** The size of the preview's package. */
+const MOCK_PACKAGE = 260_634_195;
+
+/** The preview's install: a download of a few seconds, then installing; ?updatefail stops
  *  it part way, as a lost connection would. Nothing restarts in a browser. */
 export async function mockInstall(onProgress?: UpdateProgressCallback): Promise<void> {
-  const total = 31_457_280;
+  const total = MOCK_PACKAGE;
 
   for (let done = 0; done <= total; done += total / 20) {
     await new Promise((r) => setTimeout(r, 120));

@@ -142,7 +142,7 @@ impl Signed {
     }
 }
 
-pub(super) fn https() -> Result<Client> {
+pub(crate) fn https() -> Result<Client> {
     // Use the same public roots on desktop and mobile, without replacing the process
     // provider or relaxing HTTPS for the game's self-signed endpoint exception.
     let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());

@@ -6,11 +6,13 @@ import { type DownloadEvent, Update } from "@tauri-apps/plugin-updater";
 import {
   type AndroidRelease,
   api,
+  type AppInfo,
   inTauri,
   onAndroid,
   onUpdateProgress,
   relaunchApp,
   type UpdateChannel,
+  type UpdateCommit,
   type UpdateSource,
 } from "./api";
 
@@ -23,6 +25,8 @@ export interface UpdateInfo {
   name: string;
   body: string;
   publishedAt: string;
+  /** The bytes to download, or null when it is not known. */
+  size: number | null;
   canInstallDirectly: boolean;
   /** The release has no build for this system yet: its build for it failed, and a fixed build or
    *  the next release brings one. Nothing to download until then. */
@@ -90,6 +94,23 @@ export function versionLabel(version: string, commit?: string | null): string {
   if (!base) return version;
 
   return commit ? `${base} · ${commit}` : base;
+}
+
+/** The version without its build number: `1.2.1-dev.1040688` is `1.2.1`. */
+export function releaseNumber(version: string): string {
+  return version.replace(/-dev(\.\d+)?$/, "");
+}
+
+/** A build of a branch is numbered by the minutes from here to its commit
+ *  (.crow/scripts/dev-build.sh). */
+const BUILD_EPOCH_MS = Date.UTC(2025, 0, 1);
+
+/** When VERSION's commit was made, in ms since 1970. Null for a release, and for the builds from
+ *  before the move to Forgejo, whose number is only a count. */
+export function buildTime(version: string): number | null {
+  const minutes = Number(/-dev\.(\d+)$/.exec(version)?.[1] ?? 0);
+
+  return minutes < 100_000 ? null : BUILD_EPOCH_MS + minutes * 60_000;
 }
 
 /** core/src/update.rs's is_newer: a pre-release is older than its release, and of two
@@ -299,6 +320,7 @@ export async function checkRelease(
         name: data.name ?? tag,
         body: data.body ?? "",
         publishedAt: data.published_at ?? "",
+        size: null,
         canInstallDirectly: false,
         missingBuild: false,
         switchTo: switching ? (source.channel ? "dev" : "stable") : null,
@@ -382,6 +404,7 @@ export async function checkForUpdate(
       name: `OpenRAC Launcher v${release.version}`,
       body: release.notes,
       publishedAt: release.date,
+      size: release.size,
       canInstallDirectly: !older,
       missingBuild: false,
       switchTo: switching ? channel : null,
@@ -407,6 +430,7 @@ export async function checkForUpdate(
           name: `OpenRAC Launcher v${update.version}`,
           body: update.body ?? "",
           publishedAt: update.date ?? "",
+          size: found.size,
           canInstallDirectly: true,
           missingBuild: false,
           switchTo: switching ? channel : null,
@@ -427,6 +451,117 @@ export async function checkForUpdate(
   }
 
   return checkRelease(currentVersion, source, switching);
+}
+
+/** One change in an update: a commit, in words a player can read. */
+export interface Change {
+  hash: string;
+  /** What kind of change it is and what it is about: "Fix · Up Your Arsenal". */
+  about: string;
+  text: string;
+}
+
+/** The kinds of Conventional Commits, as the update screen names them. */
+const KINDS: Record<string, string> = {
+  feat: "New",
+  fix: "Fix",
+  perf: "Faster",
+  docs: "Docs",
+  test: "Tests",
+  ci: "CI",
+  build: "Build",
+  refactor: "Cleanup",
+  chore: "Upkeep",
+};
+/** The scopes whose own word says little. */
+const SCOPES: Record<string, string> = {
+  rac1: "Ratchet & Clank",
+  rac2: "Going Commando",
+  rac3: "Up Your Arsenal",
+  rac4: "Deadlocked",
+  sdk: "Mod SDK",
+  ci: "CI",
+  deps: "Dependencies",
+};
+const capital = (text: string) => text.replace(/^./, (c) => c.toUpperCase());
+
+/** A commit as a change. Null for the merge a release is made of. */
+function readChange({ hash, subject }: UpdateCommit): Change | null {
+  if (/^(chore\(release\)|Merge )/.test(subject)) return null;
+  const [, kind = "", scope = "", rest = subject] =
+    /^([a-z]+)(?:\(([^)]+)\))?!?: (.+)$/.exec(subject) ?? [];
+  const known = KINDS[kind];
+
+  return {
+    hash,
+    about: known ? [known, SCOPES[scope] ?? capital(scope)].filter(Boolean).join(" · ") : "",
+    // The pull request's number says nothing to a player.
+    text: capital((known ? rest : subject).replace(/ \(#\d+\)$/, "")),
+  };
+}
+
+/** What a build is found by in its repository: its commit, else its release's tag. */
+function buildRef(version: string, commit: string | null): string {
+  if (commit) return commit;
+
+  return version.includes("-dev") ? `launcher-dev-${version}` : `launcher-v${version}`;
+}
+
+/** Core's update.rs lists no more commits than this. */
+const MOST_COMMITS = 100;
+
+/** The last update's commits, kept: the ones between two builds never change, so the server is asked
+ *  once for an update, however often the launcher starts before it is installed. */
+const COMMITS_KEY = "openrac-update-commits";
+
+function keptCommits(of: string): UpdateCommit[] | null {
+  try {
+    const kept = JSON.parse(localStorage.getItem(COMMITS_KEY) ?? "null") as {
+      of: string;
+      commits: UpdateCommit[];
+    } | null;
+
+    return kept?.of === of && kept.commits.every((c) => c.hash && c.subject) ? kept.commits : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What UPDATE changes in the launcher INFO describes, newest first; ALL of it, or only the newest.
+ *  Nothing when it cannot be told: another channel's build, a server other than Forgejo, or no
+ *  answer. */
+export async function updateChanges(
+  update: UpdateInfo,
+  info: AppInfo,
+): Promise<{ list: Change[]; all: boolean }> {
+  const nothing = { list: [], all: true };
+
+  if (update.switchTo || releaseServer(info.updates).github) return nothing;
+  const from = buildRef(info.version, info.commit);
+  const to = buildRef(update.version, update.commit);
+  const of = `${info.updates.repository} ${from} ${to}`;
+  let commits = keptCommits(of);
+
+  if (!commits) {
+    try {
+      commits = await api.forgeCommits(info.updates.repository, from, to);
+    } catch (e) {
+      console.warn("The update's commits could not be read:", e);
+
+      return nothing;
+    }
+
+    try {
+      localStorage.setItem(COMMITS_KEY, JSON.stringify({ of, commits }));
+    } catch {
+      // Storage refused (a private window): asked again at the next start.
+    }
+  }
+
+  return {
+    list: commits.map(readChange).filter((change) => change !== null),
+    all: commits.length < MOST_COMMITS,
+  };
 }
 
 async function checkBundledPython() {

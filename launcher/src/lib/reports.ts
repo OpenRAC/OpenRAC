@@ -60,19 +60,25 @@ export function when(seconds: number, now = Date.now(), locale?: string): string
   const d = new Date(seconds * 1000);
   // "5:01 p.m.", not "05:01 p.m.": the hour as the player writes it.
   const time = d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
-  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const days = Math.round((day(new Date(now)) - day(d)) / 86400000);
 
-  if (days === 0) return `Today at ${time}`;
-  if (days === 1) return `Yesterday at ${time}`;
+  return `${day(seconds, now, locale)} at ${time}`;
+}
+
+/** The day alone: "Today", "Yesterday" or "October 10" in the player's own way of writing it. */
+export function day(seconds: number, now = Date.now(), locale?: string): string {
+  const d = new Date(seconds * 1000);
+  const midnight = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((midnight(new Date(now)) - midnight(d)) / 86400000);
+
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
   const sameYear = d.getFullYear() === new Date(now).getFullYear();
-  const date = d.toLocaleDateString(locale, {
+
+  return d.toLocaleDateString(locale, {
     day: "numeric",
     month: "long",
     ...(sameYear ? {} : { year: "numeric" }),
   });
-
-  return `${date} at ${time}`;
 }
 
 /** The short text to copy when the game stopped without writing a report (it was closed, or it

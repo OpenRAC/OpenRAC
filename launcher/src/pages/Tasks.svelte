@@ -1,10 +1,11 @@
 <script lang="ts">
   // Activity: what the launcher did for the player's games, in words. Each job is a row: what it
   // does or did, how long it took, Stop while it runs; what it printed folds under "Show output",
-  // to copy and send us when something failed. With developer tools on this is Develop's console.
-  import DevConsole from "$components/DevConsole.svelte";
+  // to copy and send us when something failed. With developer tools on, a finished
+  // check or build can be run again.
   import Icon from "$components/Icon.svelte";
-  import { app, cancel, clearFinished, clock, jobs } from "$lib/app.svelte";
+  import { type ActionView } from "$lib/api";
+  import { app, cancel, clearFinished, clock, jobs, run } from "$lib/app.svelte";
   import { copyText } from "$lib/clipboard";
   import { jobDuration, jobTranscript, TRANSCRIPT_REFUSED } from "$lib/jobText";
   import { isGame, jobOutputLines, phaseLabel, readProgress } from "$lib/progress";
@@ -63,111 +64,132 @@
     return "It did not finish. Copy what it printed and send it to us on GitHub or Discord.";
   }
 
+  /** The action behind a finished job, when running it again needs nothing more: a set-up, build
+   *  or check (an edit or a play can need a level or a file, and set-ups from a disc an image). */
+  function again(job: Job): ActionView | null {
+    if (job.state === "queued" || job.state === "running") return null;
+    const scope = job.scope;
+    const list =
+      scope.kind === "repository"
+        ? app.library?.repository
+        : app.library?.games.flatMap((g) => g.versions).find((v) => v.key === scope.key)?.actions;
+    const action = list?.find((a) => a.id === job.actionId && a.thisPlatform) ?? null;
+
+    return action &&
+      action.runnable &&
+      !action.detached &&
+      ["setup", "build", "check"].includes(action.kind)
+      ? action
+      : null;
+  }
+
   const copy = (job: Job) => copyText(jobTranscript(job), TRANSCRIPT_REFUSED);
 </script>
 
-{#if developer}
-  <div class="page console"><DevConsole /></div>
-{:else}
-  <div class="page">
-    <div class="row">
-      <h1 class="grow">Activity</h1>
-      {#if finished}<button class="ghost small" onclick={clearFinished}>Clear finished</button>{/if}
-    </div>
-    <p class="muted lead">
-      What the launcher did for your games: setting them up, building them, playing them.
-    </p>
-
-    {#if !jobs.list.length}
-      <section class="panel empty">
-        <Icon name="terminal" size={22} />
-        <div class="grow">
-          <h2>Nothing has run yet</h2>
-          <p>When the launcher sets a game up, builds it or starts it, what it did shows here.</p>
-        </div>
-        <button onclick={() => (app.page = "library")}>
-          <Icon name="library" size={16} />Your games
-        </button>
-      </section>
-    {/if}
-
-    <ul>
-      {#each list as job (job.key)}
-        {const progress = $derived(
-          live(job) && !isGame(job) ? readProgress(job.actionId, job.lines) : null,
-        )}
-        <li class={["panel job", { failed: job.state === "failed" }]}>
-          <div class="row">
-            <span
-              class={[
-                "mark",
-                {
-                  ok: job.state === "succeeded",
-                  err: job.state === "failed",
-                  warn: job.state === "running",
-                },
-              ]}
-            >
-              {#if job.state === "running"}<span class="spinner"></span>
-              {:else if job.state === "succeeded"}<Icon name="check" size={16} />
-              {:else if job.state === "failed"}<Icon name="warn" size={16} />
-              {:else if job.state === "cancelled"}<Icon name="x" size={16} />
-              {:else}<span class="dot"></span>{/if}
-            </span>
-            <div class="grow">
-              <strong class="clip">{job.title}</strong>
-              <p class="line">{line(job)}</p>
-            </div>
-            <span class="dim time">{jobDuration(job, clock.now)}</span>
-            {#if live(job)}
-              <button class="small" onclick={() => void cancel(job)}>
-                <Icon name="x" size={14} />{job.state === "queued" ? "Don't run" : "Stop"}
-              </button>
-            {/if}
-          </div>
-          {#if progress && job.state === "running"}
-            <div
-              class="track"
-              role="progressbar"
-              aria-label={job.title}
-              aria-valuenow={progress.percent ?? undefined}
-            >
-              {#if progress.percent !== null}<i style:width={`${progress.percent}%`}></i>{:else}<i
-                  class="moving"
-                ></i>{/if}
-            </div>
-          {/if}
-          {#if job.lines.length || job.command}
-            <details
-              open={showOutput(job)}
-              ontoggle={(e) => (opened[job.key] = e.currentTarget.open)}
-            >
-              <summary>Show output</summary>
-              <div class="row tools">
-                <span class="dim mono clip grow" title={job.command}>{job.command}</span>
-                <button class="small" onclick={() => void copy(job)}>Copy</button>
-              </div>
-              {#if showOutput(job)}
-                {const lines = $derived(
-                  jobOutputLines(
-                    job.lines,
-                    job.actionId,
-                    job.scope.kind === "version" ? (job.scope.key.split("/")[0] ?? "") : "",
-                  ),
-                )}
-                <!-- Only while open, and the last lines only: a long build prints thousands. -->
-                {#if lines.length > SHOWN}<p class="dim cut">
-                    The first {lines.length - SHOWN} lines are left out here; Copy takes them all.
-                  </p>{/if}
-                <pre>{lines.slice(-SHOWN).join("\n") || "Nothing has been printed yet."}</pre>
-              {/if}
-            </details>
-          {/if}
-        </li>
-      {/each}
-    </ul>
+<div class="page">
+  <div class="row">
+    <h1 class="grow">Activity</h1>
+    {#if finished}<button class="ghost small" onclick={clearFinished}>Clear finished</button>{/if}
   </div>
-{/if}
+  <p class="muted lead">
+    What the launcher did for your games: setting them up, building them, playing them.
+  </p>
+
+  {#if !jobs.list.length}
+    <section class="panel empty">
+      <Icon name="terminal" size={22} />
+      <div class="grow">
+        <h2>Nothing has run yet</h2>
+        <p>When the launcher sets a game up, builds it or starts it, what it did shows here.</p>
+      </div>
+      <button onclick={() => (app.page = "library")}>
+        <Icon name="library" size={16} />Your games
+      </button>
+    </section>
+  {/if}
+
+  <ul>
+    {#each list as job (job.key)}
+      {const progress = $derived(
+        live(job) && !isGame(job) ? readProgress(job.actionId, job.lines) : null,
+      )}
+      {const action = $derived(again(job))}
+      <li class={["panel job", { failed: job.state === "failed" }]}>
+        <div class="row">
+          <span
+            class={[
+              "mark",
+              {
+                ok: job.state === "succeeded",
+                err: job.state === "failed",
+                warn: job.state === "running",
+              },
+            ]}
+          >
+            {#if job.state === "running"}<span class="spinner"></span>
+            {:else if job.state === "succeeded"}<Icon name="check" size={16} />
+            {:else if job.state === "failed"}<Icon name="warn" size={16} />
+            {:else if job.state === "cancelled"}<Icon name="x" size={16} />
+            {:else}<span class="dot"></span>{/if}
+          </span>
+          <div class="grow">
+            <strong class="clip">{job.title}</strong>
+            <p class="line">{line(job)}</p>
+          </div>
+          <span class="dim time">{jobDuration(job, clock.now)}</span>
+          {#if developer && action}
+            <button class="small" onclick={() => void run(job.scope, action)}>
+              <Icon name="refresh" size={14} />Run again
+            </button>
+          {/if}
+          {#if live(job)}
+            <button class="small" onclick={() => void cancel(job)}>
+              <Icon name="x" size={14} />{job.state === "queued" ? "Don't run" : "Stop"}
+            </button>
+          {/if}
+        </div>
+        {#if progress && job.state === "running"}
+          <div
+            class="track"
+            role="progressbar"
+            aria-label={job.title}
+            aria-valuenow={progress.percent ?? undefined}
+          >
+            {#if progress.percent !== null}<i style:width={`${progress.percent}%`}></i>{:else}<i
+                class="moving"
+              ></i>{/if}
+          </div>
+        {/if}
+        {#if job.lines.length || job.command}
+          <details
+            open={showOutput(job)}
+            ontoggle={(e) => (opened[job.key] = e.currentTarget.open)}
+          >
+            <summary>Show output</summary>
+            <div class="row tools">
+              <span class="dim mono clip grow" title={job.command}>{job.command}</span>
+              <button class="small" onclick={() => void copy(job)}>Copy</button>
+            </div>
+            {#if showOutput(job)}
+              {const lines = $derived(
+                jobOutputLines(
+                  job.lines,
+                  job.actionId,
+                  job.scope.kind === "version" ? (job.scope.key.split("/")[0] ?? "") : "",
+                ),
+              )}
+              <!-- Only while open, and the last lines only: a long build prints thousands. -->
+              {#if lines.length > SHOWN}<p class="dim cut">
+                  The first {lines.length - SHOWN} lines are left out here; Copy takes them all.
+                </p>{/if}
+              <pre>{lines.slice(-SHOWN).join("\n") || "Nothing has been printed yet."}</pre>
+            {/if}
+          </details>
+        {/if}
+      </li>
+    {/each}
+  </ul>
+</div>
 
 <style>
   .empty {
@@ -205,12 +227,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--page-gap, 14px);
-  }
-
-  .page.console {
-    max-width: 1400px;
-    height: 100%;
-    padding: 22px 28px;
   }
 
   h1 {

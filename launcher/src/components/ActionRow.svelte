@@ -3,7 +3,7 @@
   // a pill for where it stands (its last job, else what it needs) and one button. The rest (the
   // whole description, what is left to check, the document) opens under it.
   import { type ActionView, api, type Scope } from "$lib/api";
-  import { clock, guard, jobs, openDevelop, run } from "$lib/app.svelte";
+  import { app, clock, guard, jobs, run } from "$lib/app.svelte";
   import { elapsed } from "$lib/format";
   import { STATE } from "$lib/labels";
 
@@ -48,7 +48,7 @@
 
   function output() {
     if (last) jobs.selected = last.key;
-    openDevelop("console");
+    app.page = "tasks";
   }
 </script>
 

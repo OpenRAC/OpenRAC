@@ -393,8 +393,7 @@ What the launcher writes, and when it goes online:
   `launcher.json`, moved to `launcher.1.log` past 1 MB.
 - **Activity log**: on a game's page, open the menu beside Play → Activity log,
   then Show output on the job. Audio import results also have Open activity log,
-  which opens that import's output directly. With developer tools on it opens
-  Develop's console. This output is kept for the current launcher session, until
+  which opens that import's output directly. This output is kept for the current launcher session, until
   Clear finished or closing the launcher; it is not saved in `launcher.log`.
 - **Reports**: `OpenRAC-<report>.zip` in your Downloads folder, only when you
   press Save report.

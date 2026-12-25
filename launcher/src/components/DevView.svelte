@@ -1,12 +1,11 @@
 <script lang="ts">
-  // What Develop shows beside its list (or, on Android, under its tabs): the console, a version
+  // What Develop shows beside its list (or, on Android, under its tabs): a version
   // (DeveloperPanel), or the overview, by `selected`, sliding in when it changes.
   import { fly } from "svelte/transition";
 
   import { app } from "$lib/app.svelte";
   import { enter } from "$lib/motion";
 
-  import DevConsole from "./DevConsole.svelte";
   import DeveloperPanel from "./DeveloperPanel.svelte";
   import DevOverview from "./DevOverview.svelte";
 
@@ -21,9 +20,7 @@
 
 {#key selected}
   <div class="view" in:fly={enter()}>
-    {#if selected === "console"}
-      <DevConsole />
-    {:else if version && game}
+    {#if version && game}
       <DeveloperPanel {game} {version} />
     {:else}
       <DevOverview />

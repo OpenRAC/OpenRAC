@@ -136,10 +136,10 @@
     <button
       class="ghost small"
       onclick={() => {
-        openDevelop("console");
+        app.page = "tasks";
       }}
     >
-      <Icon name="terminal" size={14} />Console
+      <Icon name="terminal" size={14} />Activity
     </button>
   </div>
   {#if recent.length}
@@ -164,7 +164,7 @@
             class="small"
             onclick={() => {
               jobs.selected = job.key;
-              openDevelop("console");
+              app.page = "tasks";
             }}
           >
             Output

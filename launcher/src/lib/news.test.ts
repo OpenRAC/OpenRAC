@@ -9,7 +9,7 @@ describe("news", () => {
 
   it("lists the update, then mods, then crashes", () => {
     const list = news({
-      update: { version: "0.10.0" },
+      update: { version: "0.10.0-dev.12", commit: "1555c093f" },
       mods: [
         { game: "rac1", version: "pal", title: "Ratchet & Clank", updates: [{}, {}] },
         { game: "rac2", version: "ntsc", title: "Going Commando", updates: [] },
@@ -23,7 +23,7 @@ describe("news", () => {
     });
 
     expect(list.map((n) => n.key)).toEqual(["update", "mods-rac1", "mods-rac3", "crash-rac1"]);
-    expect(list[0]?.title).toBe("OpenRAC 0.10.0 is ready");
+    expect(list[0]?.title).toBe("OpenRAC 0.10.0-dev · 1555c093f is ready");
     expect(list[1]).toMatchObject({
       title: "2 mod updates",
       text: "Ratchet & Clank",

@@ -67,6 +67,14 @@
   /* The light under the bar (the rule on body::after): the picked game's colour (palettes.json
      accents), the gold for Ratchet & Clank. Every game wears the launcher's own colours. */
   --glow: #f5c040;
+  /* The launcher's own gold and coal whatever game is picked (.launcher-gold). */
+  --own-amber: #f5c040;
+  --own-gold: #ffe08f;
+  --own-ink: #1b1206;
+  /* The update screen's ground: nearly black, so the wave carries the light (user decision). */
+  --update-ground: #080807;
+  --own-control: #2e2c28;
+  --own-control-hi: #363430;
   /* On or picked: a gold tint on the page's black, with gold text. */
   --on-fill: color-mix(in srgb, var(--amber) 22%, var(--ink));
   --on-fill-hi: color-mix(in srgb, var(--amber) 28%, var(--ink));
@@ -217,6 +225,21 @@ body::after {
     color-mix(in srgb, var(--glow) 4%, transparent),
     transparent 100%
   );
+}
+
+/* The launcher's own gold whatever game is picked: the update screen and its wave. */
+.launcher-gold,
+html[data-updating] body::after {
+  --amber: var(--own-amber);
+  --gold: var(--own-gold);
+  --glow: var(--own-amber);
+  --bar-ink-deep: var(--own-ink);
+}
+
+/* And its own coal, where the picked game's is on. */
+html[data-game-colors]:is(:not([data-theme]), [data-theme="openrac"]) .launcher-gold {
+  --control-card: var(--own-control);
+  --control-hi: var(--own-control-hi);
 }
 
 /* While the launcher starts (main.ts, App.svelte), its accent goes on at once, not eased in. */

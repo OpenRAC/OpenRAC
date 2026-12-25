@@ -102,7 +102,6 @@ describe("Android launcher", () => {
 
     expect(tabs.some((t) => t.startsWith("PAL"))).toBe(true);
     expect(tabs.some((t) => t.startsWith("NTSC"))).toBe(true);
-    expect(tabs.some((t) => t.includes("Console"))).toBe(true);
     const text = (await page.locator("main").textContent()) ?? "";
 
     expect(text).not.toContain("This checkout");
@@ -235,7 +234,7 @@ describe("Android launcher", () => {
 
   it("offers a new launcher by itself, once until put off", async () => {
     await open("update");
-    const offer = page.getByRole("dialog", { name: "A new launcher is ready" });
+    const offer = page.getByRole("dialog", { name: "New launcher" });
 
     await offer.waitFor();
     await offer.getByRole("button", { name: "Later" }).click();
@@ -703,6 +702,71 @@ describe("A controller", () => {
     expect(
       await page.getByText("Play starts the game without mods.", { exact: false }).count(),
     ).toBe(1);
+  });
+
+  it("offers a new launcher on a screen of its own", async () => {
+    await open("devbuild&update&modal=update");
+    const screen = page.getByRole("dialog", { name: "New launcher" });
+
+    await screen.waitFor();
+    // Both builds by their commits, never by the build number.
+    const text = (await screen.textContent()) ?? "";
+
+    expect(text).toContain("1555c093f");
+    expect(text).toContain("You have 136cfa544 from ");
+    expect(text).not.toMatch(/dev\.\d/);
+    // The buttons are together as wide as the line above them.
+    const width = (selector: string) =>
+      screen.locator(selector).evaluate((el) => Math.round(el.getBoundingClientRect().width));
+
+    expect(await width(".acts")).toBe(await width(".facts"));
+    // B is Later: the page is back as it was, and can be used again.
+    await page.keyboard.press("Escape");
+    await screen.waitFor({ state: "detached" });
+    expect(await page.locator("#app").getAttribute("inert")).toBeNull();
+    await expect
+      .poll(() => page.locator("main").evaluate((el) => getComputedStyle(el).opacity))
+      .toBe("1");
+  });
+
+  it("lists what an update changes, and scrolls it until the player does", async () => {
+    await open("devbuild&update&modal=update");
+    const list = page.getByRole("region", { name: "Changes" });
+    const top = () => list.locator("ul").evaluate((el) => el.getBoundingClientRect().top);
+
+    await list.waitFor();
+    // Only what this build lacks, without the release's own merges.
+    await page.getByRole("heading", { name: "37 changes" }).waitFor();
+    const text = (await list.textContent()) ?? "";
+
+    expect(text).toContain("Fix · Up Your Arsenal");
+    expect(text).not.toMatch(/chore\(|#\d{4}/);
+    const start = await top();
+
+    await expect.poll(top, settled).toBeLessThan(start - 5);
+    // The wheel takes the list from where it is, and it stays where the player left it.
+    const before = await top();
+
+    await list.hover();
+    await page.mouse.wheel(0, 120);
+    await expect.poll(top, settled).toBeLessThan(before - 100);
+    await page.waitForTimeout(300);
+    const left = await top();
+
+    await page.waitForTimeout(700);
+    expect(await top()).toBe(left);
+  });
+
+  it("says why an update stopped, and offers it again", async () => {
+    await open("devbuild&update&updatefail&modal=update");
+    const screen = page.getByRole("dialog");
+
+    await screen.getByRole("button", { name: "Update", exact: true }).click();
+    await screen.getByRole("progressbar").waitFor();
+    await screen.getByRole("alert").waitFor();
+    expect(await screen.getByRole("alert").textContent()).toContain("Your launcher is unchanged.");
+    expect(await screen.getByRole("button", { name: "Try again" }).count()).toBe(1);
+    expect(await screen.getByRole("button", { name: "Download it yourself" }).count()).toBe(1);
   });
 
   it("passes over what a closed fold holds", async () => {

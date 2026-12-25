@@ -540,7 +540,12 @@ pub async fn update_check<R: Runtime>(
         // newer version is a later CI run, so a higher version code (docs/RELEASING.md). An older
         // one is the build made before this release, which Android would refuse.
         let back_to_stable = switching && source.channel.is_none();
-        update::release_for(&text, update::ANDROID, &crate::launcher_version(&app), back_to_stable)
+        let found = update::release_for(&text, update::ANDROID, &crate::launcher_version(&app), back_to_stable)?;
+        let Some(mut release) = found else { return Ok(None) };
+        let url = release.url.clone();
+        let size = tauri::async_runtime::spawn_blocking(move || update::download_size(&url)).await;
+        release.size = size.ok().flatten();
+        Ok(Some(release))
     }
     #[cfg(not(target_os = "android"))]
     {

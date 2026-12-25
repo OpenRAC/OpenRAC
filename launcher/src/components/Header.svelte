@@ -6,15 +6,7 @@
   // On Android the same places are a navigation rail on the left, or a bar at the bottom when
   // the window is narrow, as Android's own apps have them (Material's navigation rail and bar).
   import { api, inTauri, onAndroid } from "$lib/api";
-  import {
-    app,
-    jobs,
-    openDevelop,
-    openGames,
-    type Page,
-    pendingJobs,
-    runningJob,
-  } from "$lib/app.svelte";
+  import { app, jobs, openGames, type Page, pendingJobs, runningJob } from "$lib/app.svelte";
   import { supports } from "$lib/capabilities";
   import { DISCORD_URL, SITE_URL } from "$lib/links";
   import { barContextMenu, barKeyDown, barPointerDown } from "$lib/titleBar.svelte";
@@ -245,7 +237,6 @@
               {#if onAndroid && tab.page === "settings" && app.update}<span class="sr-only">
                   , an update is out
                 </span>{/if}
-              {#if tab.page === "develop" && pending > 0}<span class="count">{pending}</span>{/if}
             </button>
           {/each}
         </nav>
@@ -257,8 +248,7 @@
           title={`${running.title}: show its output`}
           onclick={() => {
             jobs.selected = running.key;
-            if (app.config?.developer) openDevelop("console");
-            else app.page = "tasks";
+            app.page = "tasks";
           }}
         >
           <span class="spinner"></span>
@@ -280,7 +270,7 @@
               ? `Launcher ${versionLabel(update.version, update.commit)} is not available for this system yet`
               : update.switchTo
                 ? `${updateLabel(update)}: the channel chosen in Settings`
-                : `Launcher ${versionLabel(update.version, update.commit)} is out: see what's new and update`}
+                : `Launcher ${versionLabel(update.version, update.commit)} is out: update it here`}
           >
             {#if !update.missingBuild}<span class="pulse" aria-hidden="true"
               ></span>{/if}{update.switchTo
@@ -395,11 +385,6 @@
 
   :global(html:not([data-platform="android"])) .tab.on {
     color: var(--bar-ink-deep);
-  }
-
-  :global(html:not([data-platform="android"])) .tab.on .count {
-    background: var(--bar-ink-deep);
-    color: var(--amber);
   }
 
   :global(html:not([data-platform="android"])) .preview {
@@ -572,12 +557,6 @@
     display: inline-grid;
     place-items: center;
     padding: 0 6px;
-  }
-
-  .tab.on .count {
-    background: var(--amber);
-    box-shadow: none;
-    color: var(--bar-ink-deep);
   }
 
   .job {
@@ -975,18 +954,6 @@
     border-radius: 50%;
     background: var(--ok);
     box-shadow: 0 0 0 2px var(--ink-deep);
-  }
-
-  :global(html[data-platform="android"]) .tab .count {
-    position: absolute;
-    top: -2px;
-    left: 26px;
-    min-width: 18px;
-    height: 18px;
-    font-size: 0.75rem;
-    background: var(--amber);
-    box-shadow: none;
-    color: var(--bar-ink-deep);
   }
 
   /* The running task: its spinner, its name in the tooltip. */

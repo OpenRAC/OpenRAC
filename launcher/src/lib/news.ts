@@ -1,6 +1,8 @@
 // What's new on Android's Games tab (the chips at the top right): a launcher update, mod
 // updates, a game that crashed. No Svelte or Tauri here, so it can be tested.
 
+import { versionLabel } from "./updates";
+
 export interface NewsItem {
   key: string;
   kind: "update" | "mods" | "crash";
@@ -14,7 +16,7 @@ export interface NewsItem {
 
 export interface NewsInput {
   /** The launcher's update waiting, if any. */
-  update: { version: string } | null;
+  update: { version: string; commit?: string } | null;
   /** Mods with updates, per game (modUpdates.found). */
   mods: { game: string; version: string; title: string; updates: unknown[] }[];
   /** Each game, with the version the player plays and how many crashes are new. */
@@ -31,7 +33,7 @@ export function news({ update, mods, games }: NewsInput): NewsItem[] {
       kind: "update",
       game: null,
       version: null,
-      title: `OpenRAC ${update.version} is ready`,
+      title: `OpenRAC ${versionLabel(update.version, update.commit)} is ready`,
       text: "Update the launcher",
     });
   }

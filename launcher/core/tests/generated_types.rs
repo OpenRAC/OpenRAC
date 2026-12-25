@@ -115,6 +115,7 @@ fn export_all(cfg: &Config) {
         texture_packs::View,
         title_bar::TitleBarView,
         update::Channel,
+        update::Commit,
         update::Release,
         update::UpdateSource,
     );

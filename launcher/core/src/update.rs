@@ -54,6 +54,9 @@ pub struct Release {
     /// A build of a branch: its commit's short hash (the manifest's `commit`), shown in place of
     /// the build number. Empty when the manifest has none.
     pub commit: String,
+    /// The bytes to download (`download_size`), or None when it is not known.
+    #[ts(type = "number | null")]
+    pub size: Option<u64>,
 }
 
 /// Whether `latest` is a later version than `current` (`major.minor.patch`, any prefix such as
@@ -277,7 +280,74 @@ pub fn release_for(manifest: &str, platform: &str, current: &str, switching: boo
         url,
         signature,
         commit: text(&manifest, "commit"),
+        size: None,
     }))
+}
+
+/// How many bytes the file at URL has, asked without downloading it. None when the server does not
+/// say: an update is offered without it too.
+pub fn download_size(url: &str) -> Option<u64> {
+    let reply = crate::server_list::https().ok()?.head(url).send().ok()?.error_for_status().ok()?;
+    // Not reqwest's content_length(): that is the answer's own body, and a HEAD has none.
+    let length = reply.headers().get(reqwest::header::CONTENT_LENGTH)?;
+    length.to_str().ok()?.parse().ok().filter(|&n| n > 0)
+}
+
+/// One commit of an update, as the update screen lists it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "UpdateCommit")]
+pub struct Commit {
+    /// Its short hash, as long as the manifest's `commit`.
+    pub hash: String,
+    /// The first line of its message.
+    pub subject: String,
+}
+
+/// Forgejo answers this many commits at a time, and [`forge_commits`] asks this many times.
+const COMMIT_PAGE: usize = 50;
+const COMMIT_PAGES: usize = 2;
+
+/// Whether S is only what a repository, a tag or a commit is made of: they come from the page and go
+/// into an address.
+fn plain(s: &str) -> bool {
+    !s.is_empty() && s != "." && s != ".." && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+}
+
+fn is_repository(s: &str) -> bool {
+    s.split_once('/').is_some_and(|(owner, name)| plain(owner) && plain(name))
+}
+
+/// The commits of REPOSITORY on Forgejo that TO has and FROM has not (tags or hashes), newest first.
+/// At most the newest 100.
+pub fn forge_commits(
+    fetch: &dyn Fetch,
+    hosts: &Hosts,
+    repository: &str,
+    from: &str,
+    to: &str,
+) -> Result<Vec<Commit>, String> {
+    if !is_repository(repository) || !plain(from) || !plain(to) {
+        return Err(format!("{repository} {from} {to} cannot be asked for"));
+    }
+    let mut commits = Vec::new();
+    for page in 1..=COMMIT_PAGES {
+        // Without each commit's files and signature the answer is quick and small.
+        let url = format!(
+            "{}/repos/{repository}/commits?sha={to}&not={from}&stat=false&files=false&verification=false&limit={COMMIT_PAGE}&page={page}",
+            hosts.forge
+        );
+        let found: Vec<Value> = serde_json::from_slice(&fetch.get(&url, true)?).map_err(|e| format!("{url}: {e}"))?;
+        commits.extend(found.iter().filter_map(|c| {
+            Some(Commit {
+                hash: c["sha"].as_str()?.chars().take(9).collect(),
+                subject: c["commit"]["message"].as_str()?.lines().next()?.to_string(),
+            })
+        }));
+        if found.len() < COMMIT_PAGE {
+            break;
+        }
+    }
+    Ok(commits)
 }
 
 /// REPOSITORY's release tagged `tag` on Forgejo (None: there is none), or without a tag its newest
@@ -288,11 +358,7 @@ pub fn forge_releases(
     repository: &str,
     tag: Option<&str>,
 ) -> Result<Option<Value>, String> {
-    // Both come from the page and go into an address: only what a repository or a tag is made of.
-    let plain = |s: &str| {
-        !s.is_empty() && s != "." && s != ".." && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
-    };
-    if !repository.split_once('/').is_some_and(|(owner, name)| plain(owner) && plain(name)) {
+    if !is_repository(repository) {
         return Err(format!("{repository} is not a repository"));
     }
     let releases = format!("{}/repos/{repository}/releases", hosts.forge);
@@ -392,6 +458,38 @@ mod tests {
         for (repository, tag) in [("o", None), ("o/r/x", None), ("../r", None), ("o/r", Some("a/../b"))] {
             assert!(ask(repository, tag).is_err(), "{repository} {tag:?}");
         }
+    }
+
+    /// A Forgejo with COUNT commits between two builds.
+    struct Commits(usize);
+
+    impl Fetch for Commits {
+        fn get(&self, url: &str, _api: bool) -> Result<Vec<u8>, String> {
+            let page = url
+                .strip_prefix("https://forge.test/repos/o/r/commits?sha=new&not=old&")
+                .and_then(|rest| rest.rsplit_once("&page="))
+                .and_then(|(_, page)| page.parse::<usize>().ok())
+                .ok_or(format!("{url}: not found"))?;
+            let found: Vec<Value> = (0..self.0)
+                .skip((page - 1) * COMMIT_PAGE)
+                .take(COMMIT_PAGE)
+                .map(|n| serde_json::json!({"sha": format!("{n:040}"), "commit": {"message": format!("fix: {n}\n\nMore.")}}))
+                .collect();
+            Ok(serde_json::to_vec(&found).unwrap())
+        }
+    }
+
+    #[test]
+    fn lists_an_updates_commits() {
+        let hosts = Hosts { forge: "https://forge.test".into(), ..Hosts::default() };
+        let ask = |count: usize, from: &str| forge_commits(&Commits(count), &hosts, "o/r", from, "new");
+        assert_eq!(ask(1, "old").unwrap(), [Commit { hash: "000000000".into(), subject: "fix: 0".into() }]);
+        for (count, listed) in [(0, 0), (50, 50), (70, 70), (1000, 100)] {
+            assert_eq!(ask(count, "old").unwrap().len(), listed);
+        }
+        assert!(ask(1, "gone").is_err());
+        assert!(ask(1, "old&sha=x").is_err());
+        assert!(forge_commits(&Commits(1), &hosts, "../r", "old", "new").is_err());
     }
 
     #[test]

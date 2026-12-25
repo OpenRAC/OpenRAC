@@ -1,5 +1,5 @@
-// What the job lists say about a job, the same in Activity (pages/Tasks.svelte) and Develop's
-// console (components/DevConsole.svelte): how long it ran, and its output as one text to copy.
+// What Activity (pages/Tasks.svelte) says about a job: how long it ran, and its output as one text
+// to copy.
 // Plain functions of a job, without Svelte, so they can be tested; the clock is the caller's.
 import { elapsed } from "./format";
 import type { Job } from "./queue";

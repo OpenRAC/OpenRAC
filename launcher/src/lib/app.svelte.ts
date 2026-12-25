@@ -72,7 +72,7 @@ interface AppState {
   page: Page;
   /** The version the game page shows (`rac1/pal`). */
   version: string | null;
-  /** What Develop shows: "checkout", "console", or a version's key (`rac1/pal`). */
+  /** What Develop shows: "checkout", or a version's key (`rac1/pal`). */
   develop: string;
   toasts: {
     id: number;
@@ -894,7 +894,7 @@ function keepLastVersion(delay: number) {
   else keepTimer = setTimeout(write, delay);
 }
 
-/** Opens Develop on TARGET: "checkout", "console" or a version's key; by default the version
+/** Opens Develop on TARGET: "checkout" or a version's key; by default the version
  *  the game page shows, else the checkout. */
 export function openDevelop(target?: string) {
   app.develop = target ?? app.version ?? "checkout";

@@ -19,6 +19,7 @@ uniform vec2 uRes;
 uniform float uDpr;
 uniform float uAlong;
 uniform float uFrost;
+uniform float uLight;
 uniform vec3 uCol;
 uniform vec3 uA0;
 uniform vec3 uA1;
@@ -60,7 +61,7 @@ void main() {
   float light = sheet(u, y, H, 0.63, 0.09, 0.10, uA0, soft)
               + sheet(u, y, H, 0.66, 0.07, 0.07, uA1, soft) * 0.7
               + sheet(u, y, H, 0.60, 0.06, 0.05, uA2, soft) * 0.55;
-  light *= 1.0 - 0.5 * frost;
+  light *= uLight * (1.0 - 0.5 * frost);
   vec3 cloth = (uCol + (1.0 - uCol) * 0.55) * light;
   gl_FragColor = vec4(cloth, clamp(max(cloth.r, max(cloth.g, cloth.b)), 0.0, 1.0));
 }`;
@@ -122,7 +123,7 @@ void main() {
     );
     const at: Gl["at"] = {};
 
-    for (const name of ["uRes", "uDpr", "uAlong", "uFrost", "uCol", "uA0", "uA1", "uA2"])
+    for (const name of ["uRes", "uDpr", "uAlong", "uFrost", "uLight", "uCol", "uA0", "uA1", "uA2"])
       at[name] = gl.getUniformLocation(cloth, name);
 
     return {
@@ -143,14 +144,20 @@ void main() {
 <script lang="ts">
   import { untrack } from "svelte";
 
-  // Behind Android's Games: a ribbon of light in the game's colour, like silk or a wave of water,
+  // Behind Android's Games and every system's update screen: a ribbon of light in the game's colour, like silk or a wave of water,
   // folding and drifting slowly across the screen. It slides along
   // as the wheel of discs turns (`shift`, in discs). One still frame when motion is reduced.
   // Drawn by the GPU at the screen's own pixels (WebGL): each sheet of the cloth is worked out per
   // pixel with its edges smoothed, so it stays sharp and free of jagged steps on any screen,
   // and it costs the processor next to nothing. Where the rail lies over it (`--frost` from the
-  // left, CSS), the cloth is drawn soft, as through frosted glass.
-  let { shift = 0, still = false }: { shift?: number; still?: boolean } = $props();
+  // left, CSS), the cloth is drawn soft, as through frosted glass. `alone` is
+  // the update screen, dark and without the rail: the frost eases off to the left, and the cloth is
+  // brighter and lies lower, under the words.
+  let {
+    shift = 0,
+    still = false,
+    alone = false,
+  }: { shift?: number; still?: boolean; alone?: boolean } = $props();
 
   let host = $state<HTMLElement | null>(null);
 
@@ -193,6 +200,12 @@ void main() {
     return r === undefined || g === undefined || b === undefined ? [244, 190, 64] : [r, g, b];
   }
 
+  /** How much brighter the cloth is on the update screen's dark. */
+  const ALONE_LIGHT = 1.9;
+
+  /** Far enough to the left that none of the frost's soft edge reaches the screen. */
+  const NO_FROST = -200;
+
   /** How far from the left the rail lies over the cloth, in CSS pixels (--frost, 0 if none). */
   function frostOf(el: Element): number {
     return parseFloat(getComputedStyle(el).getPropertyValue("--frost")) || 0;
@@ -220,7 +233,10 @@ void main() {
       timer = 0,
       last = 0,
       colour = rgb(c),
-      frost = frostOf(c),
+      /** The rail's edge, and where the frost over the cloth ends now: it follows the rail. */
+      rail = frostOf(c),
+      frost = 0,
+      light = 1,
       read = 0,
       // Coming in, it moves on as after one turn of the wheel down (a short push), while the page
       // fades it in (app.css, `wave`).
@@ -231,6 +247,14 @@ void main() {
       since = 0,
       /** The time of the last frame drawn, for the still copy. */
       at = 10;
+    const frostEnd = () => (alone ? NO_FROST : rail);
+
+    const lightEnd = () => (alone ? ALONE_LIGHT : 1);
+
+    // A still wave is drawn again when the rail goes or comes.
+    frost = still ? frostEnd() : untrack(frostEnd);
+    light = untrack(lightEnd);
+
     const size = () => {
       // Sharp at the screen's own pixels, up to twice the CSS ones (a 3x phone looks the same).
       dpr = Math.min(devicePixelRatio || 1, cap);
@@ -241,7 +265,8 @@ void main() {
 
       if (c.width !== w) c.width = w;
       if (c.height !== h) c.height = h;
-      frost = frostOf(c);
+      rail = frostOf(c);
+      frost = untrack(frostEnd);
     };
     const draw = (t: number) => {
       if (!g) return;
@@ -262,6 +287,7 @@ void main() {
       gl.uniform1f(at.uDpr ?? null, dpr);
       gl.uniform1f(at.uAlong ?? null, along);
       gl.uniform1f(at.uFrost ?? null, frost * dpr);
+      gl.uniform1f(at.uLight ?? null, light);
       gl.uniform3f(at.uCol ?? null, col[0], col[1], col[2]);
       const a = SHEETS.map((sh) => angles(sh, t));
 
@@ -289,7 +315,9 @@ void main() {
       seen = now;
       // 60 frames a second while it follows the wheel or comes in with its push; the slow drift
       // alone, 30 (user decision: half the GPU work on a shelf left alone, same picture).
-      const moving = Math.abs(shift - slide) > 0.002 || now - start < 2000;
+      const frostTo = frostEnd();
+      const moving =
+        Math.abs(shift - slide) > 0.002 || Math.abs(frostTo - frost) > 0.5 || now - start < 2000;
 
       if (document.hidden || now - last < (moving ? 15 : DRIFT_MS)) return;
       const step = Math.min(now - last, 100) / (1000 / 60);
@@ -304,6 +332,8 @@ void main() {
 
       // After the wheel at the same pace whatever the frame rate: 8 % of the way each 60th of a second.
       slide += (shift - slide) * (1 - Math.pow(0.92, step));
+      frost += (frostTo - frost) * (1 - Math.pow(0.92, step));
+      light += (lightEnd() - light) * (1 - Math.pow(0.92, step));
       // The weak-GPU check counts 60-a-second frames only.
       if (!moving) drawn = 0;
       // The push: about three times its pace at first, back to its own within a second or so.
@@ -403,7 +433,7 @@ void main() {
   });
 </script>
 
-<div class="wave" bind:this={host} aria-hidden="true"></div>
+<div class={["wave", { alone }]} bind:this={host} aria-hidden="true"></div>
 
 <style>
   /* The canvases are made in code (kept between visits), so they are styled through their holder. */
@@ -413,11 +443,23 @@ void main() {
     inset: 0;
   }
 
+  /* Eased from its place on Games to the update screen's and back. */
+  .wave {
+    transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .wave.alone {
+    transform: translateY(24%);
+  }
+
   /* The deep below the wave holds a little of its light. */
   .wave :global(canvas) {
     width: 100%;
     height: 100%;
-    background: linear-gradient(transparent 45%, color-mix(in srgb, var(--glow) 13%, transparent));
+    background: linear-gradient(
+      transparent 45%,
+      color-mix(in srgb, var(--glow) var(--deep-light, 13%), transparent)
+    );
   }
 
   /* While a page slides (motion.ts): the still copy in place of the live wave. */

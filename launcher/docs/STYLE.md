@@ -300,6 +300,30 @@ the click puts it back. With reduced motion the game starts at once.
 On Android a game's page has no Play, Mods switch or menu (they are beside the
 disc); its band has a "‹ Games" button.
 
+## The update screen
+
+A new launcher has a screen of its own over the whole window, the same on a
+desktop and on Android (`UpdateScreen.svelte`), modelled on Android's Games:
+
+- In the middle, one under the other: our logo, small and in gold, the channel,
+  "New launcher", the new build with its date and size, the build you have, then
+  Update and Later, together exactly as wide as the line with the date. No disc
+  or other picture (user decision). A development build goes by its commit, never
+  its number.
+- Beside them (under them on a tall window): what the update changes, commit by
+  commit (`UpdateChanges.svelte`). The list scrolls slowly by itself; a player
+  who scrolls has it to themselves until they leave it alone for five seconds.
+  Without a list the words have the middle.
+- Behind it: near-black dark (`--update-ground`) and Games' wave (`App.svelte`,
+  `.wave-ground`), on a desktop too: brighter than on Games, always in the
+  launcher's gold, sharp from edge to edge, and low enough to pass under the
+  words. Never any snow (user decisions). The page fades out under it and comes
+  back as it was after Later.
+- Everything scales with the window (`--u`), about half as fast as it grows, so
+  a big screen gets more room rather than huge letters.
+- Update turns into the download's bar (`src/lib/updateMotion.ts`). Nothing
+  jumps: the bar follows the download softly, and one text fades into the next.
+
 ## Christmas theme
 
 Settings, General, **Christmas mode** (on by default): snow falls behind the

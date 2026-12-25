@@ -208,7 +208,10 @@ async fn launcher_update_check(
         let date = update.raw_json.get("pub_date").cloned();
         let (current_version, version, body, raw_json) =
             (update.current_version.clone(), update.version.clone(), update.body.clone(), update.raw_json.clone());
+        let url = update.download_url.to_string();
         let rid = webview.resources_table().add(update);
+        let size =
+            tauri::async_runtime::spawn_blocking(move || openrac_launcher_core::update::download_size(&url)).await;
         Ok(Some(serde_json::json!({
             "rid": rid,
             "currentVersion": current_version,
@@ -216,6 +219,7 @@ async fn launcher_update_check(
             "date": date,
             "body": body,
             "rawJson": raw_json,
+            "size": size.ok().flatten(),
         })))
     }
     #[cfg(not(desktop))]
@@ -232,6 +236,21 @@ async fn forge_releases(repository: String, tag: Option<String>) -> Result<Optio
     tauri::async_runtime::spawn_blocking(move || {
         use openrac_launcher_core::remote::{Curl, Hosts};
         openrac_launcher_core::update::forge_releases(&Curl, &Hosts::default(), &repository, tag.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The commits a Forgejo repository's build TO has and FROM has not (core update.rs).
+#[tauri::command]
+async fn forge_commits(
+    repository: String,
+    from: String,
+    to: String,
+) -> Result<Vec<openrac_launcher_core::update::Commit>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use openrac_launcher_core::remote::{Curl, Hosts};
+        openrac_launcher_core::update::forge_commits(&Curl, &Hosts::default(), &repository, &from, &to)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -3948,6 +3967,7 @@ pub fn run() {
             android::tools_ready,
             launcher_update_check,
             forge_releases,
+            forge_commits,
             launcher_python_busy,
             android::update_check,
             android::update_install,

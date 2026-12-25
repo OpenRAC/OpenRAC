@@ -1,4 +1,4 @@
-// Copying text for the player. Every Copy button (Activity, Develop's console, a step's command,
+// Copying text for the player. Every Copy button (Activity, a step's command,
 // the crash notice, the reports list) writes to the clipboard the same way and, when the browser
 // refuses, says so in an error toast in its own words: what the player can do instead.
 import { toast } from "./app.svelte";

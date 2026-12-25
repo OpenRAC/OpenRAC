@@ -3,6 +3,7 @@
   import { cubicIn, cubicOut } from "svelte/easing";
   import { fade } from "svelte/transition";
 
+  import BareBar from "$components/BareBar.svelte";
   import DeepLinkInstall from "$components/DeepLinkInstall.svelte";
   import GameRunning from "$components/GameRunning.svelte";
   import Header from "$components/Header.svelte";
@@ -13,9 +14,8 @@
   import PlayerAccount from "$components/PlayerAccount.svelte";
   import Snowfall from "$components/Snowfall.svelte";
   import Toasts from "$components/Toasts.svelte";
-  import UpdateModal from "$components/UpdateModal.svelte";
+  import UpdateScreen from "$components/UpdateScreen.svelte";
   import WaveBackdrop from "$components/WaveBackdrop.svelte";
-  import WindowControls from "$components/WindowControls.svelte";
   import { account, nextAccountLink } from "$lib/account.svelte";
   import { accountWatch, recoveryNotice } from "$lib/accountWatch";
   import { api, errorText, onAndroid } from "$lib/api";
@@ -41,7 +41,6 @@
   import { applyPalette } from "$lib/palettes";
   import { shelfWave } from "$lib/shelfWave.svelte";
   import { applyAccent } from "$lib/themes";
-  import { barContextMenu, barPointerDown } from "$lib/titleBar.svelte";
 
   import Game from "./pages/Game.svelte";
   import Library from "./pages/Library.svelte";
@@ -223,6 +222,13 @@
     if (slides) document.documentElement.dataset.motion = "slides";
   });
 
+  // The update screen (UpdateScreen.svelte) takes the whole window: the page fades out under it, and
+  // only the ground stays, with Games' wave in the launcher's own gold.
+  const updating = $derived(app.showUpdateModal && !!app.update);
+  $effect(() => {
+    document.documentElement.toggleAttribute("data-updating", updating);
+  });
+
   // Another page starts at its top, as it arrives (app.css: its sections rise in turn), and so does
   // a page inside it: a mod's own page (Enhanced graphics' Settings), Develop's tabs. Back from a
   // mod's page, the list is where it was left.
@@ -249,19 +255,13 @@
   });
 
   $effect(() => {
-    // With developer tools on, what the launcher ran is Develop's console (a game's menu still
-    // asks for Activity).
-    if (app.page === "tasks" && app.config?.developer) openDevelop("console");
-  });
-
-  $effect(() => {
     // Sync Discord Rich Presence when page or game changes
     updateDiscordPresence(app.page, app.version);
   });
 
   $effect(() => {
     // ?page=tasks (and ?version=rac1/pal) open a page directly: handy for screenshots.
-    // ?page=develop opens Develop on ?version, or on ?develop=checkout|console.
+    // ?page=develop opens Develop on ?version, or on ?develop=checkout.
     const params = new URLSearchParams(location.search);
     const version = params.get("version");
     const page = params.get("page") as Page | null;
@@ -313,14 +313,7 @@
 
 {#if !app.config}
   <!-- Before the header: the launcher's title bar alone, so the window still moves and closes. -->
-  <div
-    class="bare-bar"
-    role="presentation"
-    onpointerdown={barPointerDown}
-    oncontextmenu={barContextMenu}
-  >
-    <WindowControls side="start" /><span class="fill"></span><WindowControls side="end" />
-  </div>
+  <BareBar />
   <div class="loading">
     {#if app.startError}
       <p>The launcher could not start: {app.startError}</p>
@@ -333,22 +326,35 @@
     {/if}
   </div>
 {:else}
-  <div class="shell">
-    <!-- Behind the rail and the page: Android Games' wave (shelfWave.svelte.ts). It fades in place as
-         the tab changes, inside the window's own picture of the slide. -->
-    {#if onAndroid && shelfWave.on}
+  <div class={["shell", { updating }]}>
+    <!-- The update screen's dark, over the window's own ground and its light. -->
+    {#if updating}
       <div
-        class="wave-ground"
+        class="dark-ground"
         aria-hidden="true"
-        style={shelfWave.glow ? `--glow: ${shelfWave.glow}` : undefined}
-        in:fade={{ duration: reduced ? 0 : 450, easing: cubicOut }}
-        out:fade={{ duration: reduced ? 0 : 200, easing: cubicIn }}
+        in:fade={{ duration: reduced ? 0 : 700, easing: cubicOut }}
+        out:fade={{ duration: reduced ? 0 : 450, easing: cubicIn }}
+      ></div>
+    {/if}
+    <!-- Behind the rail and the page: the wave of Android's Games (shelfWave.svelte.ts) and of the
+         update screen, on every system. It fades in place as the tab changes, inside the window's own
+         picture of the slide. One for both: opened over Games, the screen keeps the wave there is. -->
+    {#if updating || (onAndroid && shelfWave.on)}
+      <div
+        class={["wave-ground", { "launcher-gold": updating }]}
+        aria-hidden="true"
+        style={shelfWave.glow && !updating ? `--glow: ${shelfWave.glow}` : undefined}
+        in:fade={{ duration: reduced ? 0 : updating ? 900 : 450, easing: cubicOut }}
+        out:fade={{ duration: reduced ? 0 : onAndroid ? 200 : 450, easing: cubicIn }}
       >
-        <WaveBackdrop shift={shelfWave.shift} still={reduced} />
+        <WaveBackdrop shift={shelfWave.shift} still={reduced} alone={updating || !onAndroid} />
       </div>
     {/if}
-    <!-- The Christmas theme's snow, behind the pages and over the wave. -->
-    {#if app.config.christmasTheme}<Snowfall still={reduced} shift={shelfWave.shift} />{/if}
+    <!-- The Christmas theme's snow, behind the pages and over the wave; none on the update screen (user decision). -->
+    {#if app.config.christmasTheme && !updating}<Snowfall
+        still={reduced}
+        shift={shelfWave.shift}
+      />{/if}
     <!-- The first run has the bar with only the name (Android's rail is only its tabs). -->
     {#if app.config.setupComplete}<Header shown={page} />{:else if !onAndroid}<Header setup />{/if}
     <main bind:this={view}>
@@ -366,7 +372,7 @@
 <LaunchScreen />
 <GameRunning />
 <Toasts />
-<UpdateModal />
+<UpdateScreen />
 <ModUpdateModal />
 <ModSetReview />
 <DeepLinkInstall />
@@ -374,23 +380,6 @@
 <InstallPlaceDialog />
 
 <style>
-  .bare-bar {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    z-index: 20;
-    display: flex;
-    align-items: center;
-    height: var(--nav-top);
-    padding: 0 18px;
-  }
-
-  .bare-bar .fill {
-    flex: 1;
-    align-self: stretch;
-  }
-
   .loading {
     height: 100%;
     display: grid;
@@ -416,6 +405,17 @@
     flex-direction: column;
   }
 
+  .updating .wave-ground {
+    --deep-light: 5%;
+  }
+
+  .dark-ground {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--update-ground);
+  }
+
   /* Under everything in the shell, over the window's ground. On under the rail, frosted there
      (WaveBackdrop.svelte). */
   .wave-ground {
@@ -426,6 +426,29 @@
     overflow: hidden;
     pointer-events: none;
     transition: --glow 900ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* Under the update screen the page and the bar step back and fade out, and come back after it.
+     Around the window's middle, so they move as one. */
+  .shell > :global(:is(main, .site-header)) {
+    transform-origin: 50% 50%;
+    transition:
+      opacity 0.45s cubic-bezier(0.4, 0, 0.2, 1),
+      transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .shell > :global(.site-header) {
+    transform-origin: 50vw 50vh;
+  }
+
+  .shell.updating > :global(:is(main, .site-header, .haze)) {
+    opacity: 0;
+    visibility: hidden;
+    transform: scale(0.965);
+    transition:
+      opacity 0.45s cubic-bezier(0.4, 0, 0.2, 1),
+      transform 0.7s cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0s 0.7s;
   }
 
   /* A desktop's header lies over the page (Header.svelte): the page starts at the window's top and

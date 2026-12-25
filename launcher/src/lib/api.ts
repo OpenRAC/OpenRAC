@@ -138,6 +138,7 @@ import type { Tool } from "./generated/Tool";
 import type { ToolFile } from "./generated/ToolFile";
 import type { ToolRoot } from "./generated/ToolRoot";
 import type { UpdateChannel } from "./generated/UpdateChannel";
+import type { UpdateCommit } from "./generated/UpdateCommit";
 import type { UpdateItem } from "./generated/UpdateItem";
 import type { UpdatePlan } from "./generated/UpdatePlan";
 import type { UpdateRun } from "./generated/UpdateRun";
@@ -292,6 +293,8 @@ export type { Scope };
 export type { Started };
 
 export type { UpdateChannel };
+
+export type { UpdateCommit };
 
 export type { UpdateSource };
 
@@ -990,6 +993,10 @@ export const api = {
   /** A Forgejo repository's release tagged TAG (null: none), or its newest releases. */
   forgeReleases: (repository: string, tag: string | null) =>
     call<unknown>("forge_releases", { repository, tag }),
+  /** The commits a Forgejo repository's build TO has and FROM has not (tags or hashes), newest first,
+   *  at most 100. */
+  forgeCommits: (repository: string, from: string, to: string) =>
+    call<UpdateCommit[]>("forge_commits", { repository, from, to }),
   launcherPythonBusy: () => call<boolean>("launcher_python_busy"),
   /** Android: downloads the release's APK, checks its signature, opens Android's installer. */
   updateInstall: (url: string, signature: string) =>
@@ -1004,6 +1011,8 @@ export interface LauncherUpdate {
   date?: string;
   body?: string;
   rawJson: Record<string, unknown>;
+  /** The bytes to download, or null when the server did not say. */
+  size: number | null;
 }
 
 /** The channel a launcher updates on: the player's choice, or the one it was built from. */

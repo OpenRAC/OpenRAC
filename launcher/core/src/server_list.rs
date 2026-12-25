@@ -13,6 +13,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::multiplayer::{address, is_valid_host};
+pub(crate) use signed::https;
 use signed::{Cache, Source};
 use wire::Status;
 
