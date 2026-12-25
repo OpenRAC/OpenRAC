@@ -492,96 +492,11 @@
     gap: 8px;
   }
 
-  /* The slider: a 6 px track filled in the brand's orange up to the value, a 20 px knob, a hit area
-     36 px tall; a tick where the default is, while the value is elsewhere. */
-  .slider {
-    position: relative;
-    flex: 1 1 0;
-    min-width: 0;
-    height: 36px;
-    display: flex;
-    align-items: center;
-  }
-
-  .slider input {
-    appearance: none;
-    width: 100%;
-    height: 36px;
-    margin: 0;
-    background: transparent;
-    box-shadow: none;
-    cursor: pointer;
-    position: relative;
-    z-index: 1;
-  }
-
-  .slider input::-webkit-slider-runnable-track {
-    height: 6px;
-    border-radius: var(--radius-sm);
-    background: linear-gradient(to right, var(--brand) var(--at), var(--ink-deep) var(--at));
-  }
-
-  .slider input::-moz-range-track {
-    height: 6px;
-    border-radius: var(--radius-sm);
-    background: var(--ink-deep);
-  }
-
-  .slider input::-moz-range-progress {
-    height: 6px;
-    border-radius: var(--radius-sm);
-    background: var(--brand);
-  }
-
-  .slider input::-webkit-slider-thumb {
-    appearance: none;
-    width: 20px;
-    height: 20px;
-    margin-top: -7px;
-    border-radius: 50%;
-    background: var(--text);
-    box-shadow: 0 2px 6px rgb(0 0 0 / 0.45);
-    transition: transform var(--fast) var(--ease);
-  }
-
-  .slider input::-moz-range-thumb {
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: var(--text);
-    box-shadow: 0 2px 6px rgb(0 0 0 / 0.45);
-  }
-
-  .slider input:active::-webkit-slider-thumb {
-    transform: scale(1.12);
-  }
-
   @media (hover: hover) {
-    :global(html:where(:not([data-input="pad"]))) .slider input:hover::-webkit-slider-thumb {
-      transform: scale(1.08);
-    }
-
     :global(html:where(:not([data-input="pad"]))) .more-about:hover,
     :global(html:where(:not([data-input="pad"]))) .reset:hover {
       color: var(--text);
     }
-  }
-
-  /* The focus rings the thumb, a controller's too (pad.ts), whose left and right move it. */
-  .slider input:focus-visible,
-  :global(html[data-input="pad"]) .slider input:focus {
-    outline: none;
-  }
-
-  .slider input:focus-visible::-webkit-slider-thumb,
-  :global(html[data-input="pad"]) .slider input:focus::-webkit-slider-thumb {
-    outline: 2px solid var(--amber);
-    outline-offset: 2px;
-  }
-
-  .slider input:focus-visible::-moz-range-thumb {
-    outline: 2px solid var(--amber);
-    outline-offset: 2px;
   }
 
   .mark {

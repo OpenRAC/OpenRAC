@@ -97,6 +97,7 @@ import {
   mockResolve,
   mockUpdates,
 } from "./mockIndex";
+import { mockPlayerAccount, type MockPlayerRequest, mockPlayerSocial } from "./mockPlayer";
 import { mockRac2Extra, mockWriteRac2Extra } from "./mockRac2Extra";
 import type { UpdateInfo, UpdateProgressCallback } from "./updates";
 
@@ -541,6 +542,18 @@ const installs: Record<string, BuildInfo | undefined> = fresh
         files: 3,
         image: "Ratchet & Clank.iso",
       },
+      // ?account= (mockPlayer.ts): Up Your Arsenal too, whose Play online starts the sign-in.
+      ...(query.has("account")
+        ? {
+            rac3: {
+              serial: "SCES_524.56",
+              version: "rac3/pal",
+              elfSha1: "0b1a4e8e7b3f4b8d0c4c6f9f1d2f3a4b5c6d7e8f",
+              files: 3,
+              image: "Ratchet & Clank 3.iso",
+            },
+          }
+        : {}),
     };
 
 /** ?built (and ?crash): the game is built and its levels are ready, so Play is the main button. */
@@ -4286,15 +4299,12 @@ export async function mockCall(
 
       return null;
     case "player_social":
-      throw new Error("Open the launcher to use your social profile.");
-    case "player_account": {
-      const action = (args.request as { action: string }).action;
-
-      if (!["state", "refresh", "watch"].includes(action))
-        throw new Error("Open the launcher to manage your player key.");
-
-      return { state: "guest", words: [], positions: [], devices: [] };
-    }
+      return delay(mockPlayerSocial(args.request as MockPlayerRequest));
+    case "player_account":
+      return delay(mockPlayerAccount(args.request as MockPlayerRequest));
+    case "player_keyboard":
+      // The browser's own keyboard types: the launcher's is for a controller.
+      return delay(true);
     case "player_name_used":
       // A mod that uses the Multiplayer name is on, unless ?nomods.
       return delay(!query.has("nomods"));

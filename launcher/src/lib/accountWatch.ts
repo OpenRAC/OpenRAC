@@ -32,6 +32,9 @@ export function accountWatch(
   };
 }
 
+export const dateTime = (seconds: number) =>
+  new Date(seconds * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+
 export function recoveryNotice(v: PlayerView | null) {
   if (!v) return "";
 

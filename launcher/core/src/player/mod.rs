@@ -103,11 +103,19 @@ impl Setup {
         self.words.words().collect()
     }
 
-    pub fn confirm(&self, answers: &[String], extra: &str) -> Result<Device> {
+    /// The page asks first, so that a slip shows beside the words and not after the passphrase.
+    pub fn check(&self, answers: &[String]) -> Result<()> {
         let words = self.words();
-        if answers.len() != 3 || self.positions.iter().zip(answers).any(|(&p, a)| words[p - 1] != a.trim()) {
+        if answers.len() != 3
+            || self.positions.iter().zip(answers).any(|(&p, a)| words[p - 1] != a.trim().to_ascii_lowercase())
+        {
             return Err("Check the three words against your paper.".into());
         }
+        Ok(())
+    }
+
+    pub fn confirm(&self, answers: &[String], extra: &str) -> Result<Device> {
+        self.check(answers)?;
         let root = recovery_key(&self.words, extra);
         let mut device = Device::new(public(&root))?;
         device.certificate = event(&root, &device.root, 1, "start", &device.id());

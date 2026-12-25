@@ -4,8 +4,8 @@ Friends, recently played and blocked players show the same four-digit
 key tag as the game. Check the tag when two names look alike. The full
 public key is available in the row's details.
 
-Open **Settings → Player key → Friends and recovery** after unlocking your
-device. Use the same account hub on each device. The game uses the account
+Open **Profile** on the game page or in Settings after unlocking your
+device. Each part below is a tab there. Use the same account hub on each device. The game uses the account
 from the launcher that started it. A standalone game has no private connection
 to a player key.
 
@@ -76,7 +76,7 @@ policy and ignores duplicates. Your private career is separate from rankings.
 
 1. Use the same unlocked device that last synced your lists. This needs a
    readable local copy and the 24 recovery words with any extra passphrase.
-2. Save the new hub under multiplayer settings. Open **Friends and recovery**
+2. Save the new hub under multiplayer settings. Open **Profile**
    and **Servers**, then **Move from an offline home**. The option also appears
    when the new hub has yet to register your key.
 3. Enter the previous home with its port. Check the destination and confirm.
@@ -127,11 +127,12 @@ Share the exact request with the trustees. They should verify it with you
 independently before approving. Paste three different approvals within one
 day. Use a private channel and compare the entire request.
 
-The **Player key** screen offers password or friend recovery before unlocking.
+Choose **I have a player**, or **I can't unlock it** on a locked device, then
+**Backup password or friends**.
 Use a new local passphrase and keep the replacement device. Only one request
 can wait. Linked devices receive a warning on their next online refresh.
-Cancel an unexpected request in **Player key**. Cancellation blocks both
-methods for seven days. After 72 hours use **Check or finish** on the same
+Cancel an unexpected request in **Profile**. Cancellation blocks both
+methods for seven days. After 72 hours use **Check or finish a request** on the same
 replacement device. The hub verifies that device again, revokes old devices
 and clears the old recovery settings. Set them up again and import your
 separate list key. Discarding a local request only removes the candidate key.

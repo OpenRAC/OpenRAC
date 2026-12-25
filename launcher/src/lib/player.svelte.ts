@@ -722,7 +722,25 @@ async function prepareLevels(v: VersionView): Promise<boolean> {
 // eslint-disable-next-line svelte/prefer-svelte-reactivity
 const acting = new Set<string>();
 
-export async function playerAct(v: VersionView, state: PlayerState, online = false): Promise<void> {
+/** Before an online game: the player signs in, or stays a guest. False to not start. */
+export async function readyOnline(): Promise<boolean> {
+  try {
+    const view = await api.playerAccount({ action: "state" });
+
+    return await beforeOnline(view.state);
+  } catch (e) {
+    toast(errorText(e), "error");
+
+    return false;
+  }
+}
+
+/** Does what the state's button says. `online`: Play online; "ready" when readyOnline() said yes. */
+export async function playerAct(
+  v: VersionView,
+  state: PlayerState,
+  online: boolean | "ready" = false,
+): Promise<void> {
   if (state.job) {
     await cancel(state.job);
 
@@ -733,19 +751,8 @@ export async function playerAct(v: VersionView, state: PlayerState, online = fal
   acting.add(v.key);
 
   try {
-    if (online && v.game === "rac3") {
-      try {
-        const view = await api.playerAccount({ action: "state" });
-
-        if (!(await beforeOnline(view.state))) return;
-      } catch (e) {
-        toast(errorText(e), "error");
-
-        return;
-      }
-    }
-
-    await act(v, state, online);
+    if (online === true && !(await readyOnline())) return;
+    await act(v, state, !!online);
   } finally {
     acting.delete(v.key);
   }

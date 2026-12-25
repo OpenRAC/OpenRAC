@@ -1,7 +1,7 @@
 <script lang="ts" generics="K extends string">
-  // The save editors' parts as a row of tabs, the same tabs as Settings: one part shows at a
-  // time. A tab can carry a short count ("3/24") and the editors' amber dot when it has changes;
-  // a tab that cannot open now says why on hover.
+  // The parts of a dialog (the save editors, the online profile) as a row of tabs, the same tabs as
+  // Settings: one part shows at a time. A tab can carry a short count ("3/24") and the editors'
+  // amber dot when it has changes; a tab that cannot open now says why on hover.
   import type { Snippet } from "svelte";
 
   import { tablist } from "$lib/tabs";
@@ -11,6 +11,8 @@
     current = $bindable(),
     panel,
     onopen,
+    label = "Parts of the save",
+    oneRow = false,
     children,
   }: {
     parts: { key: K; label: string; detail?: string; edited?: boolean; locked?: string }[];
@@ -19,13 +21,17 @@
     panel: string;
     /** Called when a part is opened from the tabs. */
     onopen?: (key: K) => void;
+    /** What the tabs are, for a screen reader. */
+    label?: string;
+    /** Never a second row: a narrow window swipes the tabs sideways. */
+    oneRow?: boolean;
     /** At the end of the row, such as a switch that adds a part. */
     children?: Snippet;
   } = $props();
 </script>
 
-<div class="parts">
-  <div class="tabs" role="tablist" aria-label="Parts of the save" {@attach tablist}>
+<div class={["parts", { oneRow }]}>
+  <div class="tabs" role="tablist" aria-label={label} {@attach tablist}>
     {#each parts as p (p.key)}
       <button
         role="tab"
@@ -119,6 +125,17 @@
     height: 6px;
     border-radius: 50%;
     background: var(--amber);
+  }
+
+  .oneRow .tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .oneRow .tabs button {
+    flex: none;
+    white-space: nowrap;
   }
 
   /* A short window keeps its height for the save: one row of tabs, swiped sideways. */

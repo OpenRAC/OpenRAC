@@ -24,6 +24,7 @@
     playerState,
     playerVersion,
     playWarning,
+    readyOnline,
   } from "$lib/player.svelte";
   import { readProgress, shortPhase } from "$lib/progress";
   import { when } from "$lib/reports";
@@ -433,11 +434,31 @@
 
   // ---- what A does ----
 
-  let launching = $state<{ game: string; version: string; title: string; from: DOMRect } | null>(
-    null,
-  );
+  let launching = $state<{
+    game: string;
+    version: string;
+    title: string;
+    from: DOMRect;
+    online: boolean;
+  } | null>(null);
 
-  function primary() {
+  /** Play online stands beside Play (user decision), for the game that has it. */
+  const online = $derived(startsGame && playable && game?.id === "rac3");
+  let asking = false;
+
+  /** Signs in first: the disc goes in once the game is sure to start. */
+  async function playOnline() {
+    if (asking || launching || !v) return;
+    const { key } = v;
+
+    asking = true;
+    const ready = await readyOnline();
+
+    asking = false;
+    if (ready && v.key === key) primary("ready");
+  }
+
+  function primary(as: false | "ready" = false) {
     if (!v || !next || !game) return;
 
     if (!offers) {
@@ -454,12 +475,13 @@
         version: v.name,
         title: game.title,
         from: disc.getBoundingClientRect(),
+        online: !!as,
       };
 
       return;
     }
 
-    void playerAct(v, next);
+    void playerAct(v, next, as);
   }
 
   /** The screen is black: the game starts; the black stays until the game has covered the launcher
@@ -467,7 +489,7 @@
   let aside = 0;
   let back: (() => void) | null = null;
   function launched() {
-    if (v && next) void playerAct(v, next);
+    if (v && next) void playerAct(v, next, launching?.online ? "ready" : false);
 
     const clear = () => {
       clearTimeout(aside);
@@ -561,6 +583,13 @@
   });
   const leave = () => ({ y: -14 * dir, duration: reduced ? 0 : 150, easing: cubicIn });
 </script>
+
+{#snippet more()}
+  <button onclick={openPage}>
+    <span class="glyph" aria-hidden="true">Y</span><span class="label">Game page</span>
+  </button>
+  {#if menu.length}<Menu items={menu} />{/if}
+{/snippet}
 
 {#if game && v && next}
   <div class="shelf" bind:this={root} style={glow ? `--glow: ${glow}` : undefined}>
@@ -689,16 +718,24 @@
                   {/each}
                 </button>
               {:else if offers}
-                <button class={["go", { primary: next.primary }]} onclick={primary}>
+                <button
+                  class={["go", { primary: next.primary }]}
+                  onclick={() => {
+                    primary();
+                  }}
+                >
                   <span class="glyph a" aria-hidden="true">A</span><span class="label">
                     {continues ? "Continue" : next.label}
                   </span>
                 </button>
               {/if}
-              <button onclick={openPage}>
-                <span class="glyph" aria-hidden="true">Y</span><span class="label">Game page</span>
-              </button>
-              {#if menu.length}<Menu items={menu} />{/if}
+              {#if online}
+                <button onclick={() => void playOnline()}>
+                  <Icon name="globe" /><span class="label">Play online</span>
+                </button>
+              {:else}
+                {@render more()}
+              {/if}
             </div>
             {#if startsGame && playable}
               <!-- |global: a local intro in an {#if} plays only when the {#if} changes, not with the
@@ -709,6 +746,11 @@
                      second row beside the disc. -->
                 <ModsSwitch compact version={v} setUp={!!game.install?.extracted} />
                 <TexturesSwitch compact version={v} />
+              </div>
+            {/if}
+            {#if online}
+              <div class="acts more" in:fly|global={opened ? enter(5) : { duration: 0 }}>
+                {@render more()}
               </div>
             {/if}
           </div>
@@ -1011,9 +1053,10 @@
     min-width: 0;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 10px;
     height: var(--ctl);
-    padding: 0 18px 0 12px;
+    padding: 0 16px;
     border-radius: var(--radius);
     /* Filled, as the buttons on Mods' cards: the wave behind never shows through. */
     background: var(--control-card);
@@ -1039,11 +1082,7 @@
 
     .acts button {
       gap: 8px;
-      padding: 0 12px 0 8px;
-    }
-
-    .acts .go.primary {
-      padding-right: 14px;
+      padding: 0 10px;
     }
   }
 
@@ -1060,6 +1099,19 @@
   }
 
   /* The "..." menu's button, as tall and round as the buttons beside it. */
+  /* The two ways to play share the row, as the switches under them do. */
+  .acts:has(+ .extra + .more) button {
+    flex: 1 1 0;
+  }
+
+  .more {
+    margin-top: clamp(8px, 1.8vh, 12px);
+  }
+
+  .more > button {
+    flex: 1;
+  }
+
   .acts :global(.menu) {
     flex: none;
   }
@@ -1107,7 +1159,6 @@
   }
 
   .go.primary {
-    padding-right: 24px;
     background: var(--amber);
     color: var(--bar-ink-deep);
     font-weight: 700;
@@ -1278,6 +1329,15 @@
   @media (max-height: 500px) {
     .shelf {
       --foot-h: 38px;
+    }
+
+    /* Over the wheel: the words beside the disc reach the top here. */
+    .news {
+      top: 10px;
+      right: auto;
+      left: 12px;
+      flex-direction: column;
+      align-items: flex-start;
     }
   }
 

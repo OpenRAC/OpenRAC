@@ -295,6 +295,10 @@ impl Player {
                 self.setup = Some(setup);
                 return Ok(result);
             }
+            "answers" if self.view.state == "guest" => {
+                self.setup.as_ref().ok_or("Start setup again.")?.check(&request.answers)?;
+                return Ok(View { state: "setup", ..View::default() });
+            }
             "confirm" if self.view.state == "guest" => {
                 let setup = self.setup.as_ref().ok_or("Start setup again.")?;
                 let device = setup.confirm(&request.answers, &request.extra)?;
@@ -614,6 +618,13 @@ mod tests {
         let path = folder.path().join("player.key");
         let setup = player.run(&path, "localhost", 1, serde_json::from_str(r#"{"action":"create"}"#).unwrap()).unwrap();
         assert_eq!(setup.words.len(), 24);
+        let answers = |words: Vec<String>| {
+            serde_json::from_value(serde_json::json!({ "action": "answers", "answers": words })).unwrap()
+        };
+        let asked = || setup.positions.iter().map(|&p| format!(" {} ", setup.words[p - 1].to_uppercase()));
+        assert!(player.run(&path, "localhost", 1, answers(asked().rev().collect())).is_err());
+        let checked = player.run(&path, "localhost", 1, answers(asked().collect())).unwrap();
+        assert!(checked.state == "setup" && checked.words.is_empty() && !path.exists());
         let view = player.run(&path, "localhost", 1, serde_json::from_str(r#"{"action":"state"}"#).unwrap()).unwrap();
         assert!(view.words.is_empty());
         assert!(player.signer("unused").is_none());

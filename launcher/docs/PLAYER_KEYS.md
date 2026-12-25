@@ -1,27 +1,26 @@
 # Online play and recovery
 
-The first time you choose **Play online** in Up Your Arsenal, the launcher
-opens setup. **Play as a guest** skips it until you quit the launcher.
+**Play online** is on Up Your Arsenal's page, and on Android beside its disc
+in Games. The first time you choose it, the launcher opens setup. **Play as a guest** skips it until you quit the launcher.
 Guests have no rankings or friends. You can also start setup from **Profile**
 on the game page or in Settings under General.
 
 ## Keep your account
 
-1. Choose **Make my player key**. Write the 24 words on paper in order.
+1. Choose **Make a player**. Write the 24 words on paper in order.
    You see them once. Keep them private. No player, moderator or server
    needs these words.
-2. Enter the three numbered words when asked. An extra passphrase for
-   the paper is optional. If you choose one, store it separately. Losing it
-   makes the paper unusable.
+2. Enter the three numbered words when asked.
 3. Choose a passphrase of at least 12 characters to unlock this device.
    You enter it once after a restart. Locking the key ends that unlock
-   early.
-4. Pick a name or choose **I have an old account** before claiming one.
+   early. **Protect the 24 words too** adds an optional extra passphrase
+   for the paper. Store it separately. Losing it makes the paper unusable.
+4. Pick a name, or choose **I have a name** to link one you registered.
    Check the hub shown on the screen. The old name, including capitals,
    and password are needed once to keep your name and stats.
 5. For another way back, link a second device. On that device, choose
-   **Link this device**. Open **Player key** and **Linked devices** on
-   the first one. Scan the QR code, choose a local photo or type the code.
+   **I have a player** and **Another device**. On the first one open
+   **Profile** and **Linked devices**. Scan the QR code, choose a local photo or type the code.
    Compare the code on both screens before approving within five minutes.
    A scan fills the field only. Finish linking on the second device and
    choose its own local passphrase.
@@ -37,7 +36,7 @@ Keychain, Windows DPAPI, Android Keystore, Linux Secret Service through
 `secret-tool`, or the Flatpak Secret portal. If storage is unavailable,
 leave the option off and use the encrypted file. Anyone who can unlock the
 system store may be able to use this player. Remove the saved unlock from
-**Player key** on a shared machine.
+**Profile** on a shared machine.
 
 Without permanent storage, the launcher caches only the secret that
 opens this exact encrypted file. Linux uses the kernel user keyring.
@@ -49,7 +48,7 @@ Restarting clears access. Signing out of the OS, closing the helper or a
 system restriction on temporary storage can require an earlier unlock.
 
 If a device goes missing, remove it from **Linked devices**. If none of your
-devices are left, choose **Use recovery words**. Enter the words and any
+devices are left, choose **I have a player** and **24 recovery words**. Enter the words and any
 extra passphrase here only. Recovery replaces all your signing devices.
 Link the ones you still trust again. The hub must be reachable for recovery
 and linking. The launcher checks for changes at startup and once a minute.
@@ -70,7 +69,7 @@ relying on the words from another installation.
 ## Website sign-in
 
 Open **Profile** from the game's page or Settings. With a named key,
-choose **Sign in on the website** and enter the eight letters or digits
+choose **Sign in** beside **Website** and enter the eight letters or digits
 shown by the site. Opening the site's sign-in link does the same thing.
 Check your name, the site and the code. Leave **No** selected unless you
 started the sign-in yourself. Be especially careful when the browser is
@@ -112,7 +111,7 @@ approval. On Android the question appears over the game, with **No**
 selected. The launcher passes a private reply channel to that game at
 startup. Closing or ignoring the question never grants permission.
 After approval, retry the same server within a minute. On desktop you
-can also allow replacement once from **Player key** before starting
+can also turn on **Close my other game** in **Profile** before starting
 the next game.
 
 The game checks the TLS connection before it asks the launcher to sign.

@@ -309,16 +309,13 @@
 
         {#if v.game === "rac3" && app.info?.platform !== "ios"}
           <section class="panel">
-            {#if startsGame}
-              <button
-                class="primary"
-                disabled={next.disabled}
-                onclick={() => void playerAct(v, next, true)}
-              >
-                <Icon name="play" />Play online
-              </button>
-            {/if}
-            <PlayerProfile />
+            <PlayerProfile>
+              {#if startsGame}
+                <button disabled={next.disabled} onclick={() => void playerAct(v, next, true)}>
+                  <Icon name="globe" />Play online
+                </button>
+              {/if}
+            </PlayerProfile>
           </section>
         {/if}
 
