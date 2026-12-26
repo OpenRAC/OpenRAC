@@ -32,19 +32,34 @@ static inline int rac2_bolts_compact(char* out, size_t size, int32_t bolts) {
     return 1;
 }
 
+/* Returns how many characters the total in `text` has, a minus sign included, or 0 when it holds
+ * anything but a whole number. A total past INT32_MAX wraps below zero, as on the PS2. */
+static inline int rac2_bolts_text_length(const char* text) {
+    const int sign = text[0] == '-';
+    int length = sign;
+
+    /* The count stops at the first character that is not a digit. */
+    while (text[length] >= '0' && text[length] <= '9') {
+        length++;
+    }
+
+    /* Text with anything after its digits, or with no digits, is not a plain total. */
+    return text[length] == '\0' && length > sign ? length : 0;
+}
+
 /* How many digits the HUD's counter panel holds at the text's full size (measured). */
 #define RAC2_BOLTS_PANEL_DIGITS 7
 
-/* The HUD counter's text scale for a total of `digits` digits: full while the panel holds them,
- * then the largest at which the text is as wide as the panel's seven digits. The font's digits are
- * all the same width (measured). */
-static inline float rac2_bolts_scale(int digits) {
+/* The HUD counter's text scale for a total of `length` characters: full while the panel holds
+ * them, then the largest at which the text is as wide as the panel's seven digits. The font's digits
+ * are all the same width (measured), and a minus sign counts as one. */
+static inline float rac2_bolts_scale(int length) {
     /* The game's own size is never made larger. */
-    if (digits <= RAC2_BOLTS_PANEL_DIGITS) {
+    if (length <= RAC2_BOLTS_PANEL_DIGITS) {
         return 1.0f;
     }
 
-    return (float)RAC2_BOLTS_PANEL_DIGITS / (float)digits;
+    return (float)RAC2_BOLTS_PANEL_DIGITS / (float)length;
 }
 
 #endif

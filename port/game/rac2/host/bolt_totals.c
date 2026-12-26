@@ -35,34 +35,16 @@
 /* How far the smaller text moves down, per unit of scale it loses, to keep its middle. */
 #define TEXT_HEIGHT 24.0f
 
-/* Returns how many digits the guest string at `text` has, or 0 when it is null or holds anything
- * but digits. */
-static int text_digits(gaddr text) {
-    /* A label with no text yet has no digits to count. */
-    if (!text) {
-        return 0;
-    }
-
-    const char* s = (const char*)G(text);
-    int digits = 0;
-
-    /* The count stops at the first character that is not a digit. */
-    while (s[digits] >= '0' && s[digits] <= '9') {
-        digits++;
-    }
-
-    /* Text with anything after its digits is not a plain total. */
-    return s[digits] == '\0' ? digits : 0;
-}
-
 /* Draws the bolt counter panel `panel` as func_0034DB98__game does, with a total of eight or more
- * digits drawn smaller and its thousands marks placed for that size. */
+ * characters drawn smaller and its thousands marks placed for that size. */
 void func_0034DB98(gaddr panel) {
     const gaddr label = panel + PANEL_TEXT;
-    const int digits = text_digits(GREF(uint32_t, label + LABEL_TEXT));
-    const float f = rac2_bolts_scale(digits);
+    const gaddr text = GREF(uint32_t, label + LABEL_TEXT);
+    /* A label with no text yet has nothing to measure. */
+    const int length = text ? rac2_bolts_text_length((const char*)G(text)) : 0;
+    const float f = rac2_bolts_scale(length);
 
-    /* Seven digits or fewer fit the panel, so the game draws it unchanged. */
+    /* Seven characters or fewer fit the panel, so the game draws it unchanged. */
     if (f == 1.0f) {
         func_0034DB98__game(panel);
         return;
@@ -80,6 +62,10 @@ void func_0034DB98(gaddr panel) {
     *bolts = 0;
     func_0034DB98__game(panel);
     *bolts = saved;
+
+    /* The game marks no thousands on a total below zero (seen in game code: DrawBoltCounterPanel).
+     * The text decides, as the count it shows runs behind the real one. */
+    const int marked_digits = GREF(char, text) == '-' ? 0 : length;
 
     /* The marks as the game places them (x + 32 + xoffset - step * 11.6, y - 10 + yoffset), each
      * step scaled about the text's right end and top. */
@@ -106,7 +92,7 @@ void func_0034DB98(gaddr panel) {
     const gaddr glyphs = GREF(uint32_t, label + LABEL_GLYPHS);
 
     /* One mark between each three digits, counted from the right end. */
-    for (float step = 3.0f; step < (float)digits; step += 3.0f) {
+    for (float step = 3.0f; step < (float)marked_digits; step += 3.0f) {
         const float from_right = 32.0f + xoffset - (float)(int)(step * 11.6f);
 
         func_0027F640(
