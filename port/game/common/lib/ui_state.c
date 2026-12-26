@@ -301,3 +301,18 @@ void openrac_ui_state_followed(gaddr to) {
 const openrac_ui_state* openrac_ui_state_now(void) {
     return &s_state;
 }
+
+/* The room beside the window now, in 16ths. */
+static int s_room;
+
+void openrac_ui_room(float side) {
+    s_room = side > 0.0f ? (int)(side * 16.0f) : 0;
+}
+
+int openrac_ui_glyph_outside(const int corners[4], int moved) {
+    const int left = OPENRAC_UI_WINDOW_LOW - s_room + (moved < 0 ? moved : 0);
+    const int right = OPENRAC_UI_WINDOW_HIGH + s_room + (moved > 0 ? moved : 0);
+
+    return corners[0] > right || corners[2] < left || corners[1] > OPENRAC_UI_WINDOW_HIGH
+           || corners[3] < OPENRAC_UI_WINDOW_LOW;
+}

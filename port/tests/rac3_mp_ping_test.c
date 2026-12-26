@@ -20,6 +20,7 @@ static _Alignas(16) uint8_t ram[0x400000], scratch[GUEST_SCRATCHPAD_SIZE];
 static uint8_t before[sizeof ram], saved_scratch[sizeof scratch];
 openrac_vu0_state openrac_vu0;
 gaddr openrac_guest_sp = sizeof ram;
+OPENRAC_GUEST_GLOBAL uint32_t openrac_guest_ram_size = GUEST_RAM_SIZE;
 
 static void* test_addr(gaddr address) {
     if (address >= GUEST_SCRATCHPAD) {
@@ -80,9 +81,27 @@ void rac3_view_sides(float* left, float* right) {
     *right = 597;
 }
 
+/* How far the HUD's sides lie outside a view of the whole picture. */
+static int hud_side;
+
 int openrac_game_hud_side(void) {
-    return 0;
+    return hud_side;
 }
+
+/* The 2D layer's text window; its strips are not drawn here. */
+void openrac_strip_state_set(uint32_t name, uint64_t word) {
+    (void)name, (void)word;
+}
+
+void openrac_strip_state_picture(gaddr pixels) {
+    (void)pixels;
+}
+
+void openrac_strip_state_view(gaddr block) {
+    (void)block;
+}
+
+#include "../game/common/lib/ui_state.c"
 
 enum {
     FIRST = 0x10000,
@@ -427,11 +446,15 @@ int rac3_mp_wide_mode_copy(uint32_t offset, int first, int count, uint8_t* bytes
     return 1;
 }
 
+/* The right edge of the last picture. */
+static float badge_right;
+
 int openrac_ui_draw_glyph(const openrac_ui_glyph* glyph) {
     const int icon =
         (int)glyph->cell[0] / MPUI_CELL + MPUI_ACROSS * ((int)glyph->cell[1] / MPUI_CELL);
     CHECK(icon >= 0 && icon < MPUI_BADGES);
-    CHECK(glyph->rect[0] >= 0 && glyph->rect[2] <= view_w);
+    CHECK(glyph->rect[0] >= -hud_side && glyph->rect[2] <= view_w + hud_side);
+    badge_right = glyph->rect[2];
     CHECK(glyph->rect[1] >= 0 && glyph->rect[3] <= 448);
     badges[icon]++;
     faded += (glyph->rgba[0] >> 24) < 128;
@@ -475,7 +498,8 @@ static int measure(int str, int n, float scale) {
 }
 
 static void box(int y0, int y1, int x0, int x1, unsigned long long tint) {
-    CHECK(y0 >= 0 && y0 < y1 && y1 < view_h && x0 >= 0 && x0 < x1 && x1 < view_w && tint);
+    CHECK(y0 >= 0 && y0 < y1 && y1 < view_h && x0 >= -hud_side && x0 < x1 && tint);
+    CHECK(x1 < view_w + hud_side);
     buttons++;
 }
 
@@ -493,12 +517,23 @@ static void hud_print(
     float dx,
     float dy
 ) {
-    CHECK(x > 0 && x < view_w && y > 0 && y < view_h && sx > 0 && sy > 0);
+    CHECK(x > -hud_side && x < view_w + hud_side && y > 0 && y < view_h && sx > 0 && sy > 0);
     /* Labels centred both ways (4), or chat rows as the map's departure lines print them. */
     CHECK(ink && shadow);
     CHECK((align == 4 && shaded == 1 && dx == 1 && dy == 1) || (!align && !shaded && !dx && !dy));
     CHECK(GREF(int, HUD_FONT) == 1 && len == (int)strlen(G(str)));
     const char* text = G(str);
+    if (hud_side) {
+        /* Neither end of a line may be past what the 2D layer draws. */
+        const float width = (float)len * sx * 12, left = align == 4 ? x - width / 2 : x;
+        const int first = 0x7000 + (int)(left * 16), last = first + (int)(width * 16);
+        CHECK(!openrac_ui_glyph_outside((const int[4]){first, 0x8000, first, 0x8000}, 0));
+        CHECK(!openrac_ui_glyph_outside((const int[4]){last, 0x8000, last, 0x8000}, 0));
+    }
+    if (!strcmp(text, "TEAM player: ")) {
+        /* A name stands clear of the pictures before it. */
+        CHECK(x >= badge_right + 2);
+    }
     player_buttons += !strcmp(text, "PLAYERS");
     warnings += !strcmp(text, "Listen only");
     speakers += !strcmp(text, "Speaker");
@@ -700,6 +735,28 @@ static void chat_test(void) {
     chat_view(0, &hud);
     CHECK(waiting_rows == 1 && speakers == prior_speakers + 5);
     CHECK(GREF(int, HUD_FONT) == 7 && openrac_guest_sp == sizeof ram);
+
+    /* The HUD out in a 16:9 picture's margins: the chat's names and the voice list's are whole. */
+    view_w = 512;
+    hud_side = 85;
+    GREF(int16_t, rac3_ui_frame() + 0x150) = 512;
+    GREF(int, camera + 0x244) = 511;
+    openrac_online.lines = 2;
+    for (int i = 0; i < 2; ++i) {
+        openrac_online.history[i] = (struct openrac_chat_line){
+            .sender = 7, .team = 2, .channel = 2, .quick = -1, .name = "player", .text = "hello"
+        };
+        openrac_online.history[i].shown = clock_ms;
+    }
+    const int prior_teams = teams;
+    chat_view(0, &hud);
+    CHECK(teams == prior_teams + 2 && speakers == prior_speakers + 10);
+
+    /* The room is given back: the game's own text keeps its window. */
+    CHECK(openrac_ui_glyph_outside((const int[4]){0x6F00, 0x8000, 0x6F80, 0x8080}, 0));
+    CHECK(!openrac_ui_glyph_outside((const int[4]){0x6F00, 0x8000, 0x6F80, 0x8080}, -0x100));
+    hud_side = 0;
+    openrac_online.lines = 0;
 }
 
 /* Use the game's page layout, but with a known palette and one visible direction. */

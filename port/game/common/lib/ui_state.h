@@ -59,6 +59,18 @@ void openrac_ui_state_list(gaddr from, int swapped);
         openrac_ui_state_sent(before, GREF(gaddr, cursor));                                        \
     }
 
+/* The sides of the games' text window: 512 pixels in 16ths. They leave out a glyph past it. */
+#define OPENRAC_UI_WINDOW_LOW 0x7000
+#define OPENRAC_UI_WINDOW_HIGH 0x9000
+
+/* The port's own text may stand `side` pixels beside the game's screen, in a wide picture's margins,
+ * until this is called again with 0. */
+void openrac_ui_room(float side);
+
+/* Whether the glyph at `corners` (left, top, right, bottom, in 16ths) is past the window, whose left
+ * or right side goes out with a line moved by `moved`, and both with the room above. */
+int openrac_ui_glyph_outside(const int corners[4], int moved);
+
 /* The state the 2D layer is drawn with now. */
 const openrac_ui_state* openrac_ui_state_now(void);
 

@@ -54,6 +54,7 @@
 #include <string.h>
 
 #include "../../common/lib/ui_quad.h"
+#include "../../common/lib/ui_state.h"
 #include "effect_state.h"
 #include "exec.h"
 #include "game_protos.h"
@@ -185,11 +186,7 @@ static int glyph_outside(int x0, int y0, int x1, int y1) {
         return 0;
     }
 
-    const int moved = (int)(text_shift * 16.0f);
-    const int left = 0x7000 + (moved < 0 ? moved : 0);
-    const int right = 0x9000 + (moved > 0 ? moved : 0);
-
-    return x0 > right || x1 < left || y0 > 0x9000 || y1 < 0x7000;
+    return openrac_ui_glyph_outside((const int[4]){x0, y0, x1, y1}, (int)(text_shift * 16.0f));
 }
 
 /* A glyph's screen corners as the font's builders work them out: the left and top edges at

@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../../common/lib/ui_state.h"
 #include "mp_card.h"
 #include "mp_chat_feed.h"
 #include "mp_hud_panel.h"
@@ -197,7 +198,8 @@ static float card_badges(
     if (*marks.label) {
         used += hud_label(v, marks.label, x + used, y, label_width, size / 24, ink, 0);
     }
-    return used + 2;
+    /* The pictures fill their cells: keep the text clear of the last one. */
+    return used + 2 + size * 0.25f;
 }
 
 /* Place the accent over the actual kerned glyph. FontPrint can narrow long lines in x only. */
@@ -1054,7 +1056,7 @@ static float feed_bottom(const View* v) {
     return y;
 }
 
-void mp_chat_view(int local, const MpHud* game) {
+static void draw_view(int local, const MpHud* game) {
     struct openrac_match_hud* hud = &openrac_online.hud;
     if ((unsigned)local >= 2 || !openrac_online.active || !openrac_online.match) {
         return;
@@ -1066,6 +1068,7 @@ void mp_chat_view(int local, const MpHud* game) {
         return;
     }
     v.side = mp_hud_side(v.w);
+    openrac_ui_room(v.side);
     Rac3SplitCanvas split;
     hud->views = v.views = rac3_split_canvas(&split) ? 2 : 1;
     rac3_ui_screen(&v.screen_w, &v.screen_h);
@@ -1136,4 +1139,9 @@ void mp_chat_view(int local, const MpHud* game) {
         }
     }
     game->font(saved);
+}
+
+void mp_chat_view(int local, const MpHud* game) {
+    draw_view(local, game);
+    openrac_ui_room(0);
 }

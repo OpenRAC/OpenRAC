@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../../common/lib/ui_state.h"
 #include "mp_hud_panel.h"
 #include "mp_ping.h"
 #include "mp_text.h"
@@ -558,6 +559,8 @@ void mp_ping_draw(
     const int saved = GREF(int, PING_FONT);
     int labels = 0;
 
+    openrac_ui_room(camera->out);
+
     /* Hiding markers leaves the ping wheel and touch control available. */
     const int count = openrac_game_option("game_ping_markers", 1) ? PING_SLOTS * PING_LIMIT : 0;
     for (int i = 0; i < count; i++) {
@@ -602,4 +605,5 @@ void mp_ping_draw(
     if (labels) {
         game->font(saved);
     }
+    openrac_ui_room(0);
 }
