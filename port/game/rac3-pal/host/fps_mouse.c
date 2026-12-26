@@ -18,6 +18,7 @@
 #include "exec.h"
 #include "game_protos.h"
 #include "mouse_cameras.h"
+#include "mp_bot.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "rac3_version.h"
@@ -44,6 +45,11 @@ void func_L01_00413138(gaddr fps, gaddr pad, gaddr pos, gaddr target, gaddr up, 
 }
 
 int openrac_rac3_mp_steer(uint32_t body, int mode) {
+    /* A bot looks where it wants, and has no mouse. */
+    if (mp_bot_steer(body)) {
+        return 1;
+    }
+
     /* Third person orbits the player, the other modes look as first person does. */
     return s_fps_mouse != NULL ? s_fps_mouse(body, mode == 0) : 0;
 }

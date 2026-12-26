@@ -750,9 +750,11 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(rac3_mp_netcore_test PRIVATE game/common/lib/social.c
     game/rac3-pal/host/mp_front_records.c tests/rac3_mp_records_test.c
     game/rac3-pal/host/mp_front_settings.c tests/rac3_mp_settings_test.c
+    game/rac3-pal/host/mp_bot_host.c game/rac3-pal/host/mp_bot_link.c tests/rac3_mp_bots_test.c
     game/rac3-pal/host/mp_known.c game/rac3-pal/host/mp_rules.c game/rac3-pal/host/mp_status.c)
   openrac_add_test_run(rac3_mp_records rac3_mp_netcore records)
   openrac_add_test_run(rac3_mp_settings rac3_mp_netcore settings)
+  openrac_add_test_run(rac3_mp_bots rac3_mp_netcore bots)
   openrac_add_c_test(rac3_mp_hits NO_STRICT_ALIASING MATH
     INCLUDES tests/rac3_host game/rac3-pal/host game/common/include runtime/include . ../sdk/include)
   # The maps' fixes on guest memory: the game functions no check reaches are stripped.
@@ -773,6 +775,10 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 openrac_add_c_test(rac3_mp_playback NO_STRICT_ALIASING MATH
   SOURCES tests/rac3_mp_playback_test.c game/rac3-pal/host/mp_timeline.c
+  INCLUDES tests/rac3_host game/rac3-pal/host game/common/include runtime/include)
+# The bots' ways over a small map of the test's own.
+openrac_add_c_test(rac3_mp_bot_nav NO_STRICT_ALIASING MATH
+  SOURCES tests/rac3_mp_bot_nav_test.c game/rac3-pal/host/mp_bot_nav.c
   INCLUDES tests/rac3_host game/rac3-pal/host game/common/include runtime/include)
 openrac_add_c_test(rac3_mp_known INCLUDES game/rac3-pal/host game/common/include runtime/include)
 openrac_add_c_test(rac3_mp_text SOURCES tests/rac3_mp_text_test.c game/rac3-pal/host/mp_text.c

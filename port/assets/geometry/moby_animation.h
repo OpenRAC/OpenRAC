@@ -263,6 +263,8 @@ struct PoseLayer {
 // (+0x68 / +0x6c, +0x54): key A, key B (read only when t is not 0), t, and
 // whether A and B are consecutive keys of one sequence (a plain lerp, no
 // normalisation). Identity for every joint when a key it needs is missing.
+// `wanted`, when not empty, has a byte per joint: only joints with a nonzero one, and the joints
+// they hang from, are evaluated, and the others come out as the identity.
 std::vector<JointMatrix> evaluate_keys(
     const MobyAnimClass& anim,
     const MobyFrame* a,
@@ -270,7 +272,8 @@ std::vector<JointMatrix> evaluate_keys(
     f32 t,
     bool plain,
     std::span<const JointModifier> mods = {},
-    std::span<const PoseLayer> layers = {}
+    std::span<const PoseLayer> layers = {},
+    std::span<const u8> wanted = {}
 );
 
 // The blend snapshot (0x20ede8 / PAL func_0020FC38 with flags 0x300, after ReRAC's moby_anim.rs

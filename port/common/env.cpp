@@ -401,6 +401,13 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::Rac3Backdrop, "OPENRAC_RAC3_BACKDROP",
      Kind::Text, Truth::NotAFlag, "off",
      "Pin the online menu camera to LEVEL:SECONDS for a repeatable picture"},
+    {Var::Rac3Bot, "OPENRAC_RAC3_BOT",
+     Kind::Text, Truth::NotAFlag, "off",
+     "This game is a bot of an online room (Up Your Arsenal). A player's game sets it for the copies "
+     "it starts"},
+    {Var::Rac3Bots, "OPENRAC_RAC3_BOTS",
+     Kind::Text, Truth::NotAFlag, "off",
+     "The bots a hosted online room gets, for tests (Up Your Arsenal)"},
     {Var::Rac3Chains, "OPENRAC_RAC3_CHAINS",
      Kind::Integer, Truth::NotAFlag, "off",
      "Up Your Arsenal: the VIF codes of the first N display lists sent, on stderr"},

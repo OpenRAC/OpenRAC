@@ -131,4 +131,8 @@ void until(Clock::time_point deadline) {
     sampler::leave_out(false);
 }
 
+void nap_until(Clock::time_point deadline) {
+    sleep_until(deadline);
+}
+
 }  // namespace openrac::precise_wait

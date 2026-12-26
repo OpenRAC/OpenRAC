@@ -26,6 +26,7 @@ int mp_city_measuring(void);
 #define MP_HIDDEN 8
 #define MP_TRUSTED 16
 #define MP_SUITS 32
+#define MP_OPEN_MATCH 64 /* Its running match takes this console's players (mp_late.h). */
 #define MP_PASSWORD_BYTES 32
 #define MP_POLICY_KEYS 64
 
@@ -50,7 +51,7 @@ static inline size_t mp_listing_read(mp_listing* out, const uint8_t* data, size_
     const int len = data[13] << 8 | data[14];
     const size_t n = len == 0xFFFF ? 0 : (size_t)len;
 
-    if ((n && n != 64) || size < 15 + n || (data[4] & ~63) || data[5] > 1 || data[6] > 24
+    if ((n && n != 64) || size < 15 + n || (data[4] & ~127) || data[5] > 1 || data[6] > 24
         || !data[7] || data[7] > 31 || !data[8] || data[8] > 63) {
         return 0;
     }
@@ -162,6 +163,7 @@ enum {
     MP_FILTER_LOCKED,
     MP_FILTER_FULL,
     MP_FILTER_AVAILABLE,
+    MP_FILTER_LATE = MP_FILTER_AVAILABLE, /* The host's row here: players join a running match. */
     MP_FILTER_COUNT
 };
 

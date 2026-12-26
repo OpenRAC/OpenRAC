@@ -99,6 +99,9 @@ void openrac_sound_render(int16_t* interleaved, size_t frames);
 /* While held (the port's menu holds the game), the sounds and the streams stop where they are and
  * the mix is silence: no voice, envelope or stream moves on, so they stay in step with the game. */
 void openrac_sound_hold(int held);
+/* Nobody hears this program: its banks load without their samples and nothing plays. Called before the
+ * first of them. */
+void openrac_sound_silent(void);
 /* The game ran a tick. While no tick has come for a while (a level or a scene loading, any long
  * hitch), the mix is held as openrac_sound_hold holds it, so the sound waits for the picture and
  * stays in step with it. Before the first tick nothing is held. */

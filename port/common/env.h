@@ -176,6 +176,8 @@ enum class Var : std::uint16_t {
     PvsOff,
     Rac2DeathTrace,
     Rac3Backdrop,
+    Rac3Bot,
+    Rac3Bots,
     Rac3Chains,
     Rac3FlightLog,
     Rac3FrontDemo,

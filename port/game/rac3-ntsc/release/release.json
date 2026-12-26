@@ -1410,6 +1410,14 @@
       "is": "0025F840",
       "why": "coll_line hit record, between the verified +0x100 pairs at 0025F580 and 00268F00"
     },
+    "L39:0024BC30": {
+      "is": "0024BD30",
+      "why": "a level's death height, between the verified +0x100 pairs at 0024BA08 and 0024BD00"
+    },
+    "L39:0024C000": {
+      "is": "0024C100",
+      "why": "weapon box list, between the verified +0x100 pairs at 0024BF90 and 0024C188"
+    },
     "L39:0024BF5C": {
       "is": "0024C05C",
       "why": "moby pool bounds, between the verified +0x100 pairs at 0024BD04 and 0024BF90"

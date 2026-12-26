@@ -16,6 +16,7 @@
 #include "exec.h"
 #include "mp/game_protos.h"
 #include "mp_backdrop.h"
+#include "mp_bot.h"
 #include "mp_front_live.h"
 #include "mp_front_local.h"
 #include "mp_front_parts.h"
@@ -620,6 +621,12 @@ void rac3_front_draw_loading(void) {
 
     g_loading = 1;
     g_shown = 0;
+
+    /* Nobody waits in front of a bot's loading screen. */
+    if (mp_bot()) {
+        return;
+    }
+
     g_state.stage = OPENRAC_FRONT_STAGE_LOADING;
     rac3_front_fill_loading(&g_state);
     rac3_front_shapes_kept(1);
@@ -646,6 +653,13 @@ int rac3_front_draw(void) {
         g_shown = 0;
         rac3_front_opened(0);
         return 0;
+    }
+
+    /* A bot has the menus' state and no picture of them. */
+    if (mp_bot()) {
+        g_shown = 1;
+        rac3_front_opened(1);
+        return 1;
     }
 
     if (!g_shown) {

@@ -26,6 +26,7 @@
 #include <string.h>
 
 #include "exec.h"
+#include "mp_bot.h"
 #include "openrac/game_host.h"
 #include "openrac/game_lib.h"
 #include "openrac/guest.h"
@@ -145,6 +146,14 @@ int func_0013ADA8(void) {
         }
 
         reload_boot_program();
+    }
+
+    /* A bot has nothing to do in the main menu: its game is the multiplayer executable alone. */
+    if (mp_bot()) {
+        mp_bot_install();
+        rac3_exec_set_program(RAC3_EXEC_MULTIPLAYER);
+        rac3_mp_run();
+        return 0;
     }
 
     func_00124B90();  /* _InitSys */

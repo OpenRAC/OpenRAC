@@ -31,6 +31,7 @@
 #include "common/precise_wait.h"
 #include "common/stats.h"
 #include "mods.h"
+#include "openrac/game_copy.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/memory.h"
@@ -843,7 +844,12 @@ void wait_for_next_tick() {
         wait.emplace("wait", profiling::ZoneColour::Idle);
     }
 
-    precise_wait::until(g_next_frame);
+    // Exact pictures are only for somebody who looks at them.
+    if (openrac_game_naps != 0) {
+        precise_wait::nap_until(g_next_frame);
+    } else {
+        precise_wait::until(g_next_frame);
+    }
 }
 
 #ifdef OPENRAC_FRONTEND
@@ -890,7 +896,7 @@ bool run_debug_switches(std::chrono::steady_clock::time_point now) {
     log_hitch(switches.hitch, now);
     log_fps(switches.fps, now);
 
-    return switches.uncapped;
+    return switches.uncapped || openrac_game_runs_ahead != 0;
 }
 
 // Tells the stats the game's code goes on when end_game_tick returns, however it returns.

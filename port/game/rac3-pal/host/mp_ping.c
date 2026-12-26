@@ -268,6 +268,11 @@ static const rac3_coll_line_fn ping_lines[56] = {
 #include "mp_maps.h"
 };
 
+rac3_coll_line_fn mp_ping_line(int map) {
+    return map >= 0 && map < (int)(sizeof ping_lines / sizeof ping_lines[0]) ? ping_lines[map]
+                                                                             : NULL;
+}
+
 /* func_L39_00588CE0 runs this after simulation and the retail reticle pass,
  * before changing the camera, scissor or player. No callback runs inside a ray. */
 void mp_ping_view(int map, int local, const MpHud* hud) {

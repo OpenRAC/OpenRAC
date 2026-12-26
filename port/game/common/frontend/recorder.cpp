@@ -19,6 +19,7 @@
 #include "game/common/frontend/effect_material.h"
 #include "game/common/frontend/list_stream.h"
 #include "game/common/frontend/state.h"
+#include "openrac/game_copy.h"
 #include "openrac/game_host.h"
 #include "polaris/assets/textures/texture.h"
 #include "polaris/assets/textures/texture_pool.h"
@@ -167,21 +168,21 @@ void end() {
 
 void list_begin(gaddr root) {
     // Only an actual producer reset retires a buffer; empty window ticks must not do so.
-    if (g) {
+    if (g && openrac_game_unseen == 0) {
         g->recorder.begin_list(root);
     }
 }
 
 void anchor(gaddr list_cursor) {
-    // With no window open there is no recording to add to.
-    if (g) {
+    // With no window open, or nobody to see it, there is no recording to add to.
+    if (g && openrac_game_unseen == 0) {
         g->recorder.set_anchor(list_cursor);
     }
 }
 
 void world(unsigned layers) {
-    // With no window open there is no recording to add to.
-    if (g) {
+    // With no window open, or nobody to see it, there is no recording to add to.
+    if (g && openrac_game_unseen == 0) {
         renderer::FrameCommand c;
 
         c.op = renderer::FrameOp::World;
@@ -191,8 +192,8 @@ void world(unsigned layers) {
 }
 
 void world_mobys() {
-    // With no window open there is no recording to add to.
-    if (g) {
+    // With no window open, or nobody to see it, there is no recording to add to.
+    if (g && openrac_game_unseen == 0) {
         renderer::FrameCommand c;
 
         c.op = renderer::FrameOp::WorldMobys;
@@ -204,6 +205,11 @@ bool mobys(std::span<const std::uint8_t> ram, gaddr list, int count) {
     // No window, or a count the command's 16 bits cannot hold.
     if (!g || count <= 0 || count > 0xFFFF) {
         return false;
+    }
+
+    // Nobody sees the picture: the game's draw is taken and dropped.
+    if (openrac_game_unseen != 0) {
+        return true;
     }
 
     mobys_drawn(ram, list, count);
@@ -221,6 +227,11 @@ bool ui_item(std::span<const std::uint8_t> ram, const openrac_game_ui_item& item
     // The game sends its own packets instead, or no window is open.
     if (!native()) {
         return false;
+    }
+
+    // Nobody sees the picture: the game's draw is taken and dropped.
+    if (openrac_game_unseen != 0) {
+        return true;
     }
 
     renderer::UiItem out;
@@ -289,6 +300,11 @@ bool ui_quad(const openrac_game_ui_rect& quad) {
         return false;
     }
 
+    // Nobody sees the picture: the game's draw is taken and dropped.
+    if (openrac_game_unseen != 0) {
+        return true;
+    }
+
     auto& quads = g->recorder.open().ui_quads;
 
     quads.push_back(ui_quad_record(quad));
@@ -329,6 +345,11 @@ bool texture(std::span<const std::uint8_t> ram, const openrac_frame_texture_desc
         return false;
     }
 
+    // Nobody sees the picture: the game's draw is taken and dropped.
+    if (openrac_game_unseen != 0) {
+        return true;
+    }
+
     const std::size_t bytes = std::size_t{1} << (d.width_log2 + d.height_log2);
 
     // Both parts have to be whole in the game's memory.
@@ -362,6 +383,11 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
     if (!native() || !g_resolver || d.count < 3 || d.count > OPENRAC_STRIP_MOST_VERTICES
         || d.position == nullptr || d.st == nullptr || d.rgba == nullptr) {
         return false;
+    }
+
+    // Nobody sees the picture: the game's draw is taken and dropped.
+    if (openrac_game_unseen != 0) {
+        return true;
     }
 
     const bool untextured = (d.material.flags & OPENRAC_MATERIAL_UNTEXTURED) != 0;

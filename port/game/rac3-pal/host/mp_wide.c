@@ -1681,6 +1681,12 @@ gaddr rac3_mp_wide_results(uint32_t offset, int slot) {
     return RESULTS + offset;
 }
 
+gaddr rac3_mp_wide_mode(void) {
+    const int row = program_row();
+
+    return row < 0 ? 0 : wide_program[row].mode;
+}
+
 /* The game-mode struct's array at `offset` (+0x18 kills and deaths, +0x38/+0x48/+0x50 the modes'
  * columns, +0x198 suicides), slots `first` to `first + count - 1`, copied out (`out`) or in. The
  * channel 5 end-of-match message carries slots 0-7 of these; the port's companion the others. */

@@ -39,6 +39,7 @@
 #include <stdint.h>
 
 #include "game_protos.h"
+#include "mp_bot.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "rac3_screen.h"
@@ -162,6 +163,11 @@ static void run_callbacks(void) {
 /* Runs the draw callback list of the runner at `runner` in the loaded program, its view opened as
  * wide as the picture (fix_wide_liquids). */
 static void run_list(gaddr runner, int multiplayer) {
+    /* The callbacks only draw, and nobody looks at a bot's picture. */
+    if (multiplayer && mp_bot()) {
+        return;
+    }
+
     const gaddr outer = g_runner;
     float taller;
     const float wider = wide_wider_for(&g_fix_liquids, "fix_wide_liquids", &taller);

@@ -10,6 +10,7 @@
  * (`server_clock`). Takes no part in what a packet means: mp_packets.c dispatches them. The game
  * never sees these links: the Medius and DME stand-ins (mp_lobby.c, mp_dme.c) write to them. */
 
+#include "mp_bot.h"
 #include "mp_custom_map.h"
 #include "mp_fairplay.h"
 #include "mp_net_internal.h"
@@ -696,7 +697,7 @@ int mp_net_link_open(net_link* l, const char* host, const char* port, const char
         | (l == &srv ? EXT_SECURE_UDP | EXT_VOICE | EXT_RELAY_STATE | EXT_PING | EXT_FAIRPLAY
                            | EXT_NOTICES | EXT_ROOMS | EXT_INVITES | EXT_ADMIN | EXT_SCORE_PING
                            | EXT_MODERATOR | EXT_VOICE_MUTE | EXT_QUICK_MATCH | EXT_STATE_REPEAT
-                           | EXT_MAPS
+                           | EXT_MAPS | EXT_LATE_JOIN | EXT_BOTS
                      : 0);
     const int flags = (l == &srv ? CLIENT_RESUMES : 0) | CLIENT_SLOTS | CLIENT_KEEPS_ALIVE
                       | CLIENT_KEYS | CLIENT_INTEGRITY | CLIENT_POLICY | CLIENT_CHAT
@@ -710,6 +711,11 @@ int mp_net_link_open(net_link* l, const char* host, const char* port, const char
             flags,
             extensions
         );
+    }
+
+    /* Another server may have no bots; a link that comes back is to the same one. */
+    if (l == &srv && !mp_resume_active()) {
+        mp_bots_forget();
     }
 
     tx = l;

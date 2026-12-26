@@ -34,6 +34,7 @@ static void* test_addr(gaddr address) {
 #undef G
 #define G(a) test_addr((gaddr)(a))
 #include "../game/rac3-pal/host/mp_ping_hud.c"
+#include "../game/rac3-pal/host/mp_ray.c"
 
 gaddr openrac_guest_frame(uint32_t size) {
     openrac_guest_sp -= size;
@@ -117,7 +118,7 @@ static int overwrite(int from, int to, int flags, int moby, int damage) {
     CHECK(flags == 0x82 && moby == 37 && !damage);
     CHECK(from % 16 == 0 && to == from + 16 && GREF(float, from + 12) == 1);
     CHECK(GREF(float, from) == 512 && GREF(float, to) < 1024 && GREF(float, to) > 1023);
-    const gaddr hit = OPENRAC_LDATA(39, PING_HIT);
+    const gaddr hit = OPENRAC_LDATA(39, LINE_HIT);
     memset(G(hit), 0xAB, 128);
     memcpy(G(hit + 0x20), hit_point, sizeof hit_point);
     memset(G(CACHE), 0xBC, 0x4000);
@@ -132,8 +133,8 @@ static int overwrite(int from, int to, int flags, int moby, int damage) {
 }
 
 static void trace_test(PingCamera camera) {
-    const gaddr hit = OPENRAC_LDATA(39, PING_HIT);
-    const gaddr pool = OPENRAC_LDATA(39, PING_MOBYS);
+    const gaddr hit = OPENRAC_LDATA(39, LINE_HIT);
+    const gaddr pool = OPENRAC_LDATA(39, MOBY_TABLE);
     GREF(gaddr, hit) = 0x1000;
     GREF(gaddr, hit + 4) = CACHE;
     GREF(gaddr, hit + 8) = TAGS;

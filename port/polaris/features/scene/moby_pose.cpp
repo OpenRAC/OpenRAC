@@ -406,9 +406,14 @@ std::vector<std::uint8_t> unpack(
 
 // Returns the joint matrices of the moby at `moby`: the palette (each pose times its inverse bind
 // matrix) when `bind`, else the pose matrices alone. `keys`, when given, poses it in place of its
-// own keys and blend. Empty when the moby cannot be posed.
+// own keys and blend. `wanted`, when not empty, marks the joints the caller reads. Empty when the
+// moby cannot be posed.
 std::vector<rac1::JointMatrix> evaluate_moby(
-    std::span<const std::uint8_t> ram, std::uint32_t moby, bool bind, const AnimKeys* keys
+    std::span<const std::uint8_t> ram,
+    std::uint32_t moby,
+    bool bind,
+    const AnimKeys* keys,
+    std::span<const std::uint8_t> wanted = {}
 );
 
 // Returns the largest turn between the rotations of keys `ka` and `kb`, joint by joint over
@@ -540,9 +545,9 @@ std::vector<rac1::JointMatrix> moby_palette(
 }
 
 std::vector<rac1::JointMatrix> moby_pose_matrices(
-    std::span<const std::uint8_t> ram, std::uint32_t moby
+    std::span<const std::uint8_t> ram, std::uint32_t moby, std::span<const std::uint8_t> wanted
 ) {
-    return evaluate_moby(ram, moby, false, nullptr);
+    return evaluate_moby(ram, moby, false, nullptr, wanted);
 }
 
 std::vector<rac1::JointMatrix> moby_pose_matrices(
@@ -941,7 +946,11 @@ bool pose_finite(const std::vector<rac1::JointMatrix>& pose) {
 }
 
 std::vector<rac1::JointMatrix> evaluate_moby(
-    std::span<const std::uint8_t> ram, std::uint32_t moby, bool bind, const AnimKeys* keys
+    std::span<const std::uint8_t> ram,
+    std::uint32_t moby,
+    bool bind,
+    const AnimKeys* keys,
+    std::span<const std::uint8_t> wanted
 ) {
     const auto cls = at<std::uint32_t>(ram, moby + 0x24);
 
@@ -977,7 +986,7 @@ std::vector<rac1::JointMatrix> evaluate_moby(
 
     add_extra_modifiers(moby, mods);
     std::vector<rac1::JointMatrix> pose = rac1::evaluate_keys(
-        anim, &*key.a, key.b ? &*key.b : nullptr, key.t, key.plain, mods, layers
+        anim, &*key.a, key.b ? &*key.b : nullptr, key.t, key.plain, mods, layers, wanted
     );
 
     // A joint the console would have sent to infinity or NaN (whatever its data held): the moby is

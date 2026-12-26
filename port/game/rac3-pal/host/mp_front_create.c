@@ -7,6 +7,7 @@
  * ADVANCED OPTIONS pages' (func_L39_0069A630, func_L39_0069AEF0, screens 12 and 13); the PLAYERS
  * page adds the rules the server checks (mp_filters.c). */
 
+#include "mp_bot.h"
 #include "mp_custom_map.h"
 #include "mp_front.h"
 #include "mp_front_live.h"
@@ -108,6 +109,8 @@ enum {
     NEW_ARMED,
     NEW_AMMO,
     NEW_BOOTS,
+    NEW_BOTS,
+    NEW_BOT_SKILL,
     NEW_WEAPON = 40,
     NEW_HOST_RULE = 60,
     NEW_HEADING = 100,
@@ -121,6 +124,7 @@ static struct {
     int map, mode, time, kills, captures, style;
     int custom; /* the server's own map over `map`, 0 for none */
     int teams, most, seats;
+    int bots, bot_skill;
     int vehicles, nodes, bases, names, armed, ammo, boots;
     int weapons[WEAPONS];
 } g_new;
@@ -204,6 +208,8 @@ static const struct {
     {"game_new_armed", &g_new.armed, 0, 1, 1},
     {"game_new_ammo", &g_new.ammo, 0, 1, 1},
     {"game_new_boots", &g_new.boots, 0, 1, 1},
+    {"game_new_bots", &g_new.bots, 0, MP_BOTS_MOST, 1},
+    {"game_new_bot_skill", &g_new.bot_skill, MP_BOT_NORMAL, MP_BOT_SKILLS - 1, 1},
 };
 
 /* The weapons are kept as one number, a bit for each. */
@@ -213,7 +219,6 @@ static const struct {
 /* Returns the weapons the game has, a bit for each. */
 static int weapon_bits(void) {
     int bits = 0;
-
     for (int n = 0; n < WEAPONS; n++) {
         bits |= g_new.weapons[n] ? 1 << n : 0;
     }
@@ -299,6 +304,23 @@ static int most_players(void) {
     return most >= 2 ? most : 8;
 }
 
+/* Returns the most bots that fit into the game beside this console's players, 0 for none here. */
+static int most_bots(void) {
+    /* The server has to know them, and the system has to start other copies of the game. */
+    if (rac3_front_local() || mp_bots_offered() == 0 || !mp_bots_possible()) {
+        return 0;
+    }
+
+    const int fit = g_new.most - g_new.seats;
+
+    return fit < mp_bots_offered() ? fit : mp_bots_offered();
+}
+
+/* Returns how many bots come: those wanted, as far as they fit. */
+static int bots_coming(void) {
+    return g_new.bots < most_bots() ? g_new.bots : most_bots();
+}
+
 /* ---- The list of options ---- */
 
 static openrac_front_option g_options[64];
@@ -345,6 +367,42 @@ static void set_limit(openrac_front_option* option, int limit, int none_text) {
     } else {
         snprintf(option->value, sizeof option->value, "%d", limit);
     }
+}
+
+/* The players that the computer plays. */
+static void list_bots(void) {
+    static const char* const SKILLS[MP_BOT_SKILLS] = {"bots|Easy", "bots|Normal", "bots|Hard"};
+    static const char* const SKILL_HELP[MP_BOT_SKILLS] = {
+        "They aim badly and see you late.",
+        "They play as most people do.",
+        "They dodge, hide and use every trick.",
+    };
+
+    if (most_bots() == 0) {
+        return;
+    }
+
+    openrac_front_option* option =
+        add(NEW_BOTS,
+            OPENRAC_FRONT_OPTION_CHOICE,
+            PAGE_RULES,
+            openrac_say("Bots"),
+            openrac_say("Players the computer plays. They leave when a player needs the place."));
+
+    snprintf(option->value, sizeof option->value, "%d", bots_coming());
+
+    /* Without bots there is no skill to choose. */
+    if (bots_coming() == 0) {
+        return;
+    }
+
+    option =
+        add(NEW_BOT_SKILL,
+            OPENRAC_FRONT_OPTION_CHOICE,
+            PAGE_RULES,
+            openrac_say("Bot skill"),
+            openrac_say(SKILL_HELP[g_new.bot_skill]));
+    rac3_front_copy(option->value, sizeof option->value, openrac_say(SKILLS[g_new.bot_skill]));
 }
 
 static void list_rules(void) {
@@ -467,6 +525,7 @@ static void list_room(void) {
             openrac_say("Players on this screen"),
             seats_help());
     snprintf(option->value, sizeof option->value, "%d", g_new.seats);
+    list_bots();
     option =
         add(NEW_PASSWORD,
             OPENRAC_FRONT_OPTION_SECRET,
@@ -752,6 +811,12 @@ void rac3_front_create_step(int id, int by) {
         case NEW_SEATS:
             rac3_front_seats_step();
             break;
+        case NEW_BOTS:
+            g_new.bots = step_round(bots_coming(), by, most_bots() + 1);
+            break;
+        case NEW_BOT_SKILL:
+            g_new.bot_skill = step_round(g_new.bot_skill, by, MP_BOT_SKILLS);
+            break;
         case NEW_VEHICLES:
             g_new.vehicles = by;
             break;
@@ -1023,6 +1088,8 @@ int rac3_front_create(void) {
     const mp_custom_map* own = own_map();
 
     mp_custom_choose(own != NULL ? own->number : 0);
+
+    mp_bots_want(bots_coming(), (enum mp_bot_skill)g_new.bot_skill);
 
     /* The server is told how many seats this console fills. */
     mp_net_create_seats(g_new.seats);

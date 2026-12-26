@@ -8,6 +8,7 @@
 
 #include <string.h>
 
+#include "mp_bot_link.h"
 #include "mp_net_internal.h"
 
 #define REPEAT_PACKETS 32 /* Half a second of two local players and their events. */
@@ -268,8 +269,8 @@ size_t mp_repeat_open(const uint8_t* body, size_t length, int64_t now) {
     const unsigned acks = body[4];
     const size_t first = BUNDLE_HEADER + (size_t)acks * ACK_BYTES;
 
-    /* A bundle always has a packet after its acks. */
-    if (acks > BUNDLE_ACKS || first >= length) {
+    /* Acks alone are for the movement of this console's bots. */
+    if (acks > BUNDLE_ACKS || first > length || (first == length && !acks)) {
         return 0;
     }
 
@@ -285,12 +286,14 @@ size_t mp_repeat_open(const uint8_t* body, size_t length, int64_t now) {
         return 0;
     }
 
-    /* The server confirms this console's own packets under source 0. */
+    /* The server confirms this console's own packets under source 0, its bots' under theirs. */
     for (unsigned i = 0; i < acks; i++) {
         const uint8_t* ack = body + BUNDLE_HEADER + i * ACK_BYTES;
 
         if (!word_at(ack)) {
             mp_repeat_confirm(word_at(ack + 4), word_at(ack + 8), now);
+        } else {
+            mp_bot_link_confirm((int32_t)word_at(ack), word_at(ack + 4), word_at(ack + 8));
         }
     }
 

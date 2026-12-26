@@ -70,6 +70,7 @@
 #include "game/common/lib/strip_state.h"
 #include "game_protos.h"
 #include "openrac/frame.h"
+#include "openrac/game_copy.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "rac3_screen.h"
@@ -329,9 +330,47 @@ static uint8_t colour_byte(float v) {
     return (uint8_t)(v <= 0.0f ? 0.0f : v >= 255.0f ? 255.0f : v + 0.5f);
 }
 
-/* Works out the grid point at (x, y) on `row`: its height, the surface's ST and colour, and the
- * reflection's ST. */
-static void point_at(const Plane* p, const Row* row, float x, float y, Point* out) {
+/* Where each wave is at one point of a row, and how far it goes on to the next point. Along a row a
+ * wave's angle grows by the same step, so each point's sine and cosine follow from those before it
+ * by one rotation. */
+typedef struct Swell {
+    float sine[WAVES], cosine[WAVES];
+    float step_sine[WAVES], step_cosine[WAVES];
+} Swell;
+
+/* Fills `swell` for the row that starts at (x, y) and goes on by `step`. */
+static void swell_begin(const Plane* p, float x, float y, Vec3 step, Swell* swell) {
+    memset(swell, 0, sizeof *swell);
+
+    /* Each wave of the level. */
+    for (int i = 0; i < p->wave_count; ++i) {
+        const Wave* w = &p->waves[i];
+        const float theta = w->kx * x + w->ky * y + w->speed * p->time + w->phase;
+        const float turn = w->kx * step.x + w->ky * step.y;
+
+        swell->sine[i] = sinf(theta);
+        swell->cosine[i] = cosf(theta);
+        swell->step_sine[i] = sinf(turn);
+        swell->step_cosine[i] = cosf(turn);
+    }
+}
+
+/* Takes `swell` to the row's next point. */
+static void swell_next(Swell* swell) {
+    /* All eight at once: a wave that is not there stays at 0. */
+    for (int i = 0; i < WAVES; ++i) {
+        const float sine = swell->sine[i], cosine = swell->cosine[i];
+
+        swell->sine[i] = sine * swell->step_cosine[i] + cosine * swell->step_sine[i];
+        swell->cosine[i] = cosine * swell->step_cosine[i] - sine * swell->step_sine[i];
+    }
+}
+
+/* Works out the grid point at (x, y) on `row`, where the waves are at `swell`: its height, the
+ * surface's ST and colour, and the reflection's ST. */
+static void point_at(
+    const Plane* p, const Row* row, const Swell* swell, float x, float y, Point* out
+) {
     float h = 0.0f, gx = 0.0f, gy = 0.0f;
 
     /* Sum the waves' heights and slopes at this place in the world. */
@@ -344,11 +383,10 @@ static void point_at(const Plane* p, const Row* row, float x, float y, Point* ou
         }
 
         const Wave* w = &p->waves[i];
-        const float theta = w->kx * x + w->ky * y + w->speed * p->time + w->phase;
         const float a = w->amplitude * keep;
 
-        h += a * sinf(theta);
-        const float c = a * cosf(theta);
+        h += a * swell->sine[i];
+        const float c = a * swell->cosine[i];
 
         gx += c * w->kx;
         gy += c * w->ky;
@@ -724,11 +762,17 @@ static void draw_water_plane(int moby) {
         const Vec3 base = add(p.centre, scale(row_step, rows[r].distance));
         const Vec3 step = scale(column_step, 1.0f + widen * rows[r].distance);
 
+        const Vec3 first = add(base, scale(step, (float)-SIDE));
+        Swell swell;
+
+        swell_begin(&p, first.x, first.y, step, &swell);
+
         /* From one end of the row to the other, the centre included. */
         for (int j = -SIDE; j <= SIDE; ++j) {
             const Vec3 at = add(base, scale(step, (float)j));
 
-            point_at(&p, &rows[r], at.x, at.y, &grid[r][j + SIDE]);
+            point_at(&p, &rows[r], &swell, at.x, at.y, &grid[r][j + SIDE]);
+            swell_next(&swell);
         }
     }
 
@@ -806,6 +850,7 @@ static void draw_water_plane(int moby) {
             /* The window took it with the world's liquids, or the game's routine draws it. */
             rac3_anchor_levels(s_map_copy != 0);
 
+            /* A strip that the window took is drawn already. */
             if (!openrac_strip_draw(&strip) && s_map_copy == 0) {
                 func_L01_00408AAC__game(STRIP, (int)positions, (int)colours, (int)uvs, 1);
             }
@@ -833,6 +878,11 @@ void func_L02_00310838(int moby) {
 /* The same callback on a multiplayer map (mp_maps.c), whose copy of it is at `copy`: ten of the
  * maps have the sea or a river round them. */
 void rac3_water_plane_map(int moby, gaddr copy) {
+    /* A bot's own game has no picture. */
+    if (openrac_game_unseen) {
+        return;
+    }
+
     s_map_copy = copy;
     draw_water_plane(moby);
     s_map_copy = 0;

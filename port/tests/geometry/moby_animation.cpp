@@ -396,6 +396,18 @@ void check_record_layers(const MobyAnimClass& c, const MobyFrame& a) {
     CHECK((evaluate_keys(c, &a, nullptr, 0.0f, true, {}, none) == plain));
 }
 
+// Checks that a joint evaluated without the ones nobody asked for is the same as with them all.
+void check_wanted_joints(const MobyAnimClass& c, const MobyFrame& a, const MobyFrame& b) {
+    const std::vector<JointMatrix> all = evaluate_keys(c, &a, &b, 0.5f, true);
+    const std::vector<u8> root{1, 0};
+    const std::vector<u8> child{0, 1};
+    const std::vector<JointMatrix> first = evaluate_keys(c, &a, &b, 0.5f, true, {}, {}, root);
+
+    CHECK(first[0] == all[0] && first[1] == kIdentityJoint && all[1] != kIdentityJoint);
+    // The parent comes along with its child.
+    CHECK((evaluate_keys(c, &a, &b, 0.5f, true, {}, {}, child) == all));
+}
+
 // The keys as a live moby points at them (+0x68 / +0x6c): read with parse_frame from where they
 // lie, then evaluated as MobyAnimEval takes them; the same palette as from the state.
 void keys_from_memory() {
@@ -438,6 +450,7 @@ void keys_from_memory() {
         (evaluate_keys(c, &a, nullptr, 0.5f, true) == std::vector<JointMatrix>(2, kIdentityJoint))
     );
     check_record_layers(c, a);
+    check_wanted_joints(c, a, b);
 }
 
 // The tests below pin today's behaviour of post_scale_list, advance, evaluate_keys and

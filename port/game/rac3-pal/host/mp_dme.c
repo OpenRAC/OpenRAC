@@ -10,13 +10,17 @@
  * Owns `dme`. The stand-ins below replace the game's DME functions (rac3-decomp src/mp_core/14*.c);
  * the net objects (DME's replicated state) are mp_netobj.c. */
 
+#include "mp_bot.h"
+#include "mp_bot_link.h"
 #include "mp_hits.h"
+#include "mp_late.h"
 #include "mp_net_internal.h"
 #include "mp_playback.h"
 #include "mp_repeat.h"
 #include "mp_replay.h"
 #include "mp_text.h"
 #include "mp_validate.h"
+#include "mp_world.h"
 #include "openrac/game_host.h"
 
 /* DmeConn's fields the game reads (protocol.md, "In-game"). */
@@ -393,6 +397,7 @@ void mp_net_dme_end(int error) {
     }
 
     mp_repeat_reset();
+    mp_bot_link_reset();
     rac3_mp_hits_reset();
 
     for (int i = 0; i < ROOM_MAX; i++) {
@@ -833,6 +838,7 @@ static void note_lost(struct state_window* window, const net_event* e, const uin
 /* The original kind-1 envelope has no reliability bit. Treat it conservatively. Backpressure
  * leaves the complete frame (including its length) at the head of the link's receive buffer. */
 static int enqueue(int packet, reader r, int udp) {
+    const reader whole = r;
     const int state = packet == PACKET_RELAY_STATE;
     const uint32_t generation = state ? (uint32_t)mp_net_rd_i32(&r) : 0;
     const uint32_t sequence = state ? (uint32_t)mp_net_rd_i32(&r) : 0;
@@ -905,6 +911,11 @@ static int enqueue(int packet, reader r, int udp) {
         if (fresh) {
             window->heard_ms = e->since;
             note_lost(window, e, r.p);
+
+            /* The bots here hear of the others' movement from this game alone. */
+            if (channel == CHANNEL_PLAYER_STATE_STREAM && !mp_bot_link_owns(from)) {
+                mp_bot_link_share(from, 0, whole.p, whole.n);
+            }
         }
 
         if (mp_net_log() && channel == CHANNEL_PLAYER_STATE_STREAM) {
@@ -1017,10 +1028,26 @@ static int enqueue_bundle(const uint8_t* body, size_t length) {
     return 1;
 }
 
+/* Queues a sample from a game on this machine. */
+static void enqueue_near(const uint8_t* sample, size_t length) {
+    if (!enqueue(PACKET_RELAY_STATE, (reader){sample, length}, 1)) {
+        mp_net_drop(srv.session, RELAY_TYPED, CHANNEL_PLAYER_STATE_STREAM, "state-capacity");
+    }
+}
+
 /* Only the game thread may resolve a session or invoke DME. Bound work per poll and
  * never let disposable samples consume the space reserved for a reliable head frame. */
 void mp_net_drain_state(void) {
     uint8_t bytes[STATE_BODY_MAX];
+
+    /* A bot has no datagrams of its own. */
+    if (mp_bot()) {
+        mp_bot_link_hear(enqueue_near);
+        return;
+    }
+
+    mp_bot_link_frame(enqueue_near);
+
     for (int i = 0; i < 256 && openrac_online.state_receive; i++) {
         unsigned dropped = 0;
         size_t n = openrac_online.state_receive(bytes, sizeof bytes, &dropped);
@@ -1069,6 +1096,7 @@ void mp_net_drop_queue(void) {
 
     dme.state_generation = 0;
     mp_repeat_reset();
+    mp_bot_link_reset();
 }
 
 /* Only admission prerequisites may pass a frame which the older server relayed before its
@@ -1149,7 +1177,7 @@ static int unit_ready(const net_event* e, gaddr handler) {
     return unit || op == 0 || op == 3;
 }
 
-/* Whether `e` counts in the match. A member who joined late is excluded: nothing of it does. One who
+/* Whether `e` counts in the match. Nothing of an excluded member does. One who
  * is only away sent it before its link broke, so what matters later counts, if the game knows the
  * member. */
 static int takes_part(const net_event* e, const member* m) {
@@ -1303,7 +1331,9 @@ static int unit_orphaned(const net_event* e) {
     if (unit_create_pending(uid) || unit_create_queued(e, uid)) {
         return 0;
     }
-    return unit_was_destroyed(uid) || mp_net_host_ms() - e->since > UNIT_CREATE_WAIT_MS;
+    /* A late player learns of every unit from the host, so nothing else brings this one. */
+    return unit_was_destroyed(uid) || mp_late_waiting()
+           || mp_net_host_ms() - e->since > UNIT_CREATE_WAIT_MS;
 }
 
 /* func_00198D98 records receipt even when the map cannot consume a sample. Hold gameplay
@@ -1329,6 +1359,8 @@ static int app_ready(const net_event* e) {
 /* func_0014CE48 saves the dispatcher result per transport. Use that result, not the
  * incidental return register of this translated void routine. */
 static void deliver_app(const net_event* e, int src) {
+    mp_world_note(e->bytes, e->len);
+
     /* func_00152FB8 copies only the wire bytes into D_001A27C8. The pad
      * decoder reads 0x98 bytes there even when the next sample is short. */
     if (e->channel == CHANNEL_PLAYER_STATE_STREAM) {
@@ -1404,6 +1436,23 @@ static void deliver_app(const net_event* e, int src) {
     }
 }
 
+void mp_net_dme_replay(int client, const uint8_t* bytes, size_t length) {
+    net_event* e = calloc(1, sizeof *e + length);
+
+    /* Without memory the message is lost, as any other then is. */
+    if (!e) {
+        return;
+    }
+
+    e->from = srv.session;
+    e->kind = RELAY_ROOM_PACKET;
+    e->channel = bytes[1];
+    e->len = length;
+    memcpy(e->bytes, bytes, length);
+    deliver_app(e, client);
+    free(e);
+}
+
 #define END_MESSAGE_BYTES 0x68 /* channel 5's message */
 #define END_MESSAGE_COMMAND 0x0C
 #define END_MESSAGE_SCORES 0x82
@@ -1457,16 +1506,52 @@ static int pair_scores(const net_event* e) {
     return 0;
 }
 
+/* The game's answer to a player who comes too late (seen in game code: net_handle_join_request). */
+#define JOIN_STARTED 4
+
+/* Answers a request to join a match that cannot take the player. The game's own answer to it is
+ * JOIN_STARTED (seen in game code: func_0019A6F8). */
+static void refuse_join(const net_event* e, const member* m) {
+    /* Only the host answers. */
+    if (room.host != srv.session || e->channel != CHANNEL_ROOM_JOIN_REQUEST) {
+        return;
+    }
+
+    const uint8_t answer[] = {2, CHANNEL_ROOM_JOIN_ANSWER, JOIN_STARTED, 0, 0, 0};
+
+    rac3_mp_net_room_send(m->id, RELAY_ROOM_PACKET, answer, sizeof answer);
+}
+
+/* Hands a room packet to the game. */
+static void deliver_room_packet(net_event* e, const member* m) {
+    /* The port's own channel has no handler in the game. */
+    if (e->channel == CHANNEL_HIT_CLAIM) {
+        rac3_mp_hits_receive(e->bytes + 2, e->len - 2);
+        return;
+    }
+
+    /* The game's host refuses everybody once the match runs, so the port opens it for the call. */
+    if (e->channel == CHANNEL_ROOM_JOIN_REQUEST && room.host == srv.session
+        && mp_net_match_locked()) {
+        if (mp_late_begin(e->bytes, e->len, m->index)) {
+            deliver_app(e, m->index);
+            mp_late_end();
+        } else {
+            refuse_join(e, m);
+        }
+
+        return;
+    }
+
+    deliver_app(e, m->index);
+}
+
 /* A single delivery point for all relays, after the sender has an authoritative slot. */
 static void deliver_event(net_event* e, member* m) {
     reader r = {e->bytes, e->len};
 
     if (!takes_part(e, m)) {
-        /* func_0019A6F8 replies JOIN_STARTED. Never insert this client in a live map. */
-        if (room.host == srv.session && e->channel == CHANNEL_ROOM_JOIN_REQUEST) {
-            const uint8_t answer[] = {2, CHANNEL_ROOM_JOIN_ANSWER, 4, 0, 0, 0};
-            rac3_mp_net_room_send(m->id, RELAY_ROOM_PACKET, answer, sizeof answer);
-        }
+        refuse_join(e, m);
         mp_net_drop(e->from, e->kind, e->channel, "outside-match");
         return;
     }
@@ -1486,11 +1571,7 @@ static void deliver_event(net_event* e, member* m) {
     }
     switch (e->kind) {
         case RELAY_ROOM_PACKET:
-            if (e->channel == CHANNEL_HIT_CLAIM) {
-                rac3_mp_hits_receive(e->bytes + 2, e->len - 2);
-            } else {
-                deliver_app(e, m->index);
-            }
+            deliver_room_packet(e, m);
             break;
         case RELAY_KINDS:
             m->kinds = 1;
@@ -1511,6 +1592,12 @@ static void deliver_event(net_event* e, member* m) {
         case RELAY_ROOM_STATE:
         case RELAY_ROOM_REQUEST:
             rac3_room_receive(e->kind, e->from, e->bytes, (int)e->len);
+            break;
+        case RELAY_WORLD_REQUEST:
+            mp_late_request(e->from, e->bytes);
+            break;
+        case RELAY_WORLD:
+            mp_late_receive(e->bytes, e->len);
             break;
         default:
             mp_net_drop(e->from, e->kind, -1, "unknown-kind");
@@ -1614,6 +1701,14 @@ static void dme_deliver(void) {
             free(take_event(NULL));
             continue;
         }
+
+        /* The menus have no handler for a match's messages, and what follows them must not wait.
+         * The match itself comes later, from its host. */
+        if (e->channel >= 0 && e->channel < CHANNEL_ROOM_JOIN_REQUEST && mp_late_outside()) {
+            free(take_event(NULL));
+            continue;
+        }
+
         member* m = mp_net_room_member(e->from);
         if (!m) {
             int retired = 0;
@@ -1757,6 +1852,16 @@ static int send_state_tcp(const uint8_t* body, size_t size) {
 static int send_repeats(const uint8_t* body, size_t size) {
     const int64_t now = mp_net_host_ms();
 
+    /* A bot's movement goes with its player's. */
+    if (mp_bot()) {
+        mp_bot_link_tell(body, size);
+        return 1;
+    }
+
+    reader stamp = {body + 8, 4};
+
+    mp_bot_link_share(srv.session, mp_net_rd_i32(&stamp), body, size);
+
     struct state_ack acks[ROOM_MAX];
     int count = 0;
 
@@ -1764,7 +1869,7 @@ static int send_repeats(const uint8_t* body, size_t size) {
     for (int i = 0; i < ROOM_MAX; i++) {
         const struct state_window* window = &dme.movement[i];
 
-        if (window->seen && now - window->heard_ms < ACK_MS) {
+        if (window->seen && now - window->heard_ms < ACK_MS && !mp_bot_link_owns(window->from)) {
             acks[count++] =
                 (struct state_ack){(uint32_t)window->from, window->generation, window->high};
         }
@@ -1896,8 +2001,9 @@ int mp_net_send_part(const uint8_t* packet, size_t length, int spare) {
     uint8_t message[128] = {2, CHANNEL_PLAYER_STATE_STREAM};
 
     /* While TCP is held up it would only wait there with the whole packet. */
-    if (!srv.state_repeat || !srv.stream || srv.partial || !dme.state_generation || !room.in
-        || mp_resume_active() || GREF(int32_t, NET_NO_SENDS) || length > sizeof message - 2) {
+    if (mp_bot() || !srv.state_repeat || !srv.stream || srv.partial || !dme.state_generation
+        || !room.in || mp_resume_active() || GREF(int32_t, NET_NO_SENDS)
+        || length > sizeof message - 2) {
         return 0;
     }
 
@@ -1927,6 +2033,11 @@ static int dme_relay(int flags, int dest, gaddr data, int len) {
         && (!mp_resume_repeating() || len < 2 || !mp_replay_lasting(GREF(uint8_t, data + 1)))) {
         return 0;
     }
+    /* A bot has no microphone to tell of. */
+    if (mp_bot() && len >= 2 && GREF(uint8_t, data + 1) == CHANNEL_TALKING_FLAG) {
+        return 0;
+    }
+
     if ((srv.stream == NULL && !away) || !room.in || len < 2 || len > DME_PACKET_MAX) {
         mp_net_drop(srv.session, RELAY_ROOM_PACKET, -1, "no-connection");
         return 8;
@@ -2018,6 +2129,7 @@ static int dme_relay(int flags, int dest, gaddr data, int len) {
         mp_net_srv_end();
     }
 
+    mp_world_note(G(data), (size_t)len);
     mp_net_srv_begin(PACKET_RELAY, -1);
     mp_net_srv_i32(target);
     mp_net_srv_u8(typed ? RELAY_TYPED : RELAY_ROOM_PACKET);
@@ -2322,6 +2434,7 @@ int mp_net_dme_step(void) {
         mp_net_party_frame();
         rac3_room_frame();
         mp_net_obj_reconcile();
+        mp_late_frame();
     }
 
     mp_net_obj_send_changes();

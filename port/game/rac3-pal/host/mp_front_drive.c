@@ -9,6 +9,7 @@
  * The game's message box and keyboard still open under the front end, unseen, so that the lobby's
  * own waiting works as it always did: the front end shows their text and presses their button. */
 #include "mp_admin.h"
+#include "mp_bot.h"
 #include "mp_connection.h"
 #include "mp_front.h"
 #include "mp_front_live.h"
@@ -1610,6 +1611,32 @@ static void tick_leaving(void) {
     }
 }
 
+/* Does what a bot wants next. Nobody reads its messages, so they go. */
+static void tick_bot(void) {
+    if (!mp_bot()) {
+        return;
+    }
+
+    g_message.id = 0;
+
+    switch (mp_bot_wishes()) {
+        case MP_BOT_FOLLOW:
+            if (g_wait.kind == WAIT_NONE && mp_match_follow_ticket()) {
+                wait_for(WAIT_PARTY, FOLLOW_WAIT_MS, "JOIN GAME", "Joining the game...");
+            }
+
+            break;
+        case MP_BOT_READY:
+            rac3_room_toggle_ready();
+            break;
+        case MP_BOT_AGAIN:
+            play_again();
+            break;
+        default:
+            break;
+    }
+}
+
 void rac3_front_update(gaddr mgr) {
     /* The game waits for an answer: press its button once there is one. */
     question* asked = answered_question(mgr);
@@ -1641,6 +1668,7 @@ void rac3_front_update(gaddr mgr) {
         g_command_count--;
         carry_out(&command);
     } else if (!rac3_front_local()) {
+        tick_bot();
         tick_wait();
         tick_opened();
         tick_leaving();

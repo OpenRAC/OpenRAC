@@ -313,6 +313,8 @@ void rac3_mp_profile_camera_defaults(gaddr record); /* mp_fixes.c */
 #define EXT_VOICE_MUTE 0x2000
 #define EXT_STATE_REPEAT 0x8000 /* Movement datagrams repeat what is not confirmed (mp_repeat.h). */
 #define EXT_MAPS 0x10000 /* Custom maps, game link only. Constant, as a resume compares it. */
+#define EXT_LATE_JOIN 0x20000 /* Joins a running match its host opened (mp_late.h). */
+#define EXT_BOTS 0x40000      /* May bring bots into its room (mp_bot.h). */
 #define OFFER_ROOMS 16
 #define OFFER_INVITES 32
 #define OFFER_RECONNECT 64
@@ -400,6 +402,7 @@ enum login_phase {
     LOGIN_CHALLENGE,
     LOGIN_PROOF,
     LOGIN_GUEST,
+    LOGIN_BOT,
     LOGIN_READY
 };
 
@@ -503,6 +506,7 @@ typedef struct {
     int32_t id; /* the server's session id */
     char name[33];
     int away, excluded;
+    int late;  /* joined the running match, its hero is not here yet (mp_late.h) */
     int kinds; /* accepts the extended DME kind envelope */
     int index; /* the DME client index every member gives it */
 } member;
@@ -548,6 +552,7 @@ struct net_room_state {
     int count, capacity;
     int32_t world, epoch, former_host;
     int started, controls, loading;
+    int open;   /* this console hosts a running match that takes new players (mp_late.h) */
     int played; /* the started match's map was loaded (mp_net_party_frame) */
     struct integrity_check integrity;
     int64_t next_advert;
@@ -702,7 +707,8 @@ static inline int mp_net_relay_size(int kind, size_t length) {
 }
 
 static inline int mp_net_host_only(int kind) {
-    return kind == RELAY_OBJECT_WIDE || kind == RELAY_MATCH_END_WIDE || kind == RELAY_ROOM_STATE;
+    return kind == RELAY_OBJECT_WIDE || kind == RELAY_MATCH_END_WIDE || kind == RELAY_ROOM_STATE
+           || kind == RELAY_WORLD;
 }
 
 #define CONN_MY_INDEX 0x404
@@ -741,6 +747,7 @@ struct net_dme_state {
     gaddr buf;  /* a received packet, for DME's receive path */
     int connected, joined, join_due, error;
     int heroes_ready, held_start;
+    int playing; /* The match on this map has started here. */
 
     /* The next host frame after an extended score block must be its
      * channel 5 end. Scoped to one match of this DME generation. */
@@ -941,6 +948,12 @@ int mp_net_field(reader* r, char* out, size_t capacity);
 void mp_net_rd_text(reader* r, char* out, size_t size);
 void mp_net_notice(reader* r); /* mp_packets.c: UI NOTICE, text and any structured trailer */
 
+/* mp_dme.c */
+
+/* Hands the game a room packet of `length` bytes, class and channel first, as if client `client`
+ * had sent it now (mp_world.c). */
+void mp_net_dme_replay(int client, const uint8_t* bytes, size_t length);
+
 /* mp_party.c */
 
 /* Return the room's member with a session id or a DME client index, or NULL. */
@@ -972,6 +985,8 @@ int mp_net_map_seats(int map);
 /* Returns the map an advert names, 0 to 9, or -1 when it names none. */
 int mp_net_advert_map(const game_advert* ad);
 void mp_net_party_frame(void);
+/* Tells the server who may host next, when this console hosts. */
+void mp_net_party_successors(void);
 void mp_net_loading(int active);
 void mp_net_party_clock_ready(void);
 int mp_net_clock_reply(reader r, int64_t now);

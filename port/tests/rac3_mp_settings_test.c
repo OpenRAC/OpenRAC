@@ -46,7 +46,7 @@ static int device(int input, int key, int by, char label[128]) {
 static void fill(void) {
     state = (openrac_front_state){0};
     rac3_front_fill_settings(&state);
-    assert(state.setting_count == 73 && state.setting_page_count == 5);
+    assert(state.setting_count == 74 && state.setting_page_count == 5);
 }
 
 /* The command carries the id of the row, even in a filtered tab. */
@@ -297,7 +297,7 @@ int test_front_settings(const char** reply) {
     test_wheel();
     test_limits();
     test_filters();
-    assert(stepped == 68);
+    assert(stepped == 69);
     printf("6 settings tests passed, %d controls stepped\n", stepped);
     return 0;
 }

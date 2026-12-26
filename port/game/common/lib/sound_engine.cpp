@@ -59,6 +59,10 @@ struct Reader {
 std::vector<Reader> g_readers;
 // Set once the program is leaving: no new reader starts. Under g_lock.
 bool g_stopping = false;
+// Nobody hears this program (openrac_sound_silent): set before the first sound loads, then only read.
+bool g_silent = false;
+// The samples of a silent track, one ADPCM frame.
+constexpr std::size_t kSilentSamples = 28;
 
 // `size` bytes of the disc at byte `at`, from the extractor's files (game_host.h's
 // openrac_disc_read): the music, speech and banks are read by sector, as the game names them.
@@ -418,11 +422,17 @@ void read_track(std::uint32_t sector, std::shared_ptr<Track> track) {
     std::uint32_t rate = 0;
     int channels = 1;
 
+    // Nobody hears the track, so one block of silence stands for it.
+    if (g_silent) {
+        samples.resize(kSilentSamples);
+        rate = static_cast<std::uint32_t>(audio::kOutputRate);
+    }
+
     const bool replaced = !track->replacement.empty()
                           && read_replacement(track->replacement, samples, rate, channels);
 
     // No pack's WAV: the disc's VAG, when there is a disc to read.
-    if (!replaced && openrac_disc_available()) {
+    if (!replaced && !g_silent && openrac_disc_available()) {
         const std::uint64_t at = static_cast<std::uint64_t>(sector) * 2048;
         std::uint32_t size = 0;
         std::uint32_t header_rate = 0;
@@ -838,6 +848,10 @@ std::size_t bank_size(const std::uint8_t* header, std::size_t available) {
 
 extern "C" {
 
+void openrac_sound_silent(void) {
+    g_silent = true;
+}
+
 uint32_t openrac_sound_load_bank(const void* bytes, size_t size) {
     const auto* p = static_cast<const std::uint8_t*>(bytes);
     const std::size_t whole = bank_size(p, size);
@@ -855,7 +869,7 @@ uint32_t openrac_sound_load_bank(const void* bytes, size_t size) {
         // Parsed and decoded before the lock: the output's thread mixes on meanwhile, so a level's
         // banks loading no longer leave the device without sound.
         audio::SoundPlayer::PreparedBank prepared =
-            audio::SoundPlayer::prepare_bank(std::span(p, whole), replaced);
+            audio::SoundPlayer::prepare_bank(std::span(p, whole), replaced, g_silent);
         std::vector<std::uint8_t> saved_file(p, p + whole);
         std::lock_guard lock(g_lock);
         const audio::BankHandle bank = player().add_bank(std::move(prepared));
@@ -1062,6 +1076,11 @@ int openrac_sound_snapshot_load(const void* input, size_t size) {
 uint32_t openrac_sound_play(
     uint32_t bank, int32_t sound, int32_t volume, int32_t pan, int32_t pitch_mod, int32_t pitch_bend
 ) {
+    // The game takes 0 for a sound that found no free voice, and goes on without it.
+    if (g_silent) {
+        return 0;
+    }
+
     audio::PlayRequest request;
 
     request.volume = volume;
@@ -1339,6 +1358,11 @@ uint32_t openrac_stream_play_stereo(
     uint32_t queue_on,
     uint32_t flags
 ) {
+    // The game takes 0 for a sound that found no free voice, and goes on without it.
+    if (g_silent) {
+        return 0;
+    }
+
     // Sector 0 is no track.
     if (sector == 0) {
         return 0;

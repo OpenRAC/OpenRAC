@@ -258,7 +258,7 @@ SoundPlayer::PreparedBank& SoundPlayer::PreparedBank::operator=(PreparedBank&&) 
 SoundPlayer::PreparedBank::~PreparedBank() = default;
 
 SoundPlayer::PreparedBank SoundPlayer::prepare_bank(
-    std::span<const std::uint8_t> file, const BankReplacements& replaced
+    std::span<const std::uint8_t> file, const BankReplacements& replaced, bool silent
 ) {
     auto b = std::make_unique<Bank>();
 
@@ -283,7 +283,10 @@ SoundPlayer::PreparedBank SoundPlayer::prepare_bank(
 
         // A sample shared by several tones is decoded once.
         if (!b->pcm.contains(tone.sample_offset)) {
-            b->pcm.emplace(tone.sample_offset, decode_sample(b->bank.samples, tone.sample_offset));
+            b->pcm.emplace(
+                tone.sample_offset,
+                silent ? nullptr : decode_sample(b->bank.samples, tone.sample_offset)
+            );
         }
 
         const std::uint32_t adsr = static_cast<std::uint32_t>(tone.adsr2) << 16 | tone.adsr1;

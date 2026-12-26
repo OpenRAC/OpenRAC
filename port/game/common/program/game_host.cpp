@@ -40,6 +40,7 @@
 #include "common/log.h"
 #include "mod_play.h"
 #include "mods.h"
+#include "openrac/game_copy.h"
 #include "openrac/guest.h"
 #include "openrac/memory.h"
 #include "openrac/picture.h"
@@ -865,10 +866,12 @@ void openrac_game_moby_chain(gaddr moby, gaddr marks) {
     c_boundary::call("openrac_game_moby_chain", [&] {
 #ifdef OPENRAC_FRONTEND
         const auto* ram = runtime::Memory::get().base();
-        const auto pose = scene::moby_pose_matrices(
-            std::span<const std::uint8_t>(ram, runtime::Memory::get().ram_size()), moby
-        );
         const auto* mark = guest_at<const std::uint8_t>(marks);
+        const auto pose = scene::moby_pose_matrices(
+            std::span<const std::uint8_t>(ram, runtime::Memory::get().ram_size()),
+            moby,
+            std::span(mark, mark[0x7F])
+        );
         // The marks' byte 0x7F is the joint count (game_host.h); never more than the pose has.
         const std::size_t count = std::min<std::size_t>(mark[0x7F], pose.size());
 
@@ -1165,6 +1168,11 @@ int openrac_game_player_input(int port, char* name, int size) {
 
 int openrac_game_pad(int port, uint16_t* buttons, uint8_t analog[4]) {
     return c_boundary::call("openrac_game_pad", 0, [&]() -> int {
+        // A copy with no player is played by its own host code (openrac/game_copy.h).
+        if (openrac_game_driven_pad != nullptr) {
+            return openrac_game_driven_pad(port, buttons, analog);
+        }
+
 #ifdef OPENRAC_FRONTEND
         // A window with the pad connected gives its state; anything else reads as no pad.
         if (g_window && frontend::pad(port, buttons, analog)) {

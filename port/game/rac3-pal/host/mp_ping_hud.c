@@ -11,6 +11,7 @@
 #include "../../common/lib/ui_state.h"
 #include "mp_hud_panel.h"
 #include "mp_ping.h"
+#include "mp_ray.h"
 #include "mp_text.h"
 #include "mp_wide.h"
 #include "mpui/words.h"
@@ -25,8 +26,6 @@
 /* The height of the game's own view of two players, which its HUD keeps. */
 #define SPLIT_HUD_HEIGHT 224.0f
 
-#define PING_HIT RAC3_LADDR(39, 0x0025F740u)
-#define PING_MOBYS RAC3_LADDR(39, 0x0024BF5Cu)
 #define PING_FONT RAC3_MADDR(0x00241470u)
 #define PING_ROWS RAC3_LADDR(39, 0x0024DE20u)
 #define PING_VIEW RAC3_LADDR(39, 0x0025D6C0u)
@@ -325,69 +324,19 @@ static int quantize(const float position[3], PingPoint* point) {
     return 1;
 }
 
-/* func_L39_005A12B8 installs the eight 2 KiB collision entries and their
- * tags at hit+4/+8. Even a miss advances hit+0x10 and stamps moby+0xA0.
- * Save every write made by func_003D3CB0 and its animated collision helper.
- * As in func_L39_00635270, no damage record is supplied, so there is no
- * contact publication or write to the moby's damage index. */
 int mp_ping_trace(const PingCamera* camera, rac3_coll_line_fn line, int skip, PingPoint* point) {
     float end[4];
-    if (!ray_end(camera, end)) {
-        return 0;
-    }
-    const gaddr hit = OPENRAC_LDATA(39, PING_HIT);
-    const gaddr pool = OPENRAC_LDATA(39, PING_MOBYS);
-    if (!hit || hit > GUEST_RAM_SIZE - 0x80 || !pool || pool > GUEST_RAM_SIZE - 12) {
-        return 0;
-    }
-    const gaddr first = GREF(gaddr, pool), last = GREF(gaddr, pool + 8);
-    const gaddr cache = GREF(gaddr, hit + 4), tags = GREF(gaddr, hit + 8);
-    if (!first || first > last || last > GUEST_RAM_SIZE - 256 || (last - first) % 256 || !cache
-        || cache > GUEST_RAM_SIZE - 0x4000 || !tags || tags > GUEST_RAM_SIZE - 64
-        || GREF(unsigned, hit + 12) >= 8 || !GREF(gaddr, hit)) {
-        return 0;
-    }
-
-    /* Only the game thread runs a view. Keep the large save off the thread stack. */
-    static struct {
-        uint8_t scratch[GUEST_SCRATCHPAD_SIZE], result[128], cache[0x4000], tags[64];
-        openrac_vu0_state vu;
-    } saved;
-
-    const unsigned count = (last - first) / 256 + 1;
-    uint32_t* stamps = malloc(count * sizeof *stamps);
-    if (!stamps) {
-        return 0;
-    }
-    GFRAME(ray, 32);
-    uint8_t arguments[32];
-    memcpy(arguments, G(ray), sizeof arguments);
-    memcpy(G(ray), camera->eye, 12);
-    GREF(float, ray + 12) = 1;
-    memcpy(G(ray + 16), end, sizeof end);
-    memcpy(saved.scratch, G(GUEST_SCRATCHPAD), sizeof saved.scratch);
-    memcpy(saved.result, G(hit), sizeof saved.result);
-    memcpy(saved.cache, G(cache), sizeof saved.cache);
-    memcpy(saved.tags, G(tags), sizeof saved.tags);
-    saved.vu = openrac_vu0;
-    for (unsigned i = 0; i < count; i++) {
-        stamps[i] = GREF(uint32_t, first + 256 * i + 0xA0);
-    }
-
-    const int found = line((int)ray, (int)(ray + 16), 0x82, skip, 0);
     float position[3];
-    memcpy(position, G(hit + 0x20), sizeof position);
 
-    for (unsigned i = 0; i < count; i++) {
-        GREF(uint32_t, first + 256 * i + 0xA0) = stamps[i];
+    /* A camera outside the map looks at nothing, nor is there anything without a map. */
+    if (!ray_end(camera, end) || !mp_ray_begin(line)) {
+        return 0;
     }
-    free(stamps);
-    openrac_vu0 = saved.vu;
-    memcpy(G(tags), saved.tags, sizeof saved.tags);
-    memcpy(G(cache), saved.cache, sizeof saved.cache);
-    memcpy(G(hit), saved.result, sizeof saved.result);
-    memcpy(G(GUEST_SCRATCHPAD), saved.scratch, sizeof saved.scratch);
-    memcpy(G(ray), arguments, sizeof arguments);
+
+    const int found = mp_ray_cast(camera->eye, end, skip, position);
+
+    mp_ray_end();
+
     return found && quantize(position, point);
 }
 

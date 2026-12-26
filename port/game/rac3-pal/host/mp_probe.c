@@ -70,8 +70,7 @@
  * `die` kills the hero while it carries the flag, by the game's own damage, and `back` puts it at its
  * own team's flag when that lies away from home. `home` works on map 40 only. Nothing else is written.
  *
- * Maps: one row of addresses a map for each disc (harness/probe_addrs.py reads them from the
- * maps' own copies of the functions named above). Game names stay in this .c file. */
+ * Maps: mp_map_tables.h has the addresses, one row a map for each disc. Game names stay in this .c file. */
 #include "mp_probe.h"
 
 #include <inttypes.h>
@@ -87,6 +86,7 @@
 #endif
 
 #include "mp_log.h"
+#include "mp_map_tables.h"
 #include "mp_wide.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -213,73 +213,6 @@ static void wrf(gaddr a, float v) {
     if (readable(a)) {
         memcpy(G(a), &v, sizeof v);
     }
-}
-
-/* ---- The maps' addresses (PAL's; harness/probe_addrs.py writes the rows) ---- */
-
-struct probe_map {
-    int map;
-    gaddr units;    /* the unit table */
-    gaddr lists;    /* the guber used lists, 8 heads */
-    gaddr vehicles; /* the vehicle table */
-    gaddr vcount;   /* the vehicle count (a word) */
-};
-
-#ifdef RAC3_PAL
-/* map, unit table, guber used lists, vehicle table, vehicle count: PAL, one row a map, written by
- * the harness' probe_addrs.py from each map's own copy of the functions named above. */
-/* clang-format off */
-static const struct probe_map probe_maps[] = {
-    {40, 0x0033F2E0u, 0x00249350u, 0x0033BE40u, 0x002461F8u},
-    {41, 0x0033F420u, 0x00249550u, 0x0033BF80u, 0x002461F8u},
-    {42, 0x00337320u, 0x00249440u, 0x00333E80u, 0x002461F8u},
-    {43, 0x003371A0u, 0x002492C0u, 0x00333D00u, 0x002461F8u},
-    {44, 0x003371E0u, 0x00249340u, 0x00333D40u, 0x002461F8u},
-    {45, 0x003371A0u, 0x002492C0u, 0x00333D00u, 0x002461F8u},
-    {46, 0x00347D60u, 0x00248EC0u, 0x003448C0u, 0x002461F8u},
-    {47, 0x00347EA0u, 0x00248FC0u, 0x00344A00u, 0x002461F8u},
-    {48, 0x00347EE0u, 0x00248FC0u, 0x00344A40u, 0x002461F8u},
-    {49, 0x00347E60u, 0x00248FC0u, 0x003449C0u, 0x002461F8u},
-    {50, 0x003502E0u, 0x00249350u, 0x0034CE40u, 0x002461F8u},
-    {51, 0x00350420u, 0x00249550u, 0x0034CF80u, 0x002461F8u},
-    {52, 0x00348320u, 0x00249440u, 0x00344E80u, 0x002461F8u},
-    {53, 0x003481A0u, 0x002492C0u, 0x00344D00u, 0x002461F8u},
-};
-/* clang-format on */
-#else
-/* NTSC-U's rows: the same functions' NTSC-U copies (paired by their catalogue fingerprint, twins by
- * their order in level 39) in rac3-ntsc's generated maps. */
-/* clang-format off */
-static const struct probe_map probe_maps[] = {
-    {40, 0x0033F460u, 0x002494D0u, 0x0033BFC0u, 0x00246378u},
-    {41, 0x0033F5A0u, 0x002496D0u, 0x0033C100u, 0x00246378u},
-    {42, 0x003374A0u, 0x002495C0u, 0x00334000u, 0x00246378u},
-    {43, 0x00337320u, 0x00249440u, 0x00333E80u, 0x00246378u},
-    {44, 0x00337360u, 0x002494C0u, 0x00333EC0u, 0x00246378u},
-    {45, 0x00337320u, 0x00249440u, 0x00333E80u, 0x00246378u},
-    {46, 0x00347EE0u, 0x00249040u, 0x00344A40u, 0x00246378u},
-    {47, 0x00348020u, 0x00249140u, 0x00344B80u, 0x00246378u},
-    {48, 0x00348060u, 0x00249140u, 0x00344BC0u, 0x00246378u},
-    {49, 0x00347FE0u, 0x00249140u, 0x00344B40u, 0x00246378u},
-    {50, 0x00350460u, 0x002494D0u, 0x0034CFC0u, 0x00246378u},
-    {51, 0x003505A0u, 0x002496D0u, 0x0034D100u, 0x00246378u},
-    {52, 0x003484A0u, 0x002495C0u, 0x00345000u, 0x00246378u},
-    {53, 0x00348320u, 0x00249440u, 0x00344E80u, 0x00246378u},
-    {54, 0x00348360u, 0x002494C0u, 0x00344EC0u, 0x00246378u},
-    {55, 0x00348320u, 0x00249440u, 0x00344E80u, 0x00246378u},
-};
-/* clang-format on */
-#endif
-
-/* Returns the row of map `map`, NULL for a map with none. */
-static const struct probe_map* map_row(int map) {
-    for (size_t i = 0; i < sizeof probe_maps / sizeof probe_maps[0]; i++) {
-        if (probe_maps[i].map == map && probe_maps[i].units != 0) {
-            return &probe_maps[i];
-        }
-    }
-
-    return NULL;
 }
 
 /* ---- Names ---- */
@@ -802,7 +735,7 @@ static void corr_line(int map, int slot, int me, int32_t nt, int64_t ms) {
 /* ---- One unit, guber, vehicle ---- */
 
 static void unit_line(
-    const struct probe_map* pm, int i, int ev, int me, int32_t nt, int64_t ms, int slots
+    const struct mp_map_tables* pm, int i, int ev, int me, int32_t nt, int64_t ms, int slots
 ) {
     const gaddr e = pm->units + UNIT_SIZE * (gaddr)i;
     const gaddr moby = (gaddr)rd32(e + 0x1C);
@@ -861,7 +794,7 @@ static void guber_line(gaddr g, int ev, int me, int32_t nt, int64_t ms, int slot
     }
 }
 
-static void vehicle_lines(const struct probe_map* pm, int me, int32_t nt, int64_t ms) {
+static void vehicle_lines(const struct mp_map_tables* pm, int me, int32_t nt, int64_t ms) {
     const int count = rd32(pm->vcount);
 
     for (int i = 0; i < count && i < 64; i++) {
@@ -890,7 +823,7 @@ static void vehicle_lines(const struct probe_map* pm, int me, int32_t nt, int64_
 /* ---- The tick ---- */
 
 /* Makes the list of the type-7 gubers in the used list, in the list's order; returns how many. */
-static int type7_list(const struct probe_map* pm, gaddr* out, int cap) {
+static int type7_list(const struct mp_map_tables* pm, gaddr* out, int cap) {
     int n = 0;
     gaddr g = (gaddr)rd32(pm->lists + 4u * GUBER_TYPE7);
 
@@ -926,7 +859,7 @@ static void warp_hero(gaddr h, float x, float y, float z) {
 #define VEHICLE_OUT_OF_PLAY 8
 
 /* linked_vehicle_flags_update does this when a node is taken. */
-static void vehicles_in_play(const struct probe_map* pm) {
+static void vehicles_in_play(const struct mp_map_tables* pm) {
     const int count = pm != NULL ? rd32(pm->vcount) : 0;
 
     for (int i = 0; i < count; i++) {
@@ -941,7 +874,7 @@ static void vehicles_in_play(const struct probe_map* pm) {
 }
 
 /* Puts a hero on foot at the first vehicle with nobody in it in play. */
-static void to_vehicle(const struct probe_map* pm, gaddr player) {
+static void to_vehicle(const struct mp_map_tables* pm, gaddr player) {
     const int count = pm != NULL && rd32(player + HERO_VEHICLE) == 0 ? rd32(pm->vcount) : 0;
 
     for (int i = 0; i < count; i++) {
@@ -1006,11 +939,11 @@ void rac3_mp_probe_arm(gaddr player, void (*give)(gaddr, int, int), int (*equip)
     placed = now;
 
     if (cfg.ride) {
-        vehicles_in_play(map_row(openrac_game_loaded_overlay()));
+        vehicles_in_play(mp_map_tables_of(openrac_game_loaded_overlay()));
     }
 
     if (cfg.ride == 1) {
-        to_vehicle(map_row(openrac_game_loaded_overlay()), player);
+        to_vehicle(mp_map_tables_of(openrac_game_loaded_overlay()), player);
     }
 
     for (int s = 0; cfg.duel > 0 && s < SLOTS_MAX; s++) {
@@ -1044,7 +977,7 @@ static int flag_at_home(gaddr moby, gaddr vars) {
 }
 
 /* The mobys of the flags in play, at most two. Returns how many. */
-static int find_flags(const struct probe_map* pm, gaddr* out) {
+static int find_flags(const struct mp_map_tables* pm, gaddr* out) {
     const gaddr settings = GREF(gaddr, GS_POINTER);
     gaddr list[GUBER_MAX];
     int n = 0;
@@ -1068,7 +1001,7 @@ static int find_flags(const struct probe_map* pm, gaddr* out) {
     return n;
 }
 
-static void flag_lines(const struct probe_map* pm, int me, int32_t nt, int64_t ms) {
+static void flag_lines(const struct mp_map_tables* pm, int me, int32_t nt, int64_t ms) {
     const gaddr scores = pm->map == FLAG_MAP ? (gaddr)rd32(FLAG_SCORES) : 0;
     gaddr flags[2];
     const int count = find_flags(pm, flags);
@@ -1170,7 +1103,7 @@ void rac3_mp_probe_flags(
     const int what = cfg.flag_steps[step].what;
     const int team = rd32(player + HERO_TEAM);
     gaddr flags[2], flag = 0;
-    const int count = find_flags(map_row(map), flags);
+    const int count = find_flags(mp_map_tables_of(map), flags);
 
     for (int i = 0; i < count; i++) {
         const int own = rd16((gaddr)rd32(flags[i] + MOBY_PVARS) + FLAG_TEAM) == team;
@@ -1274,7 +1207,7 @@ void rac3_mp_probe_tick(int map, int player) {
 
     const int64_t ms = epoch_ms();
     const int snapshot = nt >= st.next_nt;
-    const struct probe_map* pm = map_row(map);
+    const struct mp_map_tables* pm = mp_map_tables_of(map);
 
     st.events_left = EVENTS_PER_FRAME;
 

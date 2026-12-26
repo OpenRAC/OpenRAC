@@ -267,7 +267,8 @@ static void option_key(char key[40], int host, int row) {
 }
 
 int mp_filter_count(int host) {
-    return host ? MP_FILTER_AVAILABLE : MP_FILTER_COUNT;
+    (void)host;
+    return MP_FILTER_COUNT;
 }
 
 const char* mp_filter_name(int host, int row) {
@@ -292,6 +293,10 @@ const char* mp_filter_name(int host, int row) {
 
     if (host && row == MP_FILTER_FULL) {
         return "Remove idle players";
+    }
+
+    if (host && row == MP_FILTER_LATE) {
+        return "Join during a match";
     }
 
     return (unsigned)row < (unsigned)mp_filter_count(host) ? labels[row] : NULL;
@@ -360,6 +365,11 @@ int mp_filter_choice(int host, int row) {
 
     if (host && row == MP_FILTER_VOICE) {
         fallback = !!openrac_game_option("game_voice", 0);
+    }
+
+    /* A match takes new players unless its host turned that off. */
+    if (host && row == MP_FILTER_LATE) {
+        fallback = 1;
     }
 
     const int current = openrac_game_option(key, fallback);
@@ -511,7 +521,7 @@ static const char* denial(const mp_listing* policy, int capacity) {
         return "Game full.";
     }
 
-    if (policy->phase) {
+    if (policy->phase && !(policy->flags & MP_OPEN_MATCH)) {
         return "Match already started.";
     }
 
@@ -575,7 +585,8 @@ int mp_filters_show(const mp_listing* policy, int capacity) {
 /* Quick Match always applies the card and availability filters, even with Show All on. */
 int mp_filters_open(const mp_listing* p, int capacity) {
     return mp_filters_show(p, capacity) && !(p->flags & (MP_FULL | MP_LOCKED | MP_HIDDEN))
-           && !p->phase && (p->platforms & platform_bit()) && (p->inputs & input_bit());
+           && (!p->phase || (p->flags & MP_OPEN_MATCH)) && (p->platforms & platform_bit())
+           && (p->inputs & input_bit());
 }
 
 static void send_keys(char keys[][65], int count) {

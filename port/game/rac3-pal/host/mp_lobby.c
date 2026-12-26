@@ -1009,7 +1009,10 @@ void mp_net_lobby_reply_list(void) {
         put32(reply + 0x38, g->ad.field2);
         put32(reply + 0x3C, g->ad.field3);
         put32(reply + 0x40, !!(g->policy.flags & MP_LOCKED));
-        put32(reply + 0x44, g->policy.phase ? 2 : g->ad.status);
+        /* The game's own screens refuse a started match, so an open one says it waits. */
+        const int waits = g->policy.flags & MP_OPEN_MATCH;
+
+        put32(reply + 0x44, waits ? 1 : g->policy.phase ? 2 : g->ad.status);
         put32(reply + 0x48, g->ad.host_type);
         memcpy(reply + 0x4C, g->ad.name, 64);
         memcpy(reply + 0x8C, g->ad.stats, 256);

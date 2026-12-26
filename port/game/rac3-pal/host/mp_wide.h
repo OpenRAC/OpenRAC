@@ -45,6 +45,8 @@ void rac3_mp_wide_object(gaddr data);
 gaddr rac3_mp_wide_settings(uint32_t offset, int slot);
 /* Returns slot `slot`'s entry of the results block's array at `offset`. */
 gaddr rac3_mp_wide_results(uint32_t offset, int slot);
+/* The game-mode struct of the program loaded now: its clock, scores and nodes (0: none). */
+gaddr rac3_mp_wide_mode(void);
 /* The game-mode struct's array at `offset`, slots first..first+count-1, copied into `bytes` (out)
  * or from it; the bytes copied (0: no such array in this program). */
 int rac3_mp_wide_mode_copy(uint32_t offset, int first, int count, uint8_t* bytes, int out);

@@ -57,7 +57,7 @@ enum setting_id {
     LIST_FIRST,
     HOST_HEADING = LIST_FIRST + MP_FILTER_COUNT,
     HOST_FIRST,
-    SETTING_COUNT = HOST_FIRST + MP_FILTER_AVAILABLE
+    SETTING_COUNT = HOST_FIRST + MP_FILTER_COUNT
 };
 
 enum setting_page {
@@ -521,9 +521,10 @@ static void describe_filters(const preferences* current, int host) {
          "Choose who can talk in games you host.",
          "Choose whether blocked players can join your games.",
          "Keep games you host out of the public list.",
-         "Remove inactive players from games you host."};
+         "Remove inactive players from games you host.",
+         "Let players join while your match runs."};
     _Static_assert(COUNT(list_help) == MP_FILTER_COUNT, "Each game filter needs help");
-    _Static_assert(COUNT(host_help) == MP_FILTER_AVAILABLE, "Each hosting rule needs help");
+    _Static_assert(COUNT(host_help) == MP_FILTER_COUNT, "Each hosting rule needs help");
     const int first = host ? HOST_FIRST : LIST_FIRST;
     const int platforms = mp_filter_platforms(host);
     describe(

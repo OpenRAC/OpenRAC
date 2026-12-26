@@ -126,8 +126,11 @@ public:
         BankHandle handle, std::span<const std::uint8_t> file, const BankReplacements& replaced = {}
     );
     // Prepares a bank file for add_bank(), as load_bank() reads it; throws assets::AssetError.
+    // A `silent` bank has its sounds and none of their samples, for a program nobody hears.
     static PreparedBank prepare_bank(
-        std::span<const std::uint8_t> file, const BankReplacements& replaced = {}
+        std::span<const std::uint8_t> file,
+        const BankReplacements& replaced = {},
+        bool silent = false
     );
     // Adds a prepared bank under the next handle and returns it. Cheap: nothing is decoded here.
     BankHandle add_bank(PreparedBank bank);

@@ -780,6 +780,7 @@ struct PoseRecords {
     std::array<V4, 256> post_b{};  // key B's post-chain scales, by joint
     std::vector<u8> post_list;     // the joints in the order their post-chain scales apply
     std::size_t n = 0;             // how many joints have records
+    std::array<bool, 256> skip{};  // the joints nobody asked for
 };
 
 // Which of the two keys a read fills.
@@ -938,6 +939,11 @@ void read_two_keys(PoseRecords& p, const MobyFrame& fa, const MobyFrame& fb, u32
 
     // Interpolate the quaternions of every joint.
     for (std::size_t j = 0; j < p.n; ++j) {
+        // This is most of the work of a pose.
+        if (p.skip[j]) {
+            continue;
+        }
+
         const V4 qa = quat_bits(fa.quat_at(j));
         const V4 qb = quat_bits(fb.quat_at(j));
 
@@ -1195,6 +1201,11 @@ void scale_rows(std::array<V4, 3>& rows, const V4& sc) {
 void build_joint_chain(PoseRecords& p) {
     // Build each joint's matrix after its parent's, so the parent chain is ready when needed.
     for (std::size_t j = 0; j < p.n; ++j) {
+        // No joint asked for hangs from it.
+        if (p.skip[j]) {
+            continue;
+        }
+
         const V4 q = p.rec[j][0];
         const V4 sc = p.rec[j][1];
         const V4 tr = p.rec[j][2];
@@ -1260,6 +1271,12 @@ std::vector<JointMatrix> joint_palette(const PoseRecords& p, const MobyAnimClass
 
     // Combine each joint with its bind matrix to get the palette.
     for (std::size_t j = 0; j < p.n; ++j) {
+        // Its record is not a matrix.
+        if (p.skip[j]) {
+            out.push_back(kIdentityJoint);
+            continue;
+        }
+
         const std::array<V4, 4>& m4 = p.rec[j];
         std::array<V4, 4> sk{};
 
@@ -1287,11 +1304,40 @@ std::vector<JointMatrix> joint_palette(const PoseRecords& p, const MobyAnimClass
     return out;
 }
 
+// Marks the joints of `p` that neither `wanted` names nor a joint it names hangs from. Marks none
+// when a joint comes before its parent, as its matrix then takes what the parent's record holds.
+void skip_unwanted(PoseRecords& p, std::span<const u8> wanted) {
+    std::array<bool, 256> needed{};
+
+    // Children come after their parents, so going back each joint is settled before its parent.
+    for (std::size_t j = p.n; j-- > 0;) {
+        needed[j] = needed[j] || j >= wanted.size() || wanted[j] != 0;
+
+        const u32 word = p.rec[j][2][3];
+        const auto parent = needed[j] && word != 0 ? scratchpad_record(word) : std::nullopt;
+
+        // A root has nothing to add.
+        if (!parent) {
+            continue;
+        }
+
+        if (*parent >= j) {
+            return;
+        }
+
+        needed[*parent] = true;
+    }
+
+    for (std::size_t j = 0; j < p.n; ++j) {
+        p.skip[j] = !needed[j];
+    }
+}
+
 }  // namespace
 
 // The joint palette for two keys with an explicit t, plus optional pose layers and joint
 // modifiers. `plain` selects a straight quaternion lerp instead of the flipped, normalised one.
-// NOLINTNEXTLINE(readability-function-size): seven inputs of MobyAnimEval, a public signature
+// NOLINTNEXTLINE(readability-function-size): the inputs of MobyAnimEval, a public signature
 std::vector<JointMatrix> evaluate_keys(
     const MobyAnimClass& anim,
     const MobyFrame* fa,
@@ -1299,7 +1345,8 @@ std::vector<JointMatrix> evaluate_keys(
     f32 t_value,
     bool plain,
     std::span<const JointModifier> mods,
-    std::span<const PoseLayer> layers
+    std::span<const PoseLayer> layers,
+    std::span<const u8> wanted
 ) {
     const std::size_t jc = anim.joint_count;
 
@@ -1322,6 +1369,11 @@ std::vector<JointMatrix> evaluate_keys(
 
     const u32 u = ps2::sub(kOne, t);
     PoseRecords p = rest_pose_records(anim, std::min(jc, kRecords));
+
+    // Drawing takes every joint; the game's own reads take a hand or a muzzle.
+    if (!wanted.empty()) {
+        skip_unwanted(p, wanted);
+    }
 
     // One key only: no interpolation; two keys: read both keys' channels, then interpolate.
     if (fb == nullptr) {

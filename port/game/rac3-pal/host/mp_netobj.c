@@ -9,6 +9,7 @@
  * ids it hands out. The room's packets that carry them are RELAY_OBJECT* (mp_protocol.h). */
 
 #include "mp_hits.h"
+#include "mp_late.h"
 #include "mp_net_internal.h"
 #include "openrac/game_host.h"
 
@@ -211,6 +212,9 @@ static int obj_send(int i, int32_t target) {
     }
     const int settings = objs[i].type == gs_wide.type;
     if (settings) {
+        /* The game sends the settings from inside its join handler, still with the values that let
+         * a late player in. */
+        mp_late_end();
         mp_net_party_frame();
     }
     const uint32_t revision = ++objs[i].revision;
@@ -429,12 +433,13 @@ int mp_net_obj_reconcile(void) {
         }
 
         dme.heroes_ready = 0;
+        dme.playing = 0;
         return 0;
     }
 
     const int me = mp_net_room_index_of(srv.session);
     const int64_t now = mp_net_host_ms();
-    int count = 0, attached = 0, locals = 0, extra = 0;
+    int count = 0, attached = 0, locals = 0, extra = 0, loading = 0;
     for (int slot = 0; slot < GAME_CLIENTS; slot++) {
         const int client = GREF(int16_t, rac3_mp_wide_settings(0xE0, slot));
         const gaddr entry = rac3_mp_wide_address(players + 4u * slot, MAP_PLAYERS_TABLE);
@@ -443,9 +448,18 @@ int mp_net_obj_reconcile(void) {
             continue;
         }
         count++;
-        const member* m = mp_net_room_member_at(client);
+        member* m = mp_net_room_member_at(client);
         const gaddr p = net_player(slot);
-        if (!m || !player_bound(slot, m, p)) {
+        const int bound = m && player_bound(slot, m, p);
+
+        /* The match goes on without a late player until that console has loaded the map. */
+        if (m && !bound && client != me && mp_late_loading(slot, m)) {
+            loading++;
+            count--;
+            continue;
+        }
+
+        if (!bound) {
             if (m && client != me && now >= dme.retry_players) {
                 rac3_mp_net_room_send(m->id, RELAY_REPLAY, (const uint8_t*)"", 0);
             }
@@ -473,10 +487,19 @@ int mp_net_obj_reconcile(void) {
         if (hero && GREF(gaddr, hero + 0x2558) == p && GREF(int32_t, hero + 0x2544) == slot) {
             attached++;
             locals += client == me;
+
+            /* The hero of a late player is here now, and counts like any other. */
+            if (m->late) {
+                mp_late_arrived(slot, m);
+            }
         }
     }
-    GREF(int32_t, gs + 0x178) = count;
-    GREF(int32_t, NET_BLOCK + 0x130) = count;
+
+    /* The game starts once it has as many heroes as this says. Later it only counts the players. */
+    const int players_here = dme.playing ? count + loading : count;
+
+    GREF(int32_t, gs + 0x178) = players_here;
+    GREF(int32_t, NET_BLOCK + 0x130) = players_here;
     const int ready =
         count > 0 && attached == count && !extra && locals == GREF(int32_t, NET_BLOCK + 12);
     if (now >= dme.retry_players || ready != dme.heroes_ready) {
@@ -495,7 +518,14 @@ int mp_net_obj_reconcile(void) {
     /* Hold a received release locally until all constructors have run. The deadline stays
      * the host's. Never manufacture a smaller count just to open the unit gate. */
     const int checked = ready && mp_net_integrity_ready(gs);
-    if (!checked && (room.host != srv.session || ready) && GREF(int16_t, gs + 0xF0) == 8) {
+
+    /* A match that runs is never held again, whoever joins it. */
+    if (checked && GREF(int16_t, gs + 0xF0) == 8) {
+        dme.playing = 1;
+    }
+
+    if (!checked && !dme.playing && (room.host != srv.session || ready)
+        && GREF(int16_t, gs + 0xF0) == 8) {
         dme.held_start = 1;
         GREF(int16_t, gs + 0xF0) = 7;
     } else if (checked && dme.held_start) {
@@ -749,6 +779,12 @@ int mp_net_obj_receive(int kind, int32_t from, reader* r) {
             return 0;
         }
     } else {
+        /* The menus would bind a player to data the map does not have. The map asks for all the
+         * players once more. */
+        if (mp_late_outside()) {
+            return 0;
+        }
+
         const int slot = size == PLAYER_BYTES ? get32(r->p + PLAYER_SLOT) : -1;
         if (slot < 0 || slot >= room.capacity || !GREF(gaddr, SETTINGS)
             || GREF(int16_t, rac3_mp_wide_settings(0xE0, slot)) != creator
@@ -791,6 +827,12 @@ int mp_net_obj_receive(int kind, int32_t from, reader* r) {
     } else {
         dme.player_object[creator] = id;
     }
+
+    /* From 7 on the match is loading or running (seen in game code: net_handle_join_request). */
+    if (fresh && settings) {
+        mp_late_settings(settings_u16(r->p + 0xF0) >= 7);
+    }
+
     if (fresh) {
         obj_callback(obj_type[type].on_create, creator, id, 0, 0);
     } else if (settings) {

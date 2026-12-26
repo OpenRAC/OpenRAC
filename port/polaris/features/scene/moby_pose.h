@@ -87,9 +87,10 @@ std::vector<assets::rac1::JointMatrix> moby_palette(
 
 // The pose matrices P_j of the same moby (each joint's frame in the model, before the inverse bind
 // matrix): what MobyAnimEvalChain leaves in the scratchpad for the game's own use (bone points,
-// attachments). Empty as for moby_palette.
+// attachments). Empty as for moby_palette. `wanted`, when not empty, has a nonzero byte for each
+// joint the caller reads; the others may come out as the identity.
 std::vector<assets::rac1::JointMatrix> moby_pose_matrices(
-    std::span<const std::uint8_t> ram, std::uint32_t moby
+    std::span<const std::uint8_t> ram, std::uint32_t moby, std::span<const std::uint8_t> wanted = {}
 );
 
 // How far apart two frames of a class pose its joints: the largest turn of any joint (radians) and

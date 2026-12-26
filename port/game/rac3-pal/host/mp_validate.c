@@ -7,6 +7,8 @@
 #include "mp_validate.h"
 
 #include "mp_hits.h"
+#include "mp_late.h"
+#include "mp_map_tables.h"
 #include "mp_net_internal.h"
 #include "openrac/game_host.h"
 
@@ -306,6 +308,10 @@ int mp_validate_body(int kind, int flags, const uint8_t* p, size_t n, int width)
             return n == 0;
         case RELAY_KINDS:
             return !n || (n == 1 && p[0] == 1);
+        case RELAY_WORLD_REQUEST:
+            return n == 4;
+        case RELAY_WORLD:
+            return n > MP_LATE_HEADER && n <= MP_LATE_PART && p[4] < p[5];
         default:
             return 0;
     }
@@ -365,38 +371,6 @@ int mp_validate_unit_class(int map, int id) {
     return 0;
 }
 
-/* func_L39_006779A8 loads the base through gp. func_L39_00573580
- * uses the exclusive end two words later. The gp offsets come from the
- * load at +0x20 on each retail overlay, identical across regions. */
-static int map_moby(int map, unsigned index, int cls) {
-    static const uint16_t offsets[16] =
-        {0x49c,
-         0x69c,
-         0x59c,
-         0x41c,
-         0x49c,
-         0x41c,
-         0x1c,
-         0x11c,
-         0x11c,
-         0x11c,
-         0x49c,
-         0x69c,
-         0x59c,
-         0x41c,
-         0x49c,
-         0x41c};
-    if (map < 40 || map > 55) {
-        return 0;
-    }
-    const gaddr at = RAC3_MADDR(0x00241640u) + 0x6980u + offsets[map - 40];
-    const gaddr first = GREF(gaddr, at), end = GREF(gaddr, at + 8);
-    if (!first || end <= first || index >= (end - first) / 256u) {
-        return 0;
-    }
-    return !cls || GREF(uint16_t, first + index * 256u + 0xAAu) == cls;
-}
-
 /* func_L40_0053F570 either spawns a moby (-1) or reuses a placed one.
  * Using another class's variables would give its constructor the wrong layout.
  * Only a create or group names its sender: func_00197498 puts the sender's
@@ -434,7 +408,7 @@ static int unit_sender(const uint8_t* p, int map, int client) {
         return 0;
     }
     const unsigned index = relay_le(p + (arg == 0x109A ? 48 : arg == 0x109D ? 64 : 24));
-    return index == UINT32_MAX || map_moby(map, index, arg);
+    return index == UINT32_MAX || mp_map_moby(map, index, arg);
 }
 
 /* As in func_L39_0061BED0, count only slots belonging to this DME client.
@@ -464,6 +438,13 @@ int mp_validate_sender(int kind, const uint8_t* body, size_t bytes, int client, 
     }
     if (kind == RELAY_KINDS) {
         return !bytes || host;
+    }
+    /* A late player asks the host, and only the host answers. */
+    if (kind == RELAY_WORLD_REQUEST) {
+        return room.host == srv.session && mp_net_match_locked();
+    }
+    if (kind == RELAY_WORLD) {
+        return host;
     }
     if (kind == RELAY_ROOM_STATE) {
         if (!host || (body[1] != room.capacity && !(body[1] == 8 && room.capacity < 8))) {
@@ -505,7 +486,7 @@ int mp_validate_sender(int kind, const uint8_t* body, size_t bytes, int client, 
             return sender_slot(client, -1, (p[23] >> 1) & 1);
         case 11:
             return (map == 41 || map == 42 || map == 45 || map == 51 || map == 52 || map == 55)
-                   && map_moby(map, relay_le(p), 0);
+                   && mp_map_moby(map, relay_le(p), 0);
         case 12:
             return ((relay_le(p) >> 10) & 7) == (unsigned)(client & 7);
         case CHANNEL_HIT_CLAIM:

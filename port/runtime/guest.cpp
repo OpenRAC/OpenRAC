@@ -98,7 +98,8 @@ void forget_answers() {
 // last key to land there kept.
 //
 // Meant to be thread_local, so it takes no lock. It empties itself when g_answer_generation moves.
-template <typename... Parts>
+// It has 2 to the power `SlotBits` slots.
+template <int SlotBits, typename... Parts>
 class AnswerCache {
 public:
     using Key = std::tuple<Parts...>;
@@ -136,9 +137,6 @@ private:
         bool used = false;  // True once the slot holds an answer.
     };
 
-    // The table has 2 to the power kSlotBits slots (1024).
-    static constexpr int kSlotBits = 10;
-
     // Returns the slot `key` hashes to.
     static std::size_t slot(const Key& key) {
         std::uint64_t h = 0;
@@ -152,12 +150,15 @@ private:
         );
 
         // The top bits are the best mixed, so they pick the slot.
-        return static_cast<std::size_t>(h >> (64 - kSlotBits));
+        return static_cast<std::size_t>(h >> (64 - SlotBits));
     }
 
-    std::array<Entry, std::size_t{1} << kSlotBits> m_entries{};  // The slots.
+    std::array<Entry, std::size_t{1} << SlotBits> m_entries{};  // The slots.
     unsigned m_generation = 0;  // The g_answer_generation the slots were filled under.
 };
+
+// 1024 slots hold the folded calls of a frame.
+constexpr int kCallSlotBits = 10;
 
 // Answers kept for good, by `Key`. Not locked: each user guards its table with a lock it names.
 template <typename Key>
@@ -1390,15 +1391,23 @@ gaddr jal_target(gaddr at, std::uint32_t w) {
     return (at & 0xF0000000u) | ((w & 0x03FFFFFFu) << 2);
 }
 
+// Returns whether `e` can be a folded wrapper: only a function registered at two places, or by
+// several programs, can.
+bool can_be_wrapper(const Entry& e) {
+    const auto folded = g_functions.folded.find(e.fn);
+
+    return g_functions.ambiguous.count(e.fn) != 0
+           || (folded != g_functions.folded.end() && folded->second == kSeveral);
+}
+
 // Returns where the folded wrapper at `address` (the function `e` names) goes: the target of its
 // jal, read from the program in memory. Nothing when `e` cannot be a folded wrapper or the code
 // at `address` is not one.
 std::optional<gaddr> wrapper_target(gaddr address, const Entry& e) {
     const bool ambiguous = g_functions.ambiguous.count(e.fn) != 0;
-    const auto folded = g_functions.folded.find(e.fn);
 
-    // Only a function registered at two places, or by several programs, can be a folded wrapper.
-    if (!ambiguous && (folded == g_functions.folded.end() || folded->second != kSeveral)) {
+    // This one's code tells nothing.
+    if (!can_be_wrapper(e)) {
         return std::nullopt;
     }
 
@@ -1497,14 +1506,72 @@ int loaded_overlay() {
                                                  : g_functions.overlay;
 }
 
+// Returns the overlay loaded now, noting it in g_functions.overlay (defined below).
+int current_overlay();
+
+// One place this thread called by its address, and the function a call there runs.
+struct KeptCall {
+    gaddr address = 0;        // The place called; 0 while the slot is empty.
+    int overlay = 0;          // The overlay loaded then.
+    unsigned generation = 0;  // The g_answer_generation it was found under.
+    bool wrapper = false;     // Whether it can be a folded wrapper, so its code matters.
+    // Such a code's first, third and fifth word then, which tell a wrapper and where it goes.
+    // Others now mean that the program was not in memory yet.
+    std::array<std::uint32_t, 3> words{};
+    gaddr entry = 0;               // The place of the function that runs.
+    openrac_host_fn fn = nullptr;  // That function.
+};
+
+// The slots for the calls of a frame.
+constexpr std::size_t kKeptCalls = 2048;
+
+// Returns this thread's slot for a call to `address`. Code addresses are word-aligned.
+KeptCall& kept_call(gaddr address) {
+    thread_local std::array<KeptCall, kKeptCalls> calls{};
+
+    return calls[(address >> 2) % kKeptCalls];
+}
+
+// Returns the words of the code at `address` that KeptCall keeps.
+std::array<std::uint32_t, 3> wrapper_words(gaddr address) {
+    return {code_word(address), code_word(address + 8), code_word(address + 16)};
+}
+
 }  // namespace
 
 extern "C" {
 
 openrac_host_fn openrac_guest_function(gaddr address) {
+    KeptCall& kept = kept_call(address);
+    const unsigned generation = g_answer_generation.load(std::memory_order_relaxed);
+
+    // Called before with the same program: no table to search.
+    if (kept.fn != nullptr && kept.address == address && kept.generation == generation
+        && kept.overlay == current_overlay()
+        && (!kept.wrapper || kept.words == wrapper_words(address))) {
+        openrac_guest_last_entry = kept.entry;
+        openrac_guest_last_fn = kept.fn;
+
+        return kept.fn;
+    }
+
     // The port has a function at this address: it, or where its folded wrapper goes.
     if (const Entry* e = find(address)) {
-        return follow_wrappers(address, e);
+        const openrac_host_fn fn = follow_wrappers(address, e);
+
+        const bool wrapper = can_be_wrapper(*e);
+
+        kept = KeptCall{
+            address,
+            g_functions.overlay,
+            generation,
+            wrapper,
+            wrapper ? wrapper_words(address) : std::array<std::uint32_t, 3>{},
+            openrac_guest_last_entry,
+            fn
+        };
+
+        return fn;
     }
 
     // In another level's update (openrac_guest_foreign_enter), a callback the loaded program set
@@ -1875,7 +1942,7 @@ gaddr openrac_folded_call(const uint32_t* places, int count, gaddr caller, uint3
     }
 
     const int overlay = loaded_overlay();
-    thread_local AnswerCache<int, gaddr, std::uint32_t, int, int> answers;
+    thread_local AnswerCache<kCallSlotBits, int, gaddr, std::uint32_t, int, int> answers;
 
     return answers.remember({overlay, caller, places[0], count, k}, [&] { return folded_call(q); });
 }
@@ -1892,7 +1959,7 @@ gaddr openrac_folded_address(
     }
 
     const int overlay = loaded_overlay();
-    thread_local AnswerCache<int, gaddr, std::uint32_t, int, int, gaddr> answers;
+    thread_local AnswerCache<kCallSlotBits, int, gaddr, std::uint32_t, int, int, gaddr> answers;
 
     return answers.remember({overlay, caller, places[0], count, k, fallback}, [&] {
         return folded_address(q, fallback);
@@ -3680,7 +3747,7 @@ gaddr openrac_relocate_data(gaddr address) {
         return address;
     }
 
-    thread_local AnswerCache<int, gaddr> answers;
+    thread_local AnswerCache<kCallSlotBits, int, gaddr> answers;
 
     return answers.remember({overlay, address}, [&] {
         return relocate_data_slow(address, overlay);
@@ -3729,6 +3796,24 @@ gaddr relocate_code(gaddr address) {
     }
 
     return address;
+}
+
+// Where one global of a level is in the program loaded then, as this thread asked last.
+struct KeptPlace {
+    std::uint64_t key = ~std::uint64_t{0};  // The address, its level and the program loaded.
+    gaddr place = 0;                        // The answer.
+    std::uint32_t generation = 0;           // The g_answer_generation it was found under.
+};
+
+// Up Your Arsenal's multiplayer reads some 4,300 globals of its level (measured), so with fewer
+// slots two that a loop reads would push each other out again and again.
+constexpr std::size_t kKeptPlaces = 8192;
+
+// Returns this thread's slot for the global at `address`. Neighbours get slots of their own.
+KeptPlace& kept_place(gaddr address) {
+    thread_local std::array<KeptPlace, kKeptPlaces> places{};
+
+    return places[(address >> 2) % kKeptPlaces];
 }
 
 }  // namespace
@@ -3820,12 +3905,21 @@ gaddr openrac_relocate_level_data(int from, gaddr address) {
         return address;
     }
 
-    thread_local AnswerCache<int, int, gaddr> answers;
+    KeptPlace& kept = kept_place(address);
+    // Levels are numbered from 0 and the executable is -1, so with one added each fits a byte.
+    const std::uint64_t key = static_cast<std::uint64_t>(address)
+                              | static_cast<std::uint64_t>((from + 1) & 0xFF) << 32
+                              | static_cast<std::uint64_t>((overlay + 1) & 0xFF) << 40;
+    const std::uint32_t generation = g_answer_generation.load(std::memory_order_relaxed);
 
-    return answers.remember({from, overlay, address}, [&] {
+    // The translated code asks this for every global it reads, mostly for the same ones.
+    if (kept.key != key || kept.generation != generation) {
         const std::scoped_lock hold(g_relocation.lock);
-        return relocate_by(level_pair_map(from, overlay), address);
-    });
+
+        kept = KeptPlace{key, relocate_by(level_pair_map(from, overlay), address), generation};
+    }
+
+    return kept.place;
 }
 
 const gaddr* openrac_module_row = nullptr;
@@ -4545,7 +4639,7 @@ extern "C" {
 // program loaded and every argument (each function remembers its own for good).
 
 gaddr openrac_relocate_code(gaddr address) {
-    thread_local AnswerCache<int, gaddr> answers;
+    thread_local AnswerCache<kCallSlotBits, int, gaddr> answers;
 
     return answers.remember({current_overlay(), address}, [&] { return relocate_code(address); });
 }
@@ -4556,7 +4650,7 @@ gaddr openrac_relocate_level_code(int from, gaddr address) {
         return module_place(from, address, current_overlay());
     }
 
-    thread_local AnswerCache<int, int, gaddr> answers;
+    thread_local AnswerCache<kCallSlotBits, int, int, gaddr> answers;
 
     return answers.remember({current_overlay(), from, address}, [&] {
         return relocate_level_code(from, address);
@@ -4564,7 +4658,7 @@ gaddr openrac_relocate_level_code(int from, gaddr address) {
 }
 
 gaddr openrac_data_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gaddr target) {
-    thread_local AnswerCache<int, int, gaddr, std::uint32_t, gaddr, gaddr> answers;
+    thread_local AnswerCache<kCallSlotBits, int, int, gaddr, std::uint32_t, gaddr, gaddr> answers;
 
     return answers.remember({current_overlay(), from, canon, size, self, target}, [&] {
         return data_in_copy(CopyQuery{from, canon, size, self, target});
@@ -4572,7 +4666,7 @@ gaddr openrac_data_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gad
 }
 
 gaddr openrac_level_call(gaddr caller, uint32_t size, gaddr callee) {
-    thread_local AnswerCache<int, gaddr, std::uint32_t, gaddr> answers;
+    thread_local AnswerCache<kCallSlotBits, int, gaddr, std::uint32_t, gaddr> answers;
 
     return answers.remember({current_overlay(), caller, size, callee}, [&] {
         const gaddr copy = relocate_code(caller);
@@ -4599,7 +4693,7 @@ gaddr openrac_level_call(gaddr caller, uint32_t size, gaddr callee) {
 }
 
 gaddr openrac_code_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gaddr target) {
-    thread_local AnswerCache<int, int, gaddr, std::uint32_t, gaddr, gaddr> answers;
+    thread_local AnswerCache<kCallSlotBits, int, int, gaddr, std::uint32_t, gaddr, gaddr> answers;
 
     return answers.remember({current_overlay(), from, canon, size, self, target}, [&] {
         return code_in_copy(CopyQuery{from, canon, size, self, target});
@@ -4610,7 +4704,8 @@ gaddr openrac_code_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gad
 gaddr openrac_code_formed(
     int from, gaddr canon, uint32_t size, gaddr self, gaddr target, gaddr fallback
 ) {
-    thread_local AnswerCache<int, int, gaddr, std::uint32_t, gaddr, gaddr, gaddr> answers;
+    thread_local AnswerCache<kCallSlotBits, int, int, gaddr, std::uint32_t, gaddr, gaddr, gaddr>
+        answers;
 
     return answers.remember({current_overlay(), from, canon, size, self, target, fallback}, [&] {
         return code_formed(CopyQuery{from, canon, size, self, target}, fallback);
@@ -4618,7 +4713,7 @@ gaddr openrac_code_formed(
 }
 
 gaddr openrac_call_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gaddr target) {
-    thread_local AnswerCache<int, int, gaddr, std::uint32_t, gaddr, gaddr> answers;
+    thread_local AnswerCache<kCallSlotBits, int, int, gaddr, std::uint32_t, gaddr, gaddr> answers;
 
     return answers.remember({current_overlay(), from, canon, size, self, target}, [&] {
         return call_in_copy(CopyQuery{from, canon, size, self, target});
@@ -4629,7 +4724,16 @@ gaddr openrac_call_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gad
 gaddr openrac_hook_in_copy(
     gaddr exe_fn, uint32_t size, int home, gaddr home_fn, gaddr stub, uint32_t k
 ) {
-    thread_local AnswerCache<int, gaddr, std::uint32_t, int, gaddr, gaddr, std::uint32_t> answers;
+    thread_local AnswerCache<
+        kCallSlotBits,
+        int,
+        gaddr,
+        std::uint32_t,
+        int,
+        gaddr,
+        gaddr,
+        std::uint32_t>
+        answers;
 
     return answers.remember({current_overlay(), exe_fn, size, home, home_fn, stub, k}, [&] {
         return hook_in_copy(HookQuery{exe_fn, size, home, home_fn, stub, k});

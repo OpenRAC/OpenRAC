@@ -104,4 +104,8 @@ void hybrid_wait(Clock::time_point deadline, Margin& margin, Now now, Sleep slee
 // Android, the standard library's sleep elsewhere). Each thread learns its own margin.
 void until(Clock::time_point deadline);
 
+// Waits until about `deadline` with the system's sleep alone, for a game nobody watches: it may end
+// late by what the sleep does, and costs no processor time.
+void nap_until(Clock::time_point deadline);
+
 }  // namespace openrac::precise_wait

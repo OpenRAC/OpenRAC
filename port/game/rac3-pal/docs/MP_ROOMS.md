@@ -608,3 +608,51 @@ load, store or call and its delay instruction against the PAL image.
   `wide destroy`, `wide join`, `wide leave`, `wide election`, `wide release`, `wide clamp`,
   `wide offline`, `wide offline end` and `wide drop=`. Re-enter the same map, reuse a DME ID and compare a
   two-player match at widths 8, 9 and 16 before filling the room.
+
+## 6. Bots
+
+A host can fill its room with bots: up to 7, on easy, normal or hard. CREATE GAME has a row for
+each when the server allows bots (`MAX_BOTS`) and the system can run a second game (not Android).
+
+A bot is a copy of the game without a picture or sound that the host's game starts. It logs in with
+a ticket from the server and joins like a player, so the rules of the match are the same for it.
+The server's side is in its `docs/protocol.md`, "Bots".
+
+| Where | What it is |
+|---|---|
+| `host/mp_bot_host.c` | in the host's game: tickets, starting and ending the copies |
+| `host/mp_bot.c` | in the copy: the way into the room |
+| `host/mp_bot_sense.c` | what the bot sees, hears and remembers |
+| `host/mp_bot_goal.c` | where it goes: nodes, flags, weapons, health |
+| `host/mp_bot_fight.c` | what it does in a fight |
+| `host/mp_bot_aim.c` | how it turns the view |
+| `host/mp_bot_brain.c` | puts these together into one pad |
+| `host/mp_bot_nav.c` | where it can walk |
+| `host/mp_bot_link.c` | its movement on the way to the server |
+
+### What a bot may do
+
+A bot only presses buttons and moves sticks. One thing goes without buttons: after a death it sets the
+map screen's choice of the place to live again, as a player does there. It gets no extra health, damage or weapons. It sees what
+is in front of it and not behind a wall, reacts late, and its hand shakes. The skill sets these
+limits and how often it uses a trick (`struct mind_traits`). At each life it draws a new character:
+how bold it is, its favorite weapon and its taste in ways. So no two matches are the same.
+
+### Ways
+
+There are no paths made by hand. A bot looks at the map's own collision with rays and builds a graph
+of the places one can walk or jump to, so a custom map works too. Pads and teleporters are ways of
+that graph. It grows while the bot plays and is kept on disk for the next match. A place where bots
+fall or get stuck costs more from then on, and so does ground that a node's turret of the other team
+watches, as long as that turret stands.
+
+### Cost
+
+- A copy draws nothing, makes no sound, and has a low priority.
+- The host's game does not run the bots' minds. It hands their movement on.
+- The bots of one machine tell each other their movement through pipes. To the server goes one stream
+  for all of them: a [bundle](MP_PROTOCOL.md#repeated-movement) whose number of acks is 255, then for
+  each sample its length (u16), its bot's session (u32) and the sample. The server's acks name the
+  bot as the source.
+- Each sample goes three times, and again after 120 ms without an ack. After 250 ms it also goes
+  over TCP.

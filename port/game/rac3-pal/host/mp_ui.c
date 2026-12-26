@@ -20,8 +20,10 @@
 #include <string.h>
 
 #include "mp/game_protos.h"
+#include "mp_bot.h"
 #include "mp_front.h"
 #include "mp_log.h"
+#include "mp_menus.h"
 #include "mp_net_internal.h"
 #include "mp_room.h"
 #include "mp_ui_parts.h"
@@ -688,6 +690,11 @@ void mp_func_L39_006862D0(gaddr mgr) {
 
 /* The 2D pass (func_L39_005D69C0, frontbin's func_003B3158). */
 int mp_func_L39_005D69C0(int a0) {
+    /* The port's menus and the maps have nothing for a bot to look at. */
+    if (mp_bot() && (rac3_front_draw() || openrac_game_loaded_overlay() != MENU_PROGRAM)) {
+        return 0;
+    }
+
     if (rac3_front_shown()) {
         const int backdrop = mp_ui_draw_backdrop(a0);
 

@@ -39,6 +39,7 @@
 #include "mod_menu.h"
 #include "mod_ui.h"
 #include "mods.h"
+#include "openrac/game_copy.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "options_menu.h"
@@ -931,7 +932,9 @@ bool frame(std::span<const std::uint8_t> ram, std::uint32_t chain, std::uint32_t
         return false;
     }
 
-    TickPackets packets = capture_tick_packets(tick, chain);
+    // A picture that nobody sees has no 2D path to read.
+    TickPackets packets =
+        openrac_game_unseen != 0 ? TickPackets{} : capture_tick_packets(tick, chain);
 
     // A tick that draws no picture ends here.
     if (skip_tick(tick, packets)) {

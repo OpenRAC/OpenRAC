@@ -324,6 +324,8 @@ Counts per layer:
 | 6 Port relay | 8 | `RELAY_REPLAY` | C | [4.6](#l6) |
 | 6 Port relay | 9 | `RELAY_KINDS` | C | [4.6](#l6) |
 | 6 Port relay | 10 | `RELAY_TYPED` | C | [4.6](#l6) |
+| 11 | `RELAY_WORLD_REQUEST` | u32 request number | A [late player](#late-joins) asks the host for the match. |
+| 12 | `RELAY_WORLD` | u32 request number, u8 part, u8 parts, then a part of the match | The host's answer, to that player only. |
 | 6 Port relay | — | `GAME_ADVERT` | V | [4.6](#l6) |
 
 ---
@@ -585,6 +587,8 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | HELLO u32 | 16384 | EXT_QUICK_MATCH | Request a suitability bit for Quick Match |
 | HELLO u32 | 32768 | EXT_STATE_REPEAT | Requires EXT_RELAY_STATE. [Repeated movement](#repeated-movement) |
 | HELLO u32 | 65536 | EXT_MAPS | [Custom maps](#custom-maps) on TCP 32. Works without keys. |
+| HELLO u32 | 131072 | EXT_LATE_JOIN | [Join running matches](#late-joins) and take players who do |
+| HELLO u32 | 262144 | EXT_BOTS | Run [bots](MP_ROOMS.md#6-bots) for this console's own game |
 | TCP 6 features u8 | 1 | FEATURE_KICK | Host kick |
 | TCP 6 features u8 | 2 | FEATURE_RESUME | Server supports session return |
 | TCP 6 features u8 | 4 | FEATURE_ADVERT | Party adverts |
@@ -602,11 +606,12 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | TCP 6 final u8 | 128 | OFFER_QUICK_MATCH | LIST2 flag 32 marks a suitable host |
 | TCP 16 flags | 1, 2 | Hidden, locked | Suppress recommendations, require CHANNEL2 or refuse admission when closed |
 | PARTY LIST flags | 1 | LIST_ADVERTS | Include advert bytes |
-| PARTY STATE flags | 1 | STATE_ADMITS_JOINS | Allow late joins. RAC3 leaves this clear. |
+| PARTY STATE flags | 1 | STATE_ADMITS_JOINS | Allow [late joins](#late-joins). Set while a match runs that takes new players. |
 | RELAY kind | 1, 2, 3 | ROOM_PACKET, OBJECT, OBJECT_RELEASE | Untyped message and object lifetime |
 | RELAY kind | 4, 5 | OBJECT_WIDE, MATCH_END_WIDE | Reliable companions for slots above eight |
 | RELAY kind | 6, 7 | ROOM_STATE, ROOM_REQUEST | Host snapshot and player request |
 | RELAY kind | 8, 9, 10 | REPLAY, KINDS, TYPED | Directed replay, capability announcement and flagged game message |
+| RELAY kind | 11, 12 | WORLD_REQUEST, WORLD | The running match for a [late player](#late-joins) |
 | TYPED flags | 0x10, 0x40, 0x80 | Send flags | Either of the first two requires TCP. Only flags 0 or 0x80 on validated class 2 channel 9 can use secure movement. |
 | Legacy UDP kind | 0, 1 | BIND, STATE | Token and host routing |
 | Secure UDP kind | 0 | BIND | Endpoint, listening flag and acknowledgement |
@@ -2661,6 +2666,39 @@ and other events of a moment (channels 0, 3, 9, 13, 14, 15 and 19) are not sent 
 keeps at most 128 KB, and the server 120 seconds.
 A frame of a player who is away now is older than that player's own break, so it counts, except those of a moment.
 Nothing of a late joiner counts. Frames of a player who left meanwhile are dropped.
+
+### Late joins
+
+A player can join a match that already runs, in every mode. The host can turn it off with a rule of
+CREATE GAME (`MP_FILTER_LATE`). The match is open from 3 seconds after its start until a minute
+before its end (`host/mp_late.c`).
+
+1. The host's [PARTY STATE](#rac3-packet-and-capability-table) says the match takes players. The
+   server lists it as open for clients with `EXT_LATE_JOIN`.
+2. The newcomer joins the party and sends the game's own join request. The host runs the game's own
+   handler, which refuses everybody in a started match, so the host hides the start from it for
+   that one call.
+3. The host picks the team: the one with fewer players, then the one that is behind, then the one
+   the player asked for. In Deathmatch without teams each player has their own.
+4. The newcomer loads the map as at any start. On a custom map it first gets the file.
+5. It asks for the match with `RELAY_WORLD_REQUEST`. The host answers with `RELAY_WORLD` parts of at
+   most 1024 bytes. It asks again when an answer is not whole after 3 seconds. It asks a second time
+   in any case, for what changed while the first answer was on its way.
+
+The match is a list of records: u8 type, u16 length, then the fields (`host/mp_world.c`). A reader
+skips a type it does not know, so a new one goes at the end.
+
+| Type | What | Fields |
+|---|---|---|
+| 1 | an object of the map | who decides about it, its state, and for a node its owner, for a flag its carrier and place, for a pickup its item |
+| 2 | a vehicle | its place, health and riders |
+| 3 | a room packet about an AI unit | as its sender made it, so the newcomer makes the same unit |
+| 4 | an AI unit | its place, health and state |
+| 5 | one player's score | |
+| 6 | the match | the clock and the captures of each team |
+
+The newcomer changes its own game with the game's own events where there is one, so sounds, lights
+and the radar follow. Until the match is here it keeps its world still.
 
 ### Playback of remote players
 

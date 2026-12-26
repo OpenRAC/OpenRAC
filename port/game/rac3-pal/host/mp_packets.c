@@ -8,6 +8,7 @@
  * Owns no state of its own: it reads the frames (mp_link.c) and applies them to `room`, `lobby`,
  * `stats`, `dme` and the net objects. */
 
+#include "mp_bot.h"
 #include "mp_custom_map.h"
 #include "mp_known.h"
 #include "mp_net_internal.h"
@@ -518,6 +519,11 @@ static int rules_accepted(net_link* link, reader offer) {
         return 0;
     }
 
+    /* The player who brings a bot has accepted them. */
+    if (mp_bot()) {
+        return 1;
+    }
+
     /* Without TLS there is no key to accept rules from; only a test's server is such a one. */
     if (!policy[0] || key == NULL || mp_known_accepted(key, policy)) {
         return 1;
@@ -624,6 +630,16 @@ static void login_challenge(net_link* link, reader* r) {
         return;
     }
 
+    /* A bot has no key of its own: the ticket is its proof. */
+    if (mp_bot()) {
+        link->login = LOGIN_BOT;
+        tx = link;
+        mp_net_srv_begin(PACKET_ACCOUNT, ACCOUNT_BOT);
+        mp_net_srv_text(mp_bot_ticket());
+        mp_net_srv_end();
+        return;
+    }
+
     const enum openrac_login_result result =
         openrac_player_answer(link == &hub, (const char*)r->p, length, answer, sizeof answer);
 
@@ -649,7 +665,9 @@ static void login_challenge(net_link* link, reader* r) {
 /* LOGGED_IN has a positive or zero 32-bit account, printable label, empty token and
  * created=0. Unnamed key holders have id zero too, but never a guest label. */
 static int login_accepted(net_link* link, reader* r) {
-    if ((link->login != LOGIN_PROOF && link->login != LOGIN_GUEST) || r->n < 14
+    const int bot = link->login == LOGIN_BOT;
+
+    if ((link->login != LOGIN_PROOF && link->login != LOGIN_GUEST && !bot) || r->n < 14
         || mp_net_rd_i32(r) != 0) {
         return 0;
     }
@@ -670,7 +688,7 @@ static int login_accepted(net_link* link, reader* r) {
 
     const int guest = length >= 6 && !memcmp(r->p, "Guest ", 6);
 
-    if ((link->login == LOGIN_GUEST) != guest || (guest && account != 0)) {
+    if ((link->login == LOGIN_GUEST) != guest || ((guest || bot) && account != 0)) {
         return 0;
     }
 

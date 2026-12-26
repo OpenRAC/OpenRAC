@@ -87,6 +87,8 @@ typedef struct {
     int split;                /* One of two players' views. */
 } PingCamera;
 
+/* Returns map `map`'s own line query, bounded to the scratchpad, or NULL for no map. */
+rac3_coll_line_fn mp_ping_line(int map);
 /* The collision function is the loaded map's bounded wrapper. */
 int mp_ping_camera(PingCamera* camera);
 int mp_ping_trace(const PingCamera* camera, rac3_coll_line_fn line, int skip, PingPoint* point);

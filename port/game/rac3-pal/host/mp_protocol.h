@@ -27,7 +27,8 @@ enum rac3_mp_account {
     ACCOUNT_PROOF,
     ACCOUNT_GUEST,
     ACCOUNT_IDENTITY,
-    ACCOUNT_REPLY
+    ACCOUNT_REPLY,
+    ACCOUNT_BOT /* The ticket of a bot (mp_bot.h). */
 };
 
 /* PACKET_ERROR's reasons. */
@@ -336,6 +337,11 @@ enum rac3_mp_relay_kind {
     RELAY_KINDS = 9,
     /* DME send flags followed by the same bytes as RELAY_ROOM_PACKET. */
     RELAY_TYPED = 10,
+    /* A late player asks the host for the running match (mp_late.h): LE u32 request number. */
+    RELAY_WORLD_REQUEST = 11,
+    /* The host's answer to one member: LE u32 request number, u8 part, u8 parts, then that part of
+     * the snapshot (mp_world.h). */
+    RELAY_WORLD = 12,
 };
 
 #endif /* OPENRAC_RAC3_MP_PROTOCOL_H */

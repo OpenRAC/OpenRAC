@@ -5,6 +5,7 @@
  */
 #include "mp_match.h"
 
+#include "mp_bot.h"
 #include "mp_custom_map.h"
 #include "mp_net_internal.h"
 #include "mp_rooms.h"
@@ -105,6 +106,40 @@ static void begin_join(int grant) {
     lobby.join_ms = mp_net_host_ms();
     lobby.join_code[0] = 0;
     memset(lobby.join_req, 0, sizeof lobby.join_req);
+}
+
+int mp_match_follow_ticket(void) {
+    /* The server answers with the player's room, as it does an accepted invitation. */
+    if (!match_available() || !srv.invites) {
+        return 0;
+    }
+
+    match.progress = (mp_match_progress){0};
+    begin_join(1);
+    mp_net_srv_begin(PACKET_INVITE, 6);
+    mp_net_srv_end();
+
+    return 1;
+}
+
+/* Reads the server's words about bots: the most this player may bring, or a ticket for one.
+ * Returns 0 for a packet that is neither. */
+static int bot_word(int op, reader r) {
+    if (op == 5 && r.n == 1) {
+        mp_bots_limit(*r.p);
+        return 1;
+    }
+
+    /* A ticket is a short text; one too long is cut and then no ticket. */
+    if (op == 6 && r.n >= 2) {
+        char ticket[64];
+
+        mp_net_rd_text(&r, ticket, sizeof ticket);
+        mp_bots_ticket(ticket);
+        return 1;
+    }
+
+    return 0;
 }
 
 int mp_invite_answer(uint64_t id, int accept) {
@@ -365,7 +400,7 @@ void mp_match_packet(reader r) {
     } else if (op == 2 && r.n == 1 && *r.p <= 1) {
         match.status = *r.p ? -1 : 1;
     } else if (!((op == 0 && add_note(r)) || (op == 3 && invite_page(r))
-                 || (op == 4 && invite_grant(r)))) {
+                 || (op == 4 && invite_grant(r)) || bot_word(op, r))) {
         if (op == 4 && match.granting) {
             mp_net_lobby_reply_join(M_GAME_NOT_FOUND, 0);
         }
@@ -427,7 +462,7 @@ static int best_match(int locals) {
 
         if (mode > 2 || (match.mode >= 0 && match.mode != mode) || game->max > mp_net_max_players()
             || seats < locals || locals > mp_net_map_seats(mp_net_advert_map(&game->ad))
-            || game->ad.status >= 2 || p->custom != 0
+            || (game->ad.status >= 2 && !(p->flags & MP_OPEN_MATCH)) || p->custom != 0
             || (p->revision && !mp_filters_open(p, game->max))) {
             continue;
         }
@@ -447,7 +482,11 @@ static int best_match(int locals) {
 
         const int ping = p->revision && p->latency_ms >= 0 ? p->latency_ms : 500;
         const int suitable = srv.quick_match && (p->flags & MP_SUITS);
-        const int score = ping - 4 * seats - (friends ? 120 : 0) - (suitable ? 65536 : 0);
+
+        /* A room that waits comes before a match that runs. */
+        const int running = p->phase ? 1 << 20 : 0;
+
+        const int score = ping - 4 * seats - (friends ? 120 : 0) - (suitable ? 65536 : 0) + running;
 
         if (score < cost
             || (score == cost && best >= 0 && strcmp(game->code, lobby.games[best].code) < 0)) {
@@ -536,6 +575,8 @@ int mp_quick_find(int mode) {
 }
 
 void mp_match_tick(void) {
+    mp_bots_frame();
+
     if (match.progress.step == MP_MATCH_READY && !room.in) {
         match.progress = (mp_match_progress){0};
     }

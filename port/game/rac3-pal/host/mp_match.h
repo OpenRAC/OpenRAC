@@ -39,6 +39,10 @@ typedef struct {
     int checked, eligible;
 } mp_match_progress;
 
+/* Asks for the way into the room of the player whose ticket this bot has. Returns 0 when it cannot
+ * now. */
+int mp_match_follow_ticket(void);
+
 /* Ask for one page of up to 64 players. Pass zero first, then the last session. */
 int mp_peers_ask(int32_t after);
 /* A nonempty game code marks a joinable game. More is true if another page exists. */

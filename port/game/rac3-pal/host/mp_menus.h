@@ -13,6 +13,9 @@
 
 #include "openrac/guest.h"
 
+/* The program of the menus, by its level number (seen in game code: the overlay loader). */
+#define MENU_PROGRAM 39
+
 /* The screen manager (0 before the lobby is up), the pad record the menus read, tNW_GameSettings
  * (0 outside a room; the options of the next game follow it) and the Medius lobby's context. */
 #ifdef RAC3_PAL

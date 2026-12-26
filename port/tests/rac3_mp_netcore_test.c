@@ -95,8 +95,10 @@ void rac3_mp_playback_received(void) {}
 #include "../game/rac3-pal/host/mp_fairplay.c"
 #include "../game/rac3-pal/host/mp_hits.c"
 #include "../game/rac3-pal/host/mp_integrity.c"
+#include "../game/rac3-pal/host/mp_late.c"
 #include "../game/rac3-pal/host/mp_link.c"
 #include "../game/rac3-pal/host/mp_lobby.c"
+#include "../game/rac3-pal/host/mp_map_tables.c"
 #include "../game/rac3-pal/host/mp_match.c"
 #include "../game/rac3-pal/host/mp_net.c"
 #include "../game/rac3-pal/host/mp_netobj.c"
@@ -112,6 +114,7 @@ void rac3_mp_playback_received(void) {}
 #include "../game/rac3-pal/host/mp_stats.c"
 #include "../game/rac3-pal/host/mp_text.c"
 #include "../game/rac3-pal/host/mp_validate.c"
+#include "../game/rac3-pal/host/mp_world.c"
 #pragma GCC diagnostic pop
 
 /* A local stream with an explicit retry, independent of the TLS loopback test. */
@@ -439,6 +442,13 @@ void rac3_mp_wide_object_clear(gaddr addr) {
 
 void rac3_mp_wide_object(gaddr addr) {
     (void)addr;
+}
+
+/* The tests that need the match's state put it in place. */
+static gaddr match_state;
+
+gaddr rac3_mp_wide_mode(void) {
+    return match_state;
 }
 
 gaddr rac3_mp_wide_settings(uint32_t offset, int slot) {
@@ -1016,11 +1026,11 @@ static void hello(openrac_transport* stream) {
         assert(!strcmp(text, "none") && ERROR_MODS == 17);
         assert(
             mp_net_rd_i32(&r)
-            == (link == &srv
-                    ? 15 | EXT_RESULTS | EXT_FILTERS | EXT_FAIRPLAY | EXT_NOTICES | EXT_ROOMS
-                          | EXT_INVITES | EXT_ADMIN | EXT_SCORE_PING | EXT_MODERATOR
-                          | EXT_VOICE_MUTE | EXT_QUICK_MATCH | EXT_STATE_REPEAT | EXT_MAPS
-                    : EXT_RESULTS | EXT_FILTERS)
+            == (link == &srv ? 15 | EXT_RESULTS | EXT_FILTERS | EXT_FAIRPLAY | EXT_NOTICES
+                                   | EXT_ROOMS | EXT_INVITES | EXT_ADMIN | EXT_SCORE_PING
+                                   | EXT_MODERATOR | EXT_VOICE_MUTE | EXT_QUICK_MATCH
+                                   | EXT_STATE_REPEAT | EXT_MAPS | EXT_LATE_JOIN | EXT_BOTS
+                             : EXT_RESULTS | EXT_FILTERS)
         );
         /* The hub extension mask stays unchanged. */
         assert(
@@ -1124,11 +1134,11 @@ static void city_offer(uint8_t session, const uint8_t* bytes, size_t length) {
  * offer's size. */
 static size_t rules_offer(uint8_t out[88], const char* text) {
     char whole[256], policy[65];
-    const size_t rules = strlen(text) + 1;
+    const size_t rules_size = strlen(text) + 1;
 
-    memcpy(whole, text, rules);
-    memcpy(whole + rules, PRIVACY, sizeof PRIVACY);
-    openrac_transport_hash(whole, rules + sizeof PRIVACY - 1, policy);
+    memcpy(whole, text, rules_size);
+    memcpy(whole + rules_size, PRIVACY, sizeof PRIVACY);
+    openrac_transport_hash(whole, rules_size + sizeof PRIVACY - 1, policy);
     memset(out, 0, 88);
     out[12] = FEATURE_KEYS;
     out[22] = 64;
@@ -2543,10 +2553,10 @@ static void staging_edits(void) {
     assert(!start.n);
     srv.stream->blocked = 0;
     mp_net_link_flush(&srv);
-    uint8_t late[REQUEST_LEGACY_BYTES] = {REQUEST_SLOT};
+    uint8_t late_request[REQUEST_LEGACY_BYTES] = {REQUEST_SLOT};
     const unsigned before = dme.drops;
 
-    rac3_room_receive(RELAY_ROOM_REQUEST, 20, late, sizeof late);
+    rac3_room_receive(RELAY_ROOM_REQUEST, 20, late_request, sizeof late_request);
     assert(dme.drops == before + 1 && GREF(int16_t, at(GS_STATE, 0)) == 7);
     /* Game Over brings the menu level back while the START sentinel stays up. The match
      * ended with its map, so the server ends its integrity votes before staging returns. */
@@ -5497,7 +5507,7 @@ static void filter_settings(void) {
     assert(mp_filter_step(0, MP_FILTER_LOCKED, -1));
     row.flags = MP_FULL;
     assert(mp_filter_count(0) == MP_FILTER_COUNT);
-    assert(!mp_filter_name(1, mp_filter_count(1)));
+    assert(mp_filter_count(1) == MP_FILTER_COUNT && !mp_filter_name(1, MP_FILTER_COUNT));
     assert(mp_filter_step(0, MP_FILTER_INPUT, 1));
     assert(!mp_filters_show(&row, 4));
     row.host_input = 5;
@@ -6085,7 +6095,14 @@ int test_front_records(openrac_transport* stream, const char** reply, const char
 int test_front_settings(const char** reply);
 
 /* Use the real packet readers without opening any connection. */
+/* The host's bots, with the same globals. */
+int test_bots(void);
+
 int main(int argc, char** argv) {
+    if (argc == 2 && !strcmp(argv[1], "bots")) {
+        return test_bots();
+    }
+
     if (argc == 2 && !strcmp(argv[1], "records")) {
         openrac_transport offline = {.socket = -1, .blocked = 1};
 

@@ -10,6 +10,7 @@
 
 #include "mp_chat_feed.h"
 #include "mp_custom_map.h"
+#include "mp_late.h"
 #include "mp_net_internal.h"
 #include "mp_replay.h"
 #include "mp_text.h"
@@ -195,7 +196,7 @@ void mp_net_party_leave(void) {
 
 /* Offer live successors in stable slot order. This agrees with the server's
  * fallback election even when a smaller client number was recently reused. */
-static void successors(void) {
+void mp_net_party_successors(void) {
     if (!room.in || room.host != srv.session || srv.stream == NULL) {
         return;
     }
@@ -206,7 +207,7 @@ static void successors(void) {
     for (int i = 0; i < room.capacity; i++) {
         const member* m = mp_net_room_member_at(i);
 
-        if (m && m->id != room.host && !m->away && !m->excluded) {
+        if (m && m->id != room.host && !m->away && !m->excluded && !m->late) {
             next[n++] = m->id;
         }
     }
@@ -255,15 +256,16 @@ static void publish_match(void) {
     if (room.controls) {
         mp_net_srv_begin(PACKET_PARTY, PARTY_STATE);
         mp_net_srv_u8(room.started);
-        mp_net_srv_u8(0);
+        mp_net_srv_u8(room.open);
         mp_net_srv_end();
     }
 
     if (mp_net_log()) {
         rac3_mp_log(
-            "[info] rac3: match host=%d started=%d controls=%d\n",
+            "[info] rac3: match host=%d started=%d open=%d controls=%d\n",
             room.host,
             room.started,
+            room.open,
             room.controls
         );
     }
@@ -335,6 +337,8 @@ void mp_net_party_frame(void) {
         }
 
         for (int i = 0; i < room.count; i++) {
+            room.m[i].late = 0;
+
             if (!room.m[i].away && room.m[i].excluded) {
                 room.m[i].excluded = 0;
                 mp_net_dme_report_members();
@@ -343,8 +347,18 @@ void mp_net_party_frame(void) {
         }
     }
 
+    /* The server lets players into the match only while the host says so. */
+    const int open = started && mp_late_open();
+    const int door = open != room.open;
+
+    room.open = open;
+
     if (changed) {
         mp_net_scores_clear();
+        mp_late_reset();
+    }
+
+    if (changed || door) {
         publish_match();
     }
 
@@ -439,6 +453,7 @@ static void admit_roster(void) {
         pending.controls |= room.controls;
         pending.origin = room.origin;
         pending.started = room.started;
+        pending.open = room.open;
         pending.results = room.results;
         pending.played = room.played;
         pending.loading = room.loading;
@@ -472,8 +487,11 @@ static void admit_roster(void) {
             }
         }
 
+        /* The host let this player into the running match. One missed while this console's own link
+         * was broken may have lost its messages, so it stays out. */
         if (locked && !known) {
-            room.m[i].excluded = 1;
+            room.m[i].late = !restoring;
+            room.m[i].excluded = restoring;
         }
     }
 
@@ -531,11 +549,12 @@ static void admit_roster(void) {
 
         if (!seen && mp_net_log()) {
             rac3_mp_log(
-                "[info] rac3: joined session=%d client=%d host=%d excluded=%d\n",
+                "[info] rac3: joined session=%d client=%d host=%d excluded=%d late=%d\n",
                 room.m[i].id,
                 room.m[i].index,
                 room.host,
-                room.m[i].excluded
+                room.m[i].excluded,
+                room.m[i].late
             );
         }
 
@@ -548,7 +567,7 @@ static void admit_roster(void) {
     announce_kinds(0);
 
     if (!first) {
-        successors();
+        mp_net_party_successors();
 
         if (locked && !previous.controls && room.controls) {
             publish_match();
@@ -887,7 +906,7 @@ static void remove_session(int32_t id) {
         rac3_mp_log("[info] rac3: left session=%d client=%d host=%d\n", id, index, room.host);
     }
 
-    successors();
+    mp_net_party_successors();
 }
 
 /* func_00197460 raises a "host gone" dialog flag. A completed server election
@@ -911,8 +930,8 @@ static void elect_host(int32_t id, int32_t epoch) {
     const member* next = mp_net_room_member(id);
 
     if (id == srv.session && epoch > room.epoch && id != room.host
-        && (!next || next->excluded || next->away || !dme.joined || !dme.cb_host
-            || !GREF(gaddr, RAC3_MADDR(0x00241640u)))) {
+        && (!next || next->excluded || next->away || mp_late_waiting() || !dme.joined
+            || !dme.cb_host || !GREF(gaddr, RAC3_MADDR(0x00241640u)))) {
         if (srv.stream) {
             mp_net_srv_begin(PACKET_PARTY, PARTY_HOST_CHANGED);
             mp_net_srv_u8(1);
@@ -984,7 +1003,7 @@ static void elect_host(int32_t id, int32_t epoch) {
         );
     }
 
-    successors();
+    mp_net_party_successors();
     publish_match();
 }
 
@@ -1073,7 +1092,7 @@ void mp_net_on_party(reader* r) {
                 }
 
                 rac3_room_members_changed();
-                successors();
+                mp_net_party_successors();
 
                 if (mp_net_log()) {
                     rac3_mp_log(

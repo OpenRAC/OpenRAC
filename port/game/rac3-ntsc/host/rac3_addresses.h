@@ -568,6 +568,8 @@
 #define RAC3_LADDR_39_0x0024BA00u 0x0024BB00u
 /* between the same code's 0x0024BA00 and 0x0024BA08, both moved by +0x100 (NTSC-U 0x0024BB00, 0x0024BB08) */
 #define RAC3_LADDR_39_0x0024BA04u 0x0024BB04u
+/* a level's death height, between the verified +0x100 pairs at 0024BA08 and 0024BD00 */
+#define RAC3_LADDR_39_0x0024BC30u 0x0024BD30u
 /* the same instruction of the same code: func_L39_0059C910 (NTSC-U func_L39_0059B580) +0x4, 2 of 2 places agree */
 #define RAC3_LADDR_39_0x0024BD00u 0x0024BE00u
 /* the same instruction of the same code: func_L39_00589538 (NTSC-U func_L39_005883C8) +0x9C, 5 of 5 places agree */
@@ -576,6 +578,8 @@
 #define RAC3_LADDR_39_0x0024BF5Cu 0x0024C05Cu
 /* the same instruction of the same code: func_L39_005B25C8 (NTSC-U func_L39_005B06C8) +0x1B8, 1 of 1 places agree */
 #define RAC3_LADDR_39_0x0024BF90u 0x0024C090u
+/* weapon box list, between the verified +0x100 pairs at 0024BF90 and 0024C188 */
+#define RAC3_LADDR_39_0x0024C000u 0x0024C100u
 /* the same instruction of the same code: func_L01_004C97C8 (NTSC-U func_L01_004C5C08) +0x28, 4 of 4 places agree */
 #define RAC3_LADDR_39_0x0024C188u 0x0024C288u
 /* the same instruction of the same code: func_L01_004C97C8 (NTSC-U func_L01_004C5C08) +0x8, 6 of 6 places agree */
