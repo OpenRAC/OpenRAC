@@ -605,7 +605,7 @@ void picture_set(std::uint32_t id, const std::uint8_t* rgba, int width, int heig
     const std::uint64_t hash = renderer::hash_bytes(pixels->pixels.data(), pixels->pixels.size())
                                ^ (static_cast<std::uint64_t>(id) << 32);
 
-    g->pictures[id] = {hash, std::move(pixels), {}};
+    g->pictures[id] = {.hash = hash, .image = std::move(pixels), .passing = true};
 }
 
 void snapshot(std::uint32_t id) {

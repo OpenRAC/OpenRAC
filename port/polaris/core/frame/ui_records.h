@@ -77,6 +77,9 @@ struct UiImage {
     std::shared_ptr<const Rgba8Image> image;  // alpha in the game's units (0x80 opaque)
     // Its indices and palette, kept only while a PCSX2-format pack is loaded; null otherwise.
     std::shared_ptr<const UiIndexed> indexed;
+    // One of many that take turns, as a film's pictures do: its texture goes soon after its last
+    // draw (TexturePool::set_passing), where the others are kept.
+    bool passing = false;
 };
 
 // A quad of the 2D layer the game drew natively from its data (openrac_game_ui_item). Corners in strip order in the game's screen pixels (its 2D screen,

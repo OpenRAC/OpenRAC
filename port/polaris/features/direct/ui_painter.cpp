@@ -427,6 +427,12 @@ void UiPainter::run_picture(const FrameRecording& r, const FrameCommand& c) {
             r.images[i].indexed.get(),
             s.blend.enabled ? ImageUse::Interface : ImageUse::Opaque
         );
+
+        // A film's picture is not kept.
+        if (r.images[i].passing) {
+            m_textures.set_passing(s.texture);
+        }
+
         s.sharp_scale = true;
     } else {
         s.snapshot_picture = c.index;
@@ -1392,6 +1398,11 @@ DirectState UiPainter::item_state(const UiItem& item, const UiImage* image) {
     // A textured item samples its image, coloured by its corners.
     if (image != nullptr) {
         s.texture = m_textures.ui_image(image->hash, *image->image, image->indexed.get());
+
+        // Pixels the port set itself take turns.
+        if (image->passing) {
+            m_textures.set_passing(s.texture);
+        }
 
         // An interface texture run (interface_run.h) files an image drawn as text as the font,
         // named as the run noted it (texture_pack::image_hash), once an image.

@@ -682,6 +682,43 @@ void test_retirement() {
         "b 3 size 4\n");
 }
 
+// A film's pictures go once they are over; the one still drawn and the game's own images stay.
+void test_passing_images() {
+    TexturePool pool;
+    const Rgba8Image picture(16, 16);
+    const TextureHandle kept = pool.ui_image(1, picture);
+    const std::size_t before = pool.size();
+
+    // Each picture is drawn for two frames.
+    for (std::uint64_t i = 0; i < 100; ++i) {
+        // Two frames.
+        for (int frame = 0; frame < 2; ++frame) {
+            pool.set_passing(pool.ui_image(1000 + i, picture));
+            pool.end_frame();
+        }
+
+        CHECK(pool.size() <= before + TexturePool::kKeepPassingFrames);
+    }
+
+    const TextureHandle last = pool.ui_image(1099, picture);
+
+    // The last picture stays up as long as it is drawn.
+    for (std::uint32_t i = 0; i < TexturePool::kKeepPassingFrames * 4; ++i) {
+        CHECK(pool.ui_image(1099, picture) == last);
+        pool.end_frame();
+    }
+
+    CHECK(pool.size() == before + 1);
+
+    // Then it goes too.
+    for (std::uint32_t i = 0; i <= TexturePool::kKeepPassingFrames; ++i) {
+        pool.end_frame();
+    }
+
+    CHECK(pool.size() == before);
+    CHECK(pool.ui_image(1, picture) == kept);
+}
+
 // ---- sharp_cells.cpp ----
 
 // Returns a cell of `texture` (16 wide) at x, y, w x h, its pictures of `scale` from `seed`.
@@ -2071,6 +2108,7 @@ int main() {
     test_pool_conversions();
     test_distance_fields();
     test_retirement();
+    test_passing_images();
     test_sharp_cells();
     test_pcsx2_pack();
     test_double_block_alpha();

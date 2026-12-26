@@ -1129,10 +1129,12 @@ void TexturePool::retire_unused() {
         Entry& e = m_entries[i];
         // A PCSX2 picture stays longer: making it again is a big upload, where the game's own
         // texture is a small one.
-        const std::uint64_t keep = e.pcsx2_replacement ? kKeepPcsx2Frames : kKeepFrames;
+        const std::uint64_t keep = e.passing             ? kKeepPassingFrames
+                                   : e.pcsx2_replacement ? kKeepPcsx2Frames
+                                                         : kKeepFrames;
 
-        // A live upload or field used within its keep time stays.
-        if (!e.live || !(e.from_upload || e.field) || m_frame - e.last_used < keep) {
+        // A live upload, field or passing image used within its keep time stays.
+        if (!e.live || !(e.from_upload || e.field || e.passing) || m_frame - e.last_used < keep) {
             continue;
         }
 
@@ -1151,6 +1153,16 @@ void TexturePool::retire_unused() {
         // A field unused for a while is forgotten; its texels rest in case its text comes back.
         if (e.field) {
             rest_field(e, handle);
+        }
+
+        // Found by its content until now, with the pack shown or hidden.
+        if (e.passing) {
+            const auto its = [handle](const auto& image) {
+                return image.second == handle;
+            };
+
+            std::erase_if(m_ui_images, its);
+            std::erase_if(m_ui_game_images, its);
         }
 
         // The handle goes to the next conversion, and the field found by it (distance_field) with

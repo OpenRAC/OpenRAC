@@ -230,8 +230,8 @@ public:
     }
 
     // The texture of an image of the game's (renderer::UiImage) whose content hashes to `hash`: made
-    // from `image` the first time, the same handle from then on (for the pool's life). Its alpha
-    // is the game's (0x80 opaque); bilinear, one level.
+    // from `image` the first time, the same handle from then on (for the pool's life, unless
+    // set_passing). Its alpha is the game's (0x80 opaque); bilinear, one level.
     // A texture pack's picture stands in for it (texture_pack.h, by its RGBA texels; or a
     // PCSX2-format pack's, by `indexed`'s indices and palette when given).
     TextureHandle ui_image(
@@ -240,6 +240,10 @@ public:
         const UiIndexed* indexed = nullptr,
         ImageUse use = ImageUse::Interface
     );
+
+    // Lets the texture `image` of ui_image() go once no draw has used it for kKeepPassingFrames
+    // frames: the pictures of a film would else all be kept, 832 KB each.
+    void set_passing(TextureHandle image) { m_entries[image - 1].passing = true; }
 
     // A distance field of `source` for drawing text sharp at any size, four times its size: in
     // alpha the signed distance to the glyphs' edge (0.5 on the edge, 1/8 per source texel), in red
@@ -342,11 +346,13 @@ public:
     void release_gpu();
 
     // Once per frame: forget conversions of game uploads, and distance fields, that no draw has
-    // used for kKeepFrames frames.
+    // used for kKeepFrames frames, and passing images sooner.
     void end_frame();
 
     // The frames an unused conversion is kept for.
     static constexpr std::uint32_t kKeepFrames = 120;
+    // The same for a passing image (set_passing): longer than a frame that waits its turn.
+    static constexpr std::uint32_t kKeepPassingFrames = 8;
     // The same for a texture a PCSX2 pack replaced: 10 s at 120 fps. Its picture is big to upload
     // again, and a game that cycles textures (an animation, a palette) brings it back.
     static constexpr std::uint32_t kKeepPcsx2Frames = 1200;
@@ -435,6 +441,7 @@ private:
         bool live = false;             // in use; a free entry is in m_free
         bool from_upload = false;      // converted from game uploads: may be dropped
         bool field = false;            // a distance field (distance_field): may be dropped as well
+        bool passing = false;          // a 2D image kept briefly (set_passing)
         std::uint64_t field_hash = 0;  // its key in m_distance_fields
         bool mipmaps = false;          // made with a mip chain
         bool linear = false;           // filtered linearly
