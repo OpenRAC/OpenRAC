@@ -278,6 +278,15 @@ static void video_rows_draw(void) {
     }
 
     const int shown = rac2_page_rows_window(rows, page_cursor, &page_top);
+    openrac_menu_row_box boxes[RAC2_PAGE_SHOWN];
+
+    rac2_page_row_boxes(shown, boxes);
+
+    /* A mod may draw the rows in this page's place. */
+    if (openrac_menu_rows_options(page_top, shown, rows, page_cursor, boxes)) {
+        return;
+    }
+
     char label[TEXT_BYTES];
     char value[TEXT_BYTES];
     char line[2 * TEXT_BYTES + 2];

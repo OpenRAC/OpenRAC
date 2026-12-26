@@ -10,16 +10,11 @@ using namespace openrac;
 
 namespace openrac::mods::detail {
 
-namespace {
-
-// Returns the loaded mod at `index` in load order, or null for an index out of range.
 openrac_mod* loaded_mod(int index) {
     return index >= 0 && static_cast<std::size_t>(index) < g_loaded.size()
                ? g_loaded[static_cast<std::size_t>(index)].get()
                : nullptr;
 }
-
-}  // namespace
 
 int api_mod_count() {
     return static_cast<int>(g_loaded.size());
@@ -75,26 +70,20 @@ int api_mod_setting(int index, int setting, openrac_mod_setting* out) {
         return OPENRAC_HOOK_UNKNOWN;
     }
 
-    // The texts are made once, on the first ask, so the pointers handed out stay valid.
-    if (mod->party_settings.empty()) {
-        // One text pair per setting, in the manifest's order; an unset one shows its default.
-        for (const Setting& s : mod->manifest.settings) {
-            const auto v = mod->settings.find(s.key);
-            const SettingValue& value = v != mod->settings.end() ? v->second : s.fallback;
-
-            mod->party_settings.push_back({setting_text(value), setting_shown(s, value)});
-        }
-    }
-
     const Setting& s = mod->manifest.settings[static_cast<std::size_t>(setting)];
-    const openrac_mod::PartySetting& text = mod->party_settings[static_cast<std::size_t>(setting)];
+    const auto v = mod->settings.find(s.key);
+    // An unset one shows its default.
+    const SettingValue& now = v != mod->settings.end() ? v->second : s.fallback;
+    // The mod keeps each text, so the pointers handed out stay valid when the value changes.
+    const std::string& value = *mod->setting_texts.insert(setting_text(now)).first;
+    const std::string& shown = *mod->setting_texts.insert(setting_shown(s, now)).first;
 
     out->key = s.key.c_str();
     out->name = s.name.c_str();
-    out->value = text.value.c_str();
-    out->shown = text.shown.c_str();
+    out->value = value.c_str();
+    out->shown = shown.c_str();
     out->party = s.party;
-    out->is_default = text.value == setting_text(s.fallback) ? 1 : 0;
+    out->is_default = value == setting_text(s.fallback) ? 1 : 0;
 
     return OPENRAC_HOOK_OK;
 }

@@ -13,11 +13,13 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "common/log.h"
 #include "debug_overlay.h"
 #include "menu_catalog.h"
+#include "mod_menu_rows.h"
 #include "mod_ui.h"
 #include "mods.h"
 #include "openrac/game_host.h"
@@ -241,6 +243,10 @@ std::string translated(const std::string& text, int lang) {
 }
 
 }  // namespace
+
+std::string in_language(const std::string& english) {
+    return translated(english, language());
+}
 
 std::string shown(const std::string& english) {
     return game_text(translated(english, language()));
@@ -841,13 +847,27 @@ bool update(const openrac_front_end& fe) {
         ++cursor;
     }
 
+    // What the mods read of the page, while it is the one on the screen; one of them may draw the
+    // rows in the game's place, whose texts are then empty.
+    const bool drawn_by_mod =
+        page == fe.video_page
+            ? mods::menu_rows::publish(
+                  OPENRAC_MENU_PAGES,
+                  shown_rows(g_native.top, kShown, page_rows(), g_native.top + cursor)
+              )
+            : mods::menu_rows::taken(OPENRAC_MENU_PAGES);
+
     // The rows' texts are rewritten each tick: values change, and the window may have moved.
     for (int i = 0; i < kShown; ++i) {
+        const int row = g_native.top + i;
+
         put_text(
-            g_native.labels + kTextBytes * static_cast<gaddr>(i), page_label(g_native.top + i)
+            g_native.labels + kTextBytes * static_cast<gaddr>(i),
+            drawn_by_mod ? std::string() : page_label(row)
         );
         put_text(
-            g_native.values + kTextBytes * static_cast<gaddr>(i), page_value(g_native.top + i)
+            g_native.values + kTextBytes * static_cast<gaddr>(i),
+            drawn_by_mod ? std::string() : page_value(row)
         );
     }
 
@@ -1389,15 +1409,23 @@ bool update(gaddr page_menu, gaddr pad) {
         ++cursor;
     }
 
+    // What the mods read of the page; one of them may draw the rows in the game's place, whose
+    // texts are then empty.
+    const bool drawn_by_mod = mods::menu_rows::publish(
+        OPENRAC_MENU_PAGES, shown_rows(g_made.top, kShownHere, page_rows(), g_made.top + cursor)
+    );
+
     // The rows' texts each tick: the labels first, then the values.
     for (int i = 0; i < kShownHere; ++i) {
+        const int row = g_made.top + i;
+
         page::put_text(
             page::g_pause_rows_text + page::kTextBytes * static_cast<gaddr>(i),
-            page_label(g_made.top + i)
+            drawn_by_mod ? std::string() : page_label(row)
         );
         page::put_text(
             page::g_pause_rows_text + page::kTextBytes * static_cast<gaddr>(kShownHere + i),
-            page_value(g_made.top + i)
+            drawn_by_mod ? std::string() : page_value(row)
         );
     }
 
@@ -1477,6 +1505,38 @@ std::string page_value(int row) {
 
     // The same for its value.
     return id ? debug_overlay::game_page_value(*id) : std::string();
+}
+
+mods::menu_rows::Shown shown_rows(int first, int count, int total, int cursor) {
+    mods::menu_rows::Shown out;
+
+    out.title = in_language("Video");
+    out.first = first;
+    out.total = total;
+
+    // Each row on the screen: every one of the port's steps with Left and Right.
+    for (int at = first; at < std::min(first + count, total); ++at) {
+        mods::menu_rows::Row row;
+        const auto id = page_row(at);
+
+        row.item = at;
+        row.flags = at == cursor ? OPENRAC_MENU_ROW_SELECTED : 0u;
+
+        // The rows after the port's are the mods' items, which open their pages.
+        if (id) {
+            row.kind = OPENRAC_MENU_ROW_CHOICE;
+            row.label = in_language(debug_overlay::game_page_label(*id));
+            row.value = in_language(debug_overlay::game_page_value(*id));
+            row.flags |= debug_overlay::game_page_enabled(*id) ? 0u : OPENRAC_MENU_ROW_DISABLED;
+        } else if (const mods::UiMainItem* item = mods::ui_main_item(at - page_rows())) {
+            row.kind = OPENRAC_MENU_ROW_BUTTON;
+            row.label = item->label;
+        }
+
+        out.rows.push_back(std::move(row));
+    }
+
+    return out;
 }
 
 void page_step(int row, int by) {

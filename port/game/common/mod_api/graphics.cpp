@@ -110,7 +110,7 @@ int api_setup_vulkan(openrac_mod* mod, const openrac_vulkan_setup* setup) {
 
 // The phases an overlay is drawn over (interface 1.31).
 constexpr std::uint32_t kOverlayPhases =
-    OPENRAC_OVERLAY_PLAYING | OPENRAC_OVERLAY_MENU | OPENRAC_OVERLAY_SCENE;
+    OPENRAC_OVERLAY_PLAYING | OPENRAC_OVERLAY_MENU | OPENRAC_OVERLAY_SCENE | OPENRAC_OVERLAY_TITLE;
 // The layer bit a callback may add to its phases (interface 1.41).
 constexpr std::uint32_t kOverlayLayers = OPENRAC_OVERLAY_UNDER_HUD;
 

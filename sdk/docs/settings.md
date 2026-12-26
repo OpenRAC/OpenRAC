@@ -127,3 +127,47 @@ ask during load:
 The port looks at the list about once a second; after it changed, your
 function runs once the new values are yours. Your own `set_setting` calls are
 not told. A mod that does not ask keeps the values it started with.
+
+## Other mods' settings (native mods, interface 1.43)
+
+A mod can read what the settings of the other loaded mods take, and change
+them, for example to show them in a menu of its own. In C++:
+
+```cpp
+for (const openrac::ModEntry& other : mod.mods()) {
+    const std::vector<openrac::ModSetting> settings = mod.mod_settings(other.index);
+
+    for (int i = 0; i < static_cast<int>(settings.size()); ++i) {
+        const auto info = mod.mod_setting_info(other.index, i);
+        /* settings[i]: its key, name and value. info: its type, range and choices. */
+    }
+}
+
+mod.mod_setting_set(index, "speed", "2.5"); /* the value as mod_settings gives it */
+```
+
+In C: `mod_setting_info`, `mod_setting_choice` and `mod_setting_set`.
+
+The value is checked as the launcher checks it, and written into
+`plugins.json`, so the player finds it in the launcher too. When it counts:
+
+- A mod that asked with `on_settings` has it at once, and its function runs
+  after the tick.
+- Any other mod has it from the game's next start. `mod_setting` gives the old
+  value until then. The info says which it is (`live`).
+
+**To keep other mods out**, lock your settings during load. They can still be
+read, and the player, the launcher and your own mod still change them:
+
+```cpp
+mod.lock_settings();        /* all of them */
+mod.lock_settings("mode");  /* or one */
+```
+
+**To hear every change**, whoever made it, ask during load:
+
+```cpp
+mod.on_mod_settings([](int index, int setting) { /* mod `index`, its setting `setting` */ });
+```
+
+It runs after the tick, once for each setting that changed.

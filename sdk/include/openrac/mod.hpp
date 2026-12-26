@@ -376,6 +376,31 @@ struct ModSetting {
     bool is_default = false;
 };
 
+// What a setting of a loaded mod takes (openrac_mod_setting_info; Mod::mod_setting_info, since
+// 1.43).
+struct ModSettingInfo {
+    std::uint32_t type = OPENRAC_SETTING_BOOL;  // an OPENRAC_SETTING_* type
+    bool locked = false;                        // its mod keeps other mods from setting it
+    bool live = false;        // a value set counts at once, not from the game's next start
+    bool other_game = false;  // it is for another game, and cannot be set here
+    std::optional<double> minimum;
+    std::optional<double> maximum;
+    std::optional<double> step;
+    std::uint32_t max_length = 0;  // a string's most characters, 0 for no limit
+    std::uint32_t binds = 0;       // a keybind's most inputs
+    std::string fallback;          // its default, as ModSetting::value
+    std::string description;
+    std::string section;
+    std::vector<std::pair<std::string, std::string>> choices;  // each one's value and name
+};
+
+// What a menu whose rows OpenRAC draws shows now (Mod::menu, since 1.43): openrac_menu_view with
+// its rows. Its texts stay valid until the overlay callback it was read in returns.
+struct MenuView {
+    openrac_menu_view view{};
+    std::vector<openrac_menu_row> rows;
+};
+
 class Mod;
 
 // ----------------------------------------------------------------------------------------------
@@ -686,6 +711,21 @@ inline void pad_thunk(void* user, int port, std::uint8_t* report_bytes, int size
         report("on_pad", e.what());
     } catch (...) {
         report("on_pad", "an exception that is not a std::exception");
+    }
+}
+
+// What a mod gives on_mod_settings: told the mod and its setting that changed. Since 1.43.
+using SettingChangeCallable = std::function<void(int index, int setting)>;
+
+// The openrac_mod_setting_fn the port calls: runs the callback and logs what it throws.
+inline void setting_change_thunk(void* user, int index, int setting) {
+    // An exception must not cross into the game's frame loop.
+    try {
+        (*static_cast<SettingChangeCallable*>(user))(index, setting);
+    } catch (const std::exception& e) {
+        report("on_mod_settings", e.what());
+    } catch (...) {
+        report("on_mod_settings", "an exception that is not a std::exception");
     }
 }
 
@@ -1438,8 +1478,9 @@ public:
     }
 
     // Since 1.31: `fn(user, overlay)` once a frame to draw over the game in the phases of `phases`
-    // (OPENRAC_OVERLAY_PLAYING, _MENU, _SCENE; overlay->phase says which). It replaces the mod's
-    // on_overlay(). Only during load; false when refused or the port has no such call.
+    // (OPENRAC_OVERLAY_PLAYING, _MENU, _SCENE, and _TITLE since 1.43; overlay->phase says which). It
+    // replaces the mod's on_overlay(). Only during load; false when refused or the port has no such
+    // call.
     bool on_overlay_phases(openrac_overlay_fn fn, void* user, std::uint32_t phases) const {
         return has_overlay_phases()
                && m_api->on_overlay_phases(m_handle, fn, user, phases) == OPENRAC_HOOK_OK;
@@ -2673,6 +2714,125 @@ public:
         }
     }
 
+    // Since 1.43: whether the port says what other mods' settings take and lets a mod set them
+    // (mod_setting_info(), mod_setting_set(), lock_settings(), on_mod_settings()).
+    bool has_mod_settings_set() const {
+        return m_api->api_minor >= 43
+               && m_api->size >= offsetof(openrac_api, on_mod_settings) + sizeof(void*);
+    }
+
+    // Since 1.43: what setting `setting` of the loaded mod `index` takes (its place in
+    // mod_settings()); none past the last, or for a port without it.
+    std::optional<ModSettingInfo> mod_setting_info(int index, int setting) const {
+        openrac_mod_setting_info info{};
+        info.size = sizeof info;
+
+        if (!has_mod_settings_set()
+            || m_api->mod_setting_info(m_handle, index, setting, &info) != OPENRAC_OK) {
+            return std::nullopt;
+        }
+
+        const auto limit = [&](std::uint32_t flag, double value) {
+            return (info.flags & flag) != 0 ? std::optional<double>(value) : std::nullopt;
+        };
+        ModSettingInfo out;
+
+        out.type = info.type;
+        out.locked = (info.flags & OPENRAC_SETTING_LOCKED) != 0;
+        out.live = (info.flags & OPENRAC_SETTING_LIVE) != 0;
+        out.other_game = (info.flags & OPENRAC_SETTING_OTHER_GAME) != 0;
+        out.minimum = limit(OPENRAC_SETTING_HAS_MINIMUM, info.minimum);
+        out.maximum = limit(OPENRAC_SETTING_HAS_MAXIMUM, info.maximum);
+        out.step = limit(OPENRAC_SETTING_HAS_STEP, info.step);
+        out.max_length = info.max_length;
+        out.binds = info.binds;
+        out.fallback = info.fallback;
+        out.description = info.description;
+        out.section = info.section;
+
+        for (std::uint32_t i = 0; i < info.choices; ++i) {
+            const char* value = "";
+            const char* name = "";
+
+            m_api->mod_setting_choice(m_handle, index, setting, static_cast<int>(i), &value, &name);
+            out.choices.emplace_back(value, name);
+        }
+
+        return out;
+    }
+
+    // Since 1.43: sets setting `key` of the loaded mod `index` to `value`, written as
+    // ModSetting::value is, checked as the launcher checks it (openrac_api.mod_setting_set):
+    // OPENRAC_OK, OPENRAC_HOOK_REFUSED when its mod locked it, or OPENRAC_E_UNKNOWN for a value it
+    // does not take, no such setting, or a port without the call.
+    int mod_setting_set(int index, const std::string& key, const std::string& value) const {
+        return has_mod_settings_set()
+                   ? m_api->mod_setting_set(m_handle, index, key.c_str(), value.c_str())
+                   : OPENRAC_E_UNKNOWN;
+    }
+
+    // Since 1.43: keeps other mods from setting this mod's setting `key`, or all of them without
+    // one. Only during load; false when refused (no such setting) or the port has no such call,
+    // where no mod can set another's.
+    bool lock_settings(const char* key = nullptr) const {
+        return has_mod_settings_set() && m_api->mod_settings_lock(m_handle, key) == OPENRAC_OK;
+    }
+
+    // Since 1.43: calls `callable(index, setting)` after the tick in which a setting of any loaded
+    // mod got another value, from its mod, another mod or the launcher. Throws openrac::Error when
+    // refused or the port has no such call. Only during load.
+    template <class F>
+    void on_mod_settings(F&& callable) {
+        if (!has_mod_settings_set()) {
+            throw Error("on_mod_settings: requires interface 1.43");
+        }
+
+        // The port holds the address of the stored callable, as in on_frame.
+        auto& stored = m_setting_changes.emplace_back(std::forward<F>(callable));
+
+        // The port refuses a callback once load is over.
+        if (m_api->on_mod_settings(m_handle, &detail::setting_change_thunk, &stored) != OPENRAC_OK) {
+            throw Error("on_mod_settings: refused (only during load)");
+        }
+    }
+
+    // Since 1.43: whether the port gives the rows it draws in the game's menus (menu(),
+    // take_menu_rows()).
+    bool has_menu_rows() const {
+        return m_api->api_minor >= 43
+               && m_api->size >= offsetof(openrac_api, menu_rows_take) + sizeof(void*);
+    }
+
+    // Since 1.43: what menu `which` (OPENRAC_MENU_PAGES or OPENRAC_MENU_SAVE_MARKS) shows now, with
+    // its rows; none while it is not on the screen, or for a port without it. From an overlay
+    // callback.
+    std::optional<MenuView> menu(int which) const {
+        MenuView out;
+        out.view.size = sizeof out.view;
+
+        if (!has_menu_rows() || m_api->menu_view(m_handle, which, &out.view) != OPENRAC_OK) {
+            return std::nullopt;
+        }
+
+        for (int i = 0; i < out.view.rows; ++i) {
+            openrac_menu_row row{};
+            row.size = sizeof row;
+
+            if (m_api->menu_row(m_handle, which, i, &row) == OPENRAC_OK) {
+                out.rows.push_back(row);
+            }
+        }
+
+        return out;
+    }
+
+    // Since 1.43: this mod draws the rows of `menus` (OPENRAC_MENU_* bits) from its overlay callback
+    // from now on, and gives back those it had; 0 gives them all back. False when another mod has
+    // one, the mod has no overlay callback, or the port has no such call.
+    bool take_menu_rows(std::uint32_t menus) const {
+        return has_menu_rows() && m_api->menu_rows_take(m_handle, menus) == OPENRAC_OK;
+    }
+
     // Since 1.14: this game's rules, for a party it hosts (openrac_api.party_rules_publish): false
     // for a port without them, or too many bytes.
     bool party_rules_publish(const std::vector<std::uint8_t>& data, const std::string& text) const {
@@ -3419,6 +3579,7 @@ private:
     std::deque<detail::FrameCallable> m_frames;
     std::deque<detail::TickBoundaryCallable> m_tick_boundaries;
     std::deque<detail::PadCallable> m_pads;
+    std::deque<detail::SettingChangeCallable> m_setting_changes;  // since 1.43
 
     // The menu pages the mod gave menu_entry, likewise at stable addresses (since 1.5).
     std::deque<detail::MenuEntry> m_menus;

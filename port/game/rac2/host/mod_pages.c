@@ -528,6 +528,13 @@ int rac2_mod_pages_draw(char* title, unsigned title_bytes) {
 
     snprintf(title, title_bytes, "%s", view.title);
 
+    const int shown = rac2_page_rows_window(view.rows, view.cursor, &top);
+    openrac_menu_row_box boxes[RAC2_PAGE_SHOWN];
+
+    rac2_page_row_boxes(shown, boxes);
+    /* A mod may draw the rows in this page's place. */
+    const int drawn_by_mod = openrac_menu_rows_mod_page(top, shown, boxes);
+
     /* A question takes the place of the rows, answered with Cross or Triangle. */
     if (view.asking) {
         rac2_page_text_draw(view.question, RAC2_PAGE_ROW_CHOSEN);
@@ -536,11 +543,10 @@ int rac2_mod_pages_draw(char* title, unsigned title_bytes) {
         return 1;
     }
 
-    const int shown = rac2_page_rows_window(view.rows, view.cursor, &top);
     char text[LINE_BYTES];
 
     /* Draws the rows in the window, each in the colour of its state. */
-    for (int slot = 0; slot < shown; ++slot) {
+    for (int slot = 0; slot < shown && !drawn_by_mod; ++slot) {
         const int at = top + slot;
         const openrac_mod_pages_row* row = &view.row[at];
 
@@ -572,7 +578,10 @@ int rac2_mod_pages_draw(char* title, unsigned title_bytes) {
         rac2_page_row_draw(slot, shown, colour, text);
     }
 
-    rac2_page_marks_draw(top, shown, view.rows);
+    /* The marks beside the rows go with them. */
+    if (!drawn_by_mod) {
+        rac2_page_marks_draw(top, shown, view.rows);
+    }
 
     /* The page's own footer in the hint box, its lines about the box's middle; else the hints, as
      * the Camera page's: Cross toggles a choice and selects anything else, Triangle goes back. */

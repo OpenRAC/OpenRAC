@@ -1440,8 +1440,10 @@ std::uint32_t overlay_phase_now() {
             return OPENRAC_OVERLAY_MENU;
         case OPENRAC_PLAY_SCENE:
             return OPENRAC_OVERLAY_SCENE;
+        case OPENRAC_PLAY_FRONT_END:
+            return OPENRAC_OVERLAY_TITLE;
         default:
-            // The title, a load or no game: no overlay phase.
+            // A load or no game: no overlay phase.
             return 0;
     }
 }

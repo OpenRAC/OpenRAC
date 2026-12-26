@@ -5,6 +5,7 @@
 // sdk/api/members.tsv puts in this area, and what only they use.
 
 #include "mod_api/internal.h"
+#include "mod_menu_rows.h"
 
 using namespace openrac;
 
@@ -593,6 +594,73 @@ void drop_menu_options(const openrac_mod* mod) {
     std::erase_if(g_menu_options, [&](const MenuOption& o) {
         return mod == nullptr || o.mod == mod;
     });
+}
+
+// openrac_api.menu_view. Since 1.43.
+int api_menu_view(openrac_mod* mod, int menu, openrac_menu_view* out) {
+    const menu_rows::Shown* shown = menu_rows::shown(static_cast<std::uint32_t>(menu));
+
+    // A menu that is not on the screen, or a struct older than this interface's.
+    if (mod == nullptr || shown == nullptr || out == nullptr
+        || out->size < sizeof(openrac_menu_view)) {
+        return OPENRAC_E_UNKNOWN;
+    }
+
+    out->rows = static_cast<std::int32_t>(shown->rows.size());
+    out->total = shown->total;
+    out->first = shown->first;
+    out->title = shown->title.c_str();
+    out->question = shown->question.c_str();
+
+    return OPENRAC_OK;
+}
+
+// openrac_api.menu_row. Since 1.43.
+int api_menu_row(openrac_mod* mod, int menu, int row, openrac_menu_row* out) {
+    const menu_rows::Shown* shown = menu_rows::shown(static_cast<std::uint32_t>(menu));
+
+    // A menu that is not on the screen, a row past its last, or a struct older than this
+    // interface's.
+    if (mod == nullptr || shown == nullptr || out == nullptr || out->size < sizeof(openrac_menu_row)
+        || row < 0 || static_cast<std::size_t>(row) >= shown->rows.size()) {
+        return OPENRAC_E_UNKNOWN;
+    }
+
+    const menu_rows::Row& r = shown->rows[static_cast<std::size_t>(row)];
+
+    out->kind = r.kind;
+    out->flags = r.flags;
+    out->item = r.item;
+    out->label = r.label.c_str();
+    out->value = r.value.c_str();
+    out->y = r.y;
+    out->height = r.height;
+
+    // A row the game places itself keeps its zeros.
+    if ((r.flags & OPENRAC_MENU_ROW_PLACED) != 0) {
+        out->x = menu_rows::fit_x(r.x);
+        out->width = menu_rows::fit_width(r.width);
+    } else {
+        out->x = 0.0f;
+        out->width = 0.0f;
+    }
+
+    return OPENRAC_OK;
+}
+
+// openrac_api.menu_rows_take. Since 1.43.
+int api_menu_rows_take(openrac_mod* mod, std::uint32_t menus) {
+    const bool draws =
+        std::any_of(g_overlays.begin(), g_overlays.end(), [&](const OverlayCallback& c) {
+            return c.mod == mod;
+        });
+
+    // A mod with no overlay has nothing to draw the rows with; it may still give them back.
+    if (mod == nullptr || (menus != 0 && !draws)) {
+        return OPENRAC_E_UNKNOWN;
+    }
+
+    return menu_rows::take(mod, menus);
 }
 
 }  // namespace openrac::mods::detail

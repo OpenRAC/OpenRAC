@@ -35,6 +35,7 @@
 #include "common/json.h"
 #include "mod_api/internal.h"
 #include "mod_manifest.h"
+#include "mod_menu_rows.h"
 #include "mod_play.h"
 #include "mods.h"
 #include "openrac/game_host.h"
@@ -84,6 +85,14 @@ std::vector<int> g_records;
 // Records `v` as the mods report it.
 extern "C" void test_record(int v) {
     g_records.push_back(v);
+}
+
+// The handles the "share" test mods gave, in load order.
+std::vector<openrac_mod*> g_shared;
+
+// Keeps the handle of a test mod, for the calls it makes about other mods.
+extern "C" void test_share(openrac_mod* mod) {
+    g_shared.push_back(mod);
 }
 
 // The pad hook slot the loader fills for the mods' pad callbacks.
@@ -180,6 +189,7 @@ void install_with(
                                   {"value": "callback_only", "name": "Callback only"},
                                   {"value": "keep", "name": "Keep"},
                                   {"value": "journal", "name": "Journal"},
+                                  {"value": "share", "name": "Share"},
                                   {"value": "service_provider", "name": "Service provider"},
                                   {"value": "service_user", "name": "Service user"}]},
                      {"key": "jump", "name": "Jump", "type": "keybind", "default": "Space"}]})"
@@ -1321,6 +1331,142 @@ void a_mod_sets_its_own_settings(const fs::path& plugins) {
     }
 
     CHECK(seen(12107) == 1);
+    mods::reset();
+}
+
+// Loads test-a and the mod built for this interface as "share" (each gives its handle and hears its
+// settings change), and test-b, which never looks at its settings again. Returns the two handles.
+std::pair<openrac_mod*, openrac_mod*> load_the_sharing_mods(
+    const fs::path& plugins, const openrac_game_play* play = nullptr
+) {
+    mods::Host h = host(plugins);
+
+    h.play = play;
+    install(
+        plugins,
+        "current",
+        OPENRAC_TEST_MOD_CURRENT,
+        std::format("{}.{}", OPENRAC_MOD_API_MAJOR, OPENRAC_MOD_API_MINOR)
+    );
+    write(plugins / "plugins.json", R"({"format": 1, "mods": [
+        {"id": "test-a", "enabled": true, "settings": {"behaviour": "share"}},
+        {"id": "test-b", "enabled": true, "settings": {"tag": 3}},
+        {"id": "test-current", "enabled": true, "settings": {"behaviour": "share"}}]})");
+    g_records.clear();
+    g_shared.clear();
+    CHECK(mods::load(h) == "test-a 1.0.0, test-b 1.0.0, test-current 1.0.0");
+    CHECK(g_shared.size() == 2);
+
+    return g_shared.size() == 2 ? std::pair{g_shared[0], g_shared[1]}
+                                : std::pair<openrac_mod*, openrac_mod*>{};
+}
+
+// Returns the text openrac_api.mod_setting gives of setting `setting` of mod `index`.
+std::string setting_now(int index, int setting) {
+    openrac_mod_setting s{};
+
+    s.size = sizeof s;
+    return mods::api_for_tests().mod_setting(index, setting, &s) == OPENRAC_OK ? s.value : "";
+}
+
+// What the mods recorded of settings that changed, in order: 12100 + its tag for a mod told of its
+// own, 16000 + 10 * the mod + the setting for one that listens to every mod's.
+std::vector<int> settings_told() {
+    std::vector<int> told;
+
+    std::copy_if(g_records.begin(), g_records.end(), std::back_inserter(told), [](int r) {
+        return (r >= 12100 && r < 12200) || r >= 16000;
+    });
+    return told;
+}
+
+// Checks what each setting takes, as another mod reads it (mod_setting_info, mod_setting_choice).
+void check_the_settings_info(openrac_mod* mod) {
+    const openrac_api& api = mods::api_for_tests();
+    openrac_mod_setting_info info{};
+
+    info.size = sizeof info;
+    CHECK(api.mod_setting_info(mod, 0, 0, &info) == OPENRAC_OK);
+    CHECK(info.type == OPENRAC_SETTING_INT && info.flags == OPENRAC_SETTING_LIVE);
+    CHECK(info.choices == 0 && std::string(info.fallback) == "0");
+    CHECK(api.mod_setting_info(mod, 0, 1, &info) == OPENRAC_OK);
+    CHECK(info.type == OPENRAC_SETTING_CHOICE && info.choices > 2);
+    CHECK(std::string(info.fallback) == "ok" && std::string(info.section).empty());
+    CHECK(api.mod_setting_info(mod, 1, 2, &info) == OPENRAC_OK);
+    CHECK(info.type == OPENRAC_SETTING_KEYBIND && info.flags == 0 && info.binds == 2);
+    // Its own mod locked "tag", and only it.
+    CHECK(api.mod_setting_info(mod, 2, 0, &info) == OPENRAC_OK);
+    CHECK(info.flags == (OPENRAC_SETTING_LIVE | OPENRAC_SETTING_LOCKED));
+    CHECK(api.mod_setting_info(mod, 2, 2, &info) == OPENRAC_OK);
+    CHECK(info.flags == OPENRAC_SETTING_LIVE);
+    CHECK(api.mod_setting_info(mod, 0, 3, &info) == OPENRAC_E_UNKNOWN);
+    info.size = 8;
+    CHECK(api.mod_setting_info(mod, 0, 0, &info) == OPENRAC_E_UNKNOWN);
+
+    const char* value = nullptr;
+    const char* name = nullptr;
+
+    CHECK(api.mod_setting_choice(mod, 0, 1, 1, &value, &name) == OPENRAC_OK);
+    CHECK(std::string(value) == "fail" && std::string(name) == "Fail");
+    CHECK(api.mod_setting_choice(mod, 0, 1, 99, &value, &name) == OPENRAC_E_UNKNOWN);
+    CHECK(api.mod_setting_choice(mod, 0, 0, 0, &value, &name) == OPENRAC_E_UNKNOWN);
+}
+
+// Another mod's settings (interface 1.43): what they take, a value set that is checked, applied and
+// written, its mod and the mods that listen told once after the tick, a lock, and a mod that only
+// reads its settings at its start.
+void a_mod_sets_another_mods_settings(const fs::path& plugins) {
+    const auto [first, current] = load_the_sharing_mods(plugins);
+    const openrac_api& api = mods::api_for_tests();
+
+    check_the_settings_info(current);
+    openrac_mod_setting before{};
+
+    before.size = sizeof before;
+    CHECK(api.mod_setting(0, 0, &before) == OPENRAC_OK);
+
+    // Checked as the launcher checks it: not a number, not a choice, no such key, no such mod.
+    CHECK(api.mod_setting_set(current, 0, "tag", "x") == OPENRAC_E_UNKNOWN);
+    CHECK(api.mod_setting_set(current, 0, "tag", "1.5") == OPENRAC_E_UNKNOWN);
+    CHECK(api.mod_setting_set(current, 0, "behaviour", "nope") == OPENRAC_E_UNKNOWN);
+    CHECK(api.mod_setting_set(current, 0, "missing", "1") == OPENRAC_E_UNKNOWN);
+    CHECK(api.mod_setting_set(current, 9, "tag", "1") == OPENRAC_E_UNKNOWN);
+    mods::frame();
+    CHECK(settings_told().empty());
+
+    // Set twice in a tick: the last counts, and each hears it once, after the tick.
+    CHECK(api.mod_setting_set(current, 0, "tag", "5") == OPENRAC_OK);
+    CHECK(api.mod_setting_set(current, 0, "tag", "8") == OPENRAC_OK);
+    CHECK(setting_now(0, 0) == "8" && std::string(before.value) == "0");
+    CHECK(settings_told().empty());
+    mods::frame();
+    CHECK((settings_told() == std::vector<int>{12108, 16000}));
+    mods::frame();
+    CHECK(settings_told().size() == 2);
+    // The value it has already is no change.
+    CHECK(api.mod_setting_set(current, 0, "tag", "8") == OPENRAC_OK);
+    mods::frame();
+    CHECK(settings_told().size() == 2);
+
+    // Locked for another mod, not for its own; its own call tells the listeners alone.
+    CHECK(api.mod_setting_set(first, 2, "tag", "4") == OPENRAC_HOOK_REFUSED);
+    CHECK(api.mod_setting_set(current, 2, "tag", "4") == OPENRAC_OK);
+    mods::frame();
+    CHECK((settings_told() == std::vector<int>{12108, 16000, 16020}));
+
+    // test-b reads its settings at its start: the list has the value, this run the old one.
+    CHECK(api.mod_setting_set(current, 1, "jump", "KeyW") == OPENRAC_OK);
+    CHECK(setting_now(1, 2) == "Space");
+    std::vector<mods::ListEntry> list;
+    std::string error;
+
+    CHECK(mods::parse_list(read(plugins / "plugins.json"), list, error) && list.size() == 3);
+    CHECK(list[0].settings["tag"].number() == 8 && list[2].settings["tag"].number() == 4);
+    CHECK(list[1].settings["jump"].string() == "KeyW" && list[1].settings["tag"].number() == 3);
+
+    // Taken during a mod's load only.
+    CHECK(api.mod_settings_lock(current, nullptr) == OPENRAC_E_TOO_LATE);
+    CHECK(api.on_mod_settings(current, [](void*, int, int) {}, nullptr) == OPENRAC_E_TOO_LATE);
     mods::reset();
 }
 
@@ -2478,6 +2624,8 @@ void check_the_level_overlay(const fs::path& plugins, const mods::Host& h) {
     CHECK(g_live_picture == 0);  // play_live_picture reaches the game
     // The frame's phase is the one read when its tick was captured, whatever the game is in now.
     g_phase = OPENRAC_GAME_PHASE_FRONT_END;
+    CHECK(mods::overlay_phase() == OPENRAC_OVERLAY_TITLE && !overlay_wanted_now());
+    g_phase = OPENRAC_GAME_PHASE_LOADING;
     CHECK(mods::overlay_phase() == 0 && !overlay_wanted_now());
     g_phase = OPENRAC_GAME_PHASE_MENU;
     CHECK(mods::overlay_phase() == OPENRAC_OVERLAY_MENU && !overlay_wanted_now());
@@ -2559,6 +2707,96 @@ void a_mod_draws_over_the_level(const fs::path& plugins, const fs::path& dir) {
     h.cards = dir / "cards";
     check_the_level_overlay(plugins, h);
     check_the_menu_overlay(plugins, h);
+}
+
+// The rows OpenRAC draws in the game's menus (interface 1.43): read while their menu is drawn, and
+// left to a mod that takes them only where that mod's overlay is drawn.
+void a_mod_draws_the_menu_rows(const fs::path& plugins) {
+    const auto [first, current] = load_the_sharing_mods(plugins, &kPlay);
+    const openrac_api& api = mods::api_for_tests();
+    namespace rows = mods::menu_rows;
+
+    const auto video = [] {
+        rows::Shown shown;
+
+        shown.title = "Video";
+        shown.first = 2;
+        shown.total = 9;
+        shown.rows.push_back({.label = "VSync", .value = "On", .kind = OPENRAC_MENU_ROW_CHOICE});
+        shown.rows.push_back(
+            {.label = "HDR",
+             .value = "Off",
+             .kind = OPENRAC_MENU_ROW_CHOICE,
+             .flags = OPENRAC_MENU_ROW_SELECTED | OPENRAC_MENU_ROW_DISABLED,
+             .item = 3}
+        );
+        return shown;
+    };
+
+    openrac_menu_view view{};
+    openrac_menu_row row{};
+
+    view.size = sizeof view;
+    row.size = sizeof row;
+    CHECK(api.menu_view(current, OPENRAC_MENU_PAGES, &view) == OPENRAC_E_UNKNOWN);
+
+    g_phase = OPENRAC_GAME_PHASE_MENU;
+    CHECK(!rows::publish(OPENRAC_MENU_PAGES, video()));
+    CHECK(api.menu_view(first, OPENRAC_MENU_PAGES, &view) == OPENRAC_OK);
+    CHECK(std::string(view.title) == "Video" && std::string(view.question).empty());
+    CHECK(view.rows == 2 && view.total == 9 && view.first == 2);
+    CHECK(api.menu_row(first, OPENRAC_MENU_PAGES, 1, &row) == OPENRAC_OK);
+    CHECK(std::string(row.label) == "HDR" && std::string(row.value) == "Off" && row.item == 3);
+    CHECK(row.kind == OPENRAC_MENU_ROW_CHOICE);
+    CHECK(row.flags == (OPENRAC_MENU_ROW_SELECTED | OPENRAC_MENU_ROW_DISABLED));
+    CHECK(api.menu_row(first, OPENRAC_MENU_PAGES, 2, &row) == OPENRAC_E_UNKNOWN);
+    CHECK(api.menu_view(first, OPENRAC_MENU_SAVE_MARKS, &view) == OPENRAC_E_UNKNOWN);
+
+    // The game's menus keep the 4:3 middle of a wide picture, and so does a row's box.
+    rows::Shown placed;
+    openrac_overlay wide{};
+    rows::Row box;
+
+    box.flags = OPENRAC_MENU_ROW_PLACED;
+    box.x = 56.0f;
+    box.y = 100.0f;
+    box.width = 400.0f;
+    box.height = 18.0f;
+    placed.rows.push_back(box);
+    rows::publish(OPENRAC_MENU_PAGES, placed);
+    CHECK(api.menu_row(first, OPENRAC_MENU_PAGES, 0, &row) == OPENRAC_OK);
+    CHECK(row.x == 56.0f && row.y == 100.0f && row.width == 400.0f && row.height == 18.0f);
+    wide.size = sizeof wide;
+    wide.aspect = 8.0f / 3.0f;
+    mods::run_overlays(wide);
+    CHECK(api.menu_row(first, OPENRAC_MENU_PAGES, 0, &row) == OPENRAC_OK);
+    CHECK(row.x == 156.0f && row.y == 100.0f && row.width == 200.0f && row.height == 18.0f);
+
+    // One mod a menu, with an overlay to draw it; no bit but the menus'.
+    CHECK(api.menu_rows_take(first, OPENRAC_MENU_PAGES) == OPENRAC_E_UNKNOWN);
+    CHECK(api.menu_rows_take(current, 0x80u) == OPENRAC_E_UNKNOWN);
+    CHECK(api.menu_rows_take(current, OPENRAC_MENU_PAGES) == OPENRAC_OK);
+    CHECK(rows::publish(OPENRAC_MENU_PAGES, video()));
+    CHECK(!rows::publish(OPENRAC_MENU_SAVE_MARKS, {}));
+    CHECK(rows::take(first, OPENRAC_MENU_PAGES | OPENRAC_MENU_SAVE_MARKS) == OPENRAC_E_TAKEN);
+    CHECK(!rows::taken(OPENRAC_MENU_SAVE_MARKS));  // all of them or none
+    // Its overlay is not drawn in a scene: OpenRAC draws the rows there.
+    g_phase = OPENRAC_GAME_PHASE_SCENE;
+    CHECK(!rows::taken(OPENRAC_MENU_PAGES));
+    g_phase = OPENRAC_GAME_PHASE_FRONT_END;
+    CHECK(rows::taken(OPENRAC_MENU_PAGES));
+    CHECK(api.menu_rows_take(current, 0) == OPENRAC_OK && !rows::taken(OPENRAC_MENU_PAGES));
+
+    // A menu no longer drawn is gone after two ticks.
+    mods::frame();
+    CHECK(api.menu_view(current, OPENRAC_MENU_PAGES, &view) == OPENRAC_OK);
+    mods::frame();
+    CHECK(api.menu_view(current, OPENRAC_MENU_PAGES, &view) == OPENRAC_E_UNKNOWN);
+
+    // A mod taken back draws nothing more.
+    CHECK(api.menu_rows_take(current, OPENRAC_MENU_PAGES) == OPENRAC_OK);
+    mods::reset();
+    CHECK(!rows::taken(OPENRAC_MENU_PAGES));
 }
 
 // Checks that a mod's link opens only for a code.
@@ -4147,8 +4385,9 @@ void set_up(const fs::path& plugins) {
     install(plugins, "b", OPENRAC_TEST_MOD_B);
     static const openrac_fn_entry functions[] = {
         {0x00100100u, reinterpret_cast<openrac_host_fn>(test_record), "Test_Record"},
+        {0x00100200u, reinterpret_cast<openrac_host_fn>(test_share), "Test_Share"},
     };
-    openrac_guest_register(OPENRAC_OVERLAY_EXE, functions, 1);
+    openrac_guest_register(OPENRAC_OVERLAY_EXE, functions, 2);
 }
 
 // Runs the tests of loading, the call table, settings, input, views, menus, saves and the pack.
@@ -4170,6 +4409,8 @@ void run_the_load_and_call_tests(const fs::path& plugins, const fs::path& dir) {
     a_mod_provides_a_desktop_menu(plugins);
     a_party_reads_the_mods(plugins);
     a_mod_sets_its_own_settings(plugins);
+    a_mod_sets_another_mods_settings(plugins);
+    a_mod_draws_the_menu_rows(plugins);
     a_mods_data_goes_with_the_saves(plugins, dir);
     a_mod_asks_the_games_collision(plugins);
     the_1_14_calls_answer_unknown_without_a_game(plugins);

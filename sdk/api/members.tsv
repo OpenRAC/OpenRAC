@@ -241,3 +241,11 @@ text_table	visuals	1.43	experimental
 ui_specials_item	menus	1.43	experimental
 moby_visual_register	visuals	1.43	experimental
 guest_block	core	1.43	experimental
+mod_setting_info	settings	1.43	experimental
+mod_setting_choice	settings	1.43	experimental
+mod_setting_set	settings	1.43	experimental
+mod_settings_lock	settings	1.43	experimental
+on_mod_settings	settings	1.43	experimental
+menu_view	menus	1.43	experimental
+menu_row	menus	1.43	experimental
+menu_rows_take	menus	1.43	experimental

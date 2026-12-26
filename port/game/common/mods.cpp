@@ -34,6 +34,7 @@
 #include "mod_api/internal.h"
 #include "mod_library.h"
 #include "mod_manifest.h"
+#include "mod_menu_rows.h"
 #include "mod_play.h"
 #include "mod_scripts.h"
 #include "mod_touch.h"
@@ -577,6 +578,17 @@ std::string setting_text(const SettingValue& v) {
 
 // The mods' settings callbacks (openrac_api.on_settings), in load order. The game's thread only.
 std::vector<SettingsCallback> g_settings_callbacks;
+// The mods' callbacks for any mod's settings (openrac_api.on_mod_settings), in load order. The
+// game's thread only.
+std::vector<ModSettingCallback> g_mod_setting_callbacks;
+
+// The settings that changed since the last tick's end, for tell_setting_changes.
+struct SettingChanges {
+    std::vector<std::pair<openrac_mod*, std::string>> settings;  // each mod's setting, once
+    std::vector<openrac_mod*> by_others;  // the mods another mod set one of, to be told
+};
+
+SettingChanges g_setting_changes;
 // The list's time when the port last read or wrote it, and the ticks until it looks again (about a
 // second at 60 ticks a second).
 std::optional<fs::file_time_type> g_list_seen;
@@ -798,6 +810,10 @@ std::string list_with(
     return out + "\n";
 }
 
+bool same(const SettingValue& x, const SettingValue& y) {
+    return x.type == y.type && x.b == y.b && x.i == y.i && x.f == y.f && x.s == y.s;
+}
+
 // Writes the mod's setting into the launcher's list; false, and why, when it cannot.
 bool write_setting(
     const openrac_mod& mod, const std::string& key, const std::string& literal, std::string& why
@@ -863,6 +879,118 @@ bool write_setting(
     return true;
 }
 
+namespace {
+
+// Notes that setting `key` of `mod` has another value now, once however often it changes.
+void note_setting_change(openrac_mod* mod, const std::string& key) {
+    auto& noted = g_setting_changes.settings;
+
+    // Kept only while a mod listens, and once for each setting.
+    if (!g_mod_setting_callbacks.empty()
+        && std::find(noted.begin(), noted.end(), std::pair{mod, key}) == noted.end()) {
+        noted.emplace_back(mod, key);
+    }
+}
+
+// Tells the mods of the settings that changed since the last tick's end: first a mod whose own
+// another mod set, then those that listen to every mod's. What a callback changes waits for the
+// next tick, so two mods that answer each other never loop within one.
+void tell_setting_changes() {
+    // Most ticks change nothing.
+    if (g_setting_changes.settings.empty() && g_setting_changes.by_others.empty()) {
+        return;
+    }
+
+    const SettingChanges changes = std::exchange(g_setting_changes, {});
+
+    // As the launcher's change is told.
+    for (const SettingsCallback& c : g_settings_callbacks) {
+        // Only the mods another mod changed.
+        if (std::find(changes.by_others.begin(), changes.by_others.end(), c.mod)
+            != changes.by_others.end()) {
+            c.fn(c.user);
+        }
+    }
+
+    // Each change, to every mod that listens.
+    for (const auto& [mod, key] : changes.settings) {
+        const auto at = std::find_if(g_loaded.begin(), g_loaded.end(), [&](const auto& loaded) {
+            return loaded.get() == mod;
+        });
+        const auto& declared = mod->manifest.settings;
+        const auto s = std::find_if(declared.begin(), declared.end(), [&](const Setting& d) {
+            return d.key == key;
+        });
+
+        // Both are there: settings change only for loaded mods, by their manifests.
+        if (at == g_loaded.end() || s == declared.end()) {
+            continue;
+        }
+
+        // The numbers are mod_setting's.
+        for (const ModSettingCallback& c : g_mod_setting_callbacks) {
+            c
+                .fn(c.user,
+                    static_cast<int>(at - g_loaded.begin()),
+                    static_cast<int>(s - declared.begin()));
+        }
+    }
+}
+
+// Gives `mod` `value` for `key` in this run, noting a change.
+void put_setting(openrac_mod* mod, const std::string& key, const SettingValue& value) {
+    const auto now = mod->settings.find(key);
+
+    // The value it has already is no change.
+    if (now != mod->settings.end() && same(now->second, value)) {
+        return;
+    }
+
+    mod->settings[key] = value;
+    note_setting_change(mod, key);
+}
+
+}  // namespace
+
+bool settings_live(const openrac_mod& mod) {
+    return mod.built_in
+           || std::any_of(
+               g_settings_callbacks.begin(),
+               g_settings_callbacks.end(),
+               [&](const SettingsCallback& c) { return c.mod == &mod; }
+           );
+}
+
+int set_other_setting(openrac_mod& mod, const Setting& s, const SettingValue& value) {
+    const std::string literal = setting_literal(s, value);
+
+    // A mod that never looks again keeps what it started with; the list has it for the next start.
+    if (!settings_live(mod)) {
+        std::string why;
+
+        // Neither this run nor the next would have it.
+        if (!write_setting(mod, s.key, literal, why)) {
+            log::warn("mod {}: setting \"{}\" not set: {}", mod.id, s.key, why);
+            return OPENRAC_HOOK_UNKNOWN;
+        }
+
+        return OPENRAC_HOOK_OK;
+    }
+
+    const auto before = mod.settings.find(s.key);
+    const bool changes = before == mod.settings.end() || !same(before->second, value);
+    const int result = set_setting(&mod, s.key.c_str(), s.type, s.type, literal);
+    auto& told = g_setting_changes.by_others;
+
+    // Told once after the tick, however many of its settings changed.
+    if (result == OPENRAC_HOOK_OK && changes
+        && std::find(told.begin(), told.end(), &mod) == told.end()) {
+        told.push_back(&mod);
+    }
+
+    return result;
+}
+
 // Sets setting `key`, of type `a` or `b`, from `literal` (JSON text) for this run and in the list.
 int set_setting(
     openrac_mod* mod, const char* key, SettingType a, SettingType b, const std::string& literal
@@ -893,7 +1021,7 @@ int set_setting(
         return OPENRAC_HOOK_UNKNOWN;
     }
 
-    mod->settings[key] = value;
+    put_setting(mod, key, value);
 
     // A built-in has no entry in the list: the program keeps its settings.
     if (mod->built_in) {
@@ -921,10 +1049,6 @@ const std::map<std::string, SettingValue>* settings_of(openrac_mod* mod) {
     return mod != nullptr ? &mod->settings : nullptr;
 }
 
-bool same(const SettingValue& x, const SettingValue& y) {
-    return x.type == y.type && x.b == y.b && x.i == y.i && x.f == y.f && x.s == y.s;
-}
-
 // Gives `mod` the settings `now` and tells it, when they differ from its own.
 void take_settings(openrac_mod* mod, std::map<std::string, SettingValue> now, const char* where) {
     const bool changed =
@@ -940,7 +1064,11 @@ void take_settings(openrac_mod* mod, std::map<std::string, SettingValue> now, co
         return;
     }
 
-    mod->settings = std::move(now);
+    // Each value one at a time, so that the mods that listen are told which changed.
+    for (const auto& [key, value] : now) {
+        put_setting(mod, key, value);
+    }
+
     log::info("mod {}: its settings changed in {}", mod->id, where);
 
     // Its callbacks run in the order they were asked for.
@@ -1530,6 +1658,14 @@ void fill_api(const Host& host) {
     g_api.text_table = api_text_table;
     g_api.moby_visual_register = api_moby_visual_register;
     g_api.guest_block = api_guest_block;
+    g_api.mod_setting_info = api_mod_setting_info;
+    g_api.mod_setting_choice = api_mod_setting_choice;
+    g_api.mod_setting_set = api_mod_setting_set;
+    g_api.mod_settings_lock = api_mod_settings_lock;
+    g_api.on_mod_settings = api_on_mod_settings;
+    g_api.menu_view = api_menu_view;
+    g_api.menu_row = api_menu_row;
+    g_api.menu_rows_take = api_menu_rows_take;
     g_api_without_native_vulkan = g_api;
     g_api_without_native_vulkan.graphics = api_graphics_without_native_vulkan;
 }
@@ -1804,6 +1940,12 @@ void undo(openrac_mod* mod) {
     mod->hooks.clear();
     std::erase_if(g_frames, [&](const FrameCallback& c) { return c.mod == mod; });
     std::erase_if(g_settings_callbacks, [&](const SettingsCallback& c) { return c.mod == mod; });
+    std::erase_if(g_mod_setting_callbacks, [&](const ModSettingCallback& c) {
+        return c.mod == mod;
+    });
+    std::erase_if(g_setting_changes.settings, [&](const auto& c) { return c.first == mod; });
+    std::erase(g_setting_changes.by_others, mod);
+    menu_rows::drop(mod);
     std::erase_if(g_save_data_callbacks, [&](const SaveDataCallback& c) { return c.mod == mod; });
     std::erase_if(g_pads, [&](const PadCallback& c) { return c.mod == mod; });
     g_play_queries.remove(mod);
@@ -2575,7 +2717,9 @@ Outcome load_candidate(
 // Hands the program what the loaded mods asked of it: the frame flag, the pad hook, the views,
 // the Vulkan setup, and Vulkan on the game's thread when a mod uses the queue.
 void hand_mods_to_host(const Host& host) {
-    g_frame_callbacks = !g_frames.empty() || !g_settings_callbacks.empty() || !g_weapon_ui.empty();
+    g_frame_callbacks = !g_frames.empty() || !g_settings_callbacks.empty()
+                        || !g_mod_setting_callbacks.empty() || !g_overlays.empty()
+                        || !g_weapon_ui.empty();
 
     // The pad library calls run_pads only when a mod or a mod weapon reads the pads.
     if (host.pad_hook != nullptr) {
@@ -2833,6 +2977,8 @@ void run_frame_callbacks() {
     }
 
     follow_list();
+    tell_setting_changes();
+    menu_rows::tick();
 }
 
 int menu_entry_count() {
@@ -2907,6 +3053,8 @@ const openrac_mod* overlay_mod() {
 void run_overlays(const openrac_overlay& overlay) {
     // The call under the game's 2D (interface 1.41) is only for the mods that asked for it.
     const bool under_hud = overlay.layer == OPENRAC_OVERLAY_LAYER_UNDER_HUD;
+
+    menu_rows::set_aspect(overlay.aspect);
 
     // In the order the mods asked, so the last one draws on top.
     for (const OverlayCallback& c : g_overlays) {
@@ -3219,6 +3367,9 @@ void clear_registrations() {
     g_asset_roots.clear();
     g_frames.clear();
     g_settings_callbacks.clear();
+    g_mod_setting_callbacks.clear();
+    g_setting_changes = {};
+    menu_rows::reset();
     g_list_seen.reset();
     reset_save_data();
     g_list_wait = 0;

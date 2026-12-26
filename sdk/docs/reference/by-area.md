@@ -50,6 +50,11 @@ The members of `openrac_api` ([c-api.md](c-api.md)) grouped by what they do. The
 | `setting_set_float` | 1.15 | stable | part | part | part |
 | `setting_set_string` | 1.15 | stable | part | part | part |
 | `on_settings` | 1.15 | stable | yes | yes | yes |
+| `mod_setting_info` | 1.43 | experimental | yes | yes | yes |
+| `mod_setting_choice` | 1.43 | experimental | yes | yes | yes |
+| `mod_setting_set` | 1.43 | experimental | part | part | part |
+| `mod_settings_lock` | 1.43 | experimental | yes | yes | yes |
+| `on_mod_settings` | 1.43 | experimental | yes | yes | yes |
 
 ## hooks
 
@@ -109,6 +114,9 @@ The members of `openrac_api` ([c-api.md](c-api.md)) grouped by what they do. The
 | `developer_menu_look` | 1.28 | stable | yes | yes | yes |
 | `menu_option_set` | 1.37 | experimental | yes | yes | yes |
 | `ui_specials_item` | 1.43 | experimental | yes | yes | yes |
+| `menu_view` | 1.43 | experimental | yes | yes | yes |
+| `menu_row` | 1.43 | experimental | yes | yes | yes |
+| `menu_rows_take` | 1.43 | experimental | yes | yes | yes |
 
 ## saves
 

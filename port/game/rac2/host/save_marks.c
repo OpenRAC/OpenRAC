@@ -75,6 +75,10 @@ void func_0027F640(
 #define FONT_SMALL RAC2_ADDR(0x00263EF0u)
 #define FONT_SMALL_TEXTURE 2
 
+#define FONT_HEIGHT 16.0f /* a line of the small font */
+/* The game's screen is 416 lines high, the picture the mods' boxes are in 448. */
+#define PICTURE_LINES (448.0f / 416.0f)
+
 #define SLOTS 4            /* the slots on a page */
 #define BADGE_SCALE 0.7f   /* the badge's size against the slot's text */
 #define BADGE_PAST_MENU 10 /* its right edge, past the widget's: in the slot panel's corner */
@@ -187,19 +191,36 @@ int func_002DDA10(gaddr menu) {
     const float x =
         (float)(GREF(int32_t, menu + MENU_X) + GREF(int32_t, menu + MENU_WIDTH) + BADGE_PAST_MENU)
         - width;
-    int y = GREF(int32_t, menu + MENU_Y);
-
-    func_0027C540(0);
+    const int y = GREF(int32_t, menu + MENU_Y) + top - BADGE_RISE;
+    int marks[SLOTS];
+    openrac_menu_row_box boxes[SLOTS];
 
     /* Each slot steps down three lines and a gap, as the game's loop does. */
     for (int s = 0; s < SLOTS; ++s) {
         const gaddr row = OPENRAC_DATA(CARD_ROWS) + CARD_ROW_BYTES * (gaddr)s;
 
         /* A badge only on a slot that has a save and a mark. */
-        if (marks_known[s] && GREF(int32_t, row) != CARD_ROW_EMPTY) {
+        marks[s] = marks_known[s] && GREF(int32_t, row) != CARD_ROW_EMPTY;
+        boxes[s].x = x;
+        boxes[s].y = (float)(y + s * (line * 3 + gap)) * PICTURE_LINES;
+        boxes[s].width = width;
+        boxes[s].height = FONT_HEIGHT * BADGE_SCALE * PICTURE_LINES;
+    }
+
+    /* A mod may draw the badges in this page's place. */
+    if (openrac_menu_rows_save_marks(marks, SLOTS, boxes)) {
+        return drawn;
+    }
+
+    func_0027C540(0);
+
+    /* The badge of each marked slot. */
+    for (int s = 0; s < SLOTS; ++s) {
+        /* The others have none. */
+        if (marks[s]) {
             func_0027F640(
                 x,
-                (float)(y + top - BADGE_RISE),
+                (float)(y + s * (line * 3 + gap)),
                 BADGE_COLOUR,
                 badge_text,
                 -1,
@@ -208,8 +229,6 @@ int func_002DDA10(gaddr menu) {
                 OPENRAC_DATA(FONT_SMALL)
             );
         }
-
-        y += line * 3 + gap;
     }
 
     func_0027C660();

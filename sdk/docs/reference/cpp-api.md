@@ -119,6 +119,14 @@ One loaded mod (Mod::mods, since 1.14): its index for the calls that take one, i
 
 One setting of a loaded mod (Mod::mod_settings, since 1.14).
 
+## `openrac::ModSettingInfo`
+
+What a setting of a loaded mod takes (openrac_mod_setting_info; Mod::mod_setting_info, since 1.43).
+
+## `openrac::MenuView`
+
+What a menu whose rows OpenRAC draws shows now (Mod::menu, since 1.43): openrac_menu_view with its rows. Its texts stay valid until the overlay callback it was read in returns.
+
 ## `openrac::UiItem`
 
 ---------------------------------------------------------------------------------------------- Pages of the game's own menus (since 1.7) ---------------------------------------------------------------------------------------------- One item of a page (openrac_ui_item), as the mod puts it in a UiContent. Since 1.7.
@@ -250,7 +258,7 @@ One of the mod's pages of the game's own menus (Mod::ui_page): set what it shows
 | `bool has_weapon_culling() const` | Since 1.30: whether the port has weapon_ignore_culling(). |
 | `bool weapon_ignore_culling(int item, bool enabled = true) const` | Since 1.30: weapon `item`'s target picks take every enemy in range and in sight, on screen or not (true), or the game's drawn ones again (false). False when refused (a weapon the port does not know, or no such call). |
 | `bool has_overlay_phases() const` | Since 1.31: whether the port draws a mod's overlay over the game's menus and scenes too (on_overlay_phases()). |
-| `bool on_overlay_phases(openrac_overlay_fn fn, void* user, std::uint32_t phases) const` | Since 1.31: `fn(user, overlay)` once a frame to draw over the game in the phases of `phases` (OPENRAC_OVERLAY_PLAYING, _MENU, _SCENE; overlay->phase says which). It replaces the mod's on_overlay(). Only during load; false when refused or the port has no such call. |
+| `bool on_overlay_phases(openrac_overlay_fn fn, void* user, std::uint32_t phases) const` | Since 1.31: `fn(user, overlay)` once a frame to draw over the game in the phases of `phases` (OPENRAC_OVERLAY_PLAYING, _MENU, _SCENE, and _TITLE since 1.43; overlay->phase says which). It replaces the mod's on_overlay(). Only during load; false when refused or the port has no such call. |
 | `bool has_button_label() const` | Since 1.31: whether the port gives the pad's buttons' labels (button_label()). |
 | `std::string button_label(std::uint32_t button, int* kind = nullptr) const` | Since 1.31: the label of the pad's button `button` (one OPENRAC_PAD_* bit) for the player's device now: the game's token (OPENRAC_UI_SQUARE ...) or name on a PlayStation pad, the letter on a lettered pad, the bound key on the keyboard and mouse; its kind (OPENRAC_BUTTONS_*) into `kind`. Empty, `kind` OPENRAC_HOOK_UNKNOWN, when the port has no such call or `button` is not one button. Any time. |
 | `bool has_play_queries() const` | Synchronous gameplay decisions. Since 1.40; register only during load. |
@@ -397,6 +405,14 @@ One of the mod's pages of the game's own menus (Mod::ui_page): set what it shows
 | `std::optional<ModEntry> find(std::string_view id) const` | Since 1.14 (in the layer since SDK 1.42): the loaded mod `id` as mods() lists it, none when it is not loaded (not installed, switched off, refused or failed) or the port cannot list mods. During load only the mods loaded before this one are there: ask in on_mods_loaded() (1.42) or later. |
 | `bool loaded(std::string_view id) const` | Since 1.14: whether the mod `id` is loaded, as find() says. |
 | `std::vector<ModSetting> mod_settings(int index) const` | Since 1.14: the settings of the mod `index` as it reads them this run. |
+| `bool has_mod_settings_set() const` | Since 1.43: whether the port says what other mods' settings take and lets a mod set them (mod_setting_info(), mod_setting_set(), lock_settings(), on_mod_settings()). |
+| `std::optional<ModSettingInfo> mod_setting_info(int index, int setting) const` | Since 1.43: what setting `setting` of the loaded mod `index` takes (its place in mod_settings()); none past the last, or for a port without it. |
+| `int mod_setting_set(int index, const std::string& key, const std::string& value) const` | Since 1.43: sets setting `key` of the loaded mod `index` to `value`, written as ModSetting::value is, checked as the launcher checks it (openrac_api.mod_setting_set): OPENRAC_OK, OPENRAC_HOOK_REFUSED when its mod locked it, or OPENRAC_E_UNKNOWN for a value it does not take, no such setting, or a port without the call. |
+| `bool lock_settings(const char* key = nullptr) const` | Since 1.43: keeps other mods from setting this mod's setting `key`, or all of them without one. Only during load; false when refused (no such setting) or the port has no such call, where no mod can set another's. |
+| `template <class F> void on_mod_settings(F&& callable)` | Since 1.43: calls `callable(index, setting)` after the tick in which a setting of any loaded mod got another value, from its mod, another mod or the launcher. Throws openrac::Error when refused or the port has no such call. Only during load. |
+| `bool has_menu_rows() const` | Since 1.43: whether the port gives the rows it draws in the game's menus (menu(), take_menu_rows()). |
+| `std::optional<MenuView> menu(int which) const` | Since 1.43: what menu `which` (OPENRAC_MENU_PAGES or OPENRAC_MENU_SAVE_MARKS) shows now, with its rows; none while it is not on the screen, or for a port without it. From an overlay callback. |
+| `bool take_menu_rows(std::uint32_t menus) const` | Since 1.43: this mod draws the rows of `menus` (OPENRAC_MENU_* bits) from its overlay callback from now on, and gives back those it had; 0 gives them all back. False when another mod has one, the mod has no overlay callback, or the port has no such call. |
 | `bool party_rules_publish(const std::vector<std::uint8_t>& data, const std::string& text) const` | Since 1.14: this game's rules, for a party it hosts (openrac_api.party_rules_publish): false for a port without them, or too many bytes. |
 | `bool party_rules_read(int index, std::vector<std::uint8_t>& out, std::uint32_t& version) const` | Since 1.14: the rules mod `index` published, false when it published none; `version` grows with each publish. |
 | `std::string party_rules_text(int index) const` | Since 1.14: the words mod `index` published with its rules. |

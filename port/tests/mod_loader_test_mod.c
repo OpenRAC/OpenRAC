@@ -962,6 +962,14 @@ static void on_settings(void* user) {
     s_record(12100 + (int)s_api->setting_int(s_mod, "tag"));
 }
 
+#if OPENRAC_MOD_TARGET_MINOR >= 43
+/* A setting of a loaded mod changed (interface 1.43): the mod's number and the setting's. */
+static void on_mod_setting(void* user, int index, int setting) {
+    (void)user;
+    s_record(16000 + 10 * index + setting);
+}
+#endif
+
 /* The game in progress changed (interface 1.16): its data's size, and its first byte. */
 static void on_save_data(void* user) {
     unsigned char first = 0;
@@ -1233,6 +1241,32 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
             || api->menu_entry(mod, "No page", NULL, NULL) != OPENRAC_HOOK_UNKNOWN) {
             return 9;
         }
+    }
+
+    /* "share": gives the test its handle, for the calls about other mods, and hears its settings
+     * change; built for 1.43, it locks "tag", hears every mod's settings and draws over the menus. */
+    if (strcmp(behaviour, "share") == 0) {
+        void (*share)(openrac_mod*) = (void (*)(openrac_mod*))api->function("Test_Share");
+
+        /* The test's function and the callback are there. */
+        if (share == NULL || api->on_settings(mod, on_settings, NULL) != OPENRAC_HOOK_OK) {
+            return 24;
+        }
+
+        share(mod);
+
+#if OPENRAC_MOD_TARGET_MINOR >= 43
+        /* A key it has not is no lock; a null callback is refused. */
+        if (api->mod_settings_lock(mod, "missing") != OPENRAC_E_UNKNOWN
+            || api->mod_settings_lock(mod, "tag") != OPENRAC_OK
+            || api->on_mod_settings(mod, NULL, NULL) != OPENRAC_E_TOO_LATE
+            || api->on_mod_settings(mod, on_mod_setting, NULL) != OPENRAC_OK
+            || api->on_overlay_phases(
+                   mod, on_overlay, &overlay_user, OPENRAC_OVERLAY_MENU | OPENRAC_OVERLAY_TITLE
+               ) != OPENRAC_OK) {
+            return 25;
+        }
+#endif
     }
 
     /* "keep": sets its own settings, hears the launcher's (1.15). */

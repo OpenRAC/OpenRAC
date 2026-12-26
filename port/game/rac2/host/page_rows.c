@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "game_protos.h"
+#include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "rac2.h"
 
@@ -37,6 +38,7 @@ void func_0027F640(
  * more rows share, inside the panel's frame. */
 #define PAGE_MIDDLE 256
 #define LINE_WIDTH 340
+#define LINE_HEIGHT 16
 #define CAMERA_TOP 120
 #define CAMERA_STEP 35
 #define CAMERA_ROWS 4
@@ -101,6 +103,19 @@ static int row_y(int slot, int shown) {
     }
 
     return SPREAD_TOP + (SPREAD_BOTTOM - SPREAD_TOP) * slot / (shown - 1);
+}
+
+void rac2_page_row_boxes(int shown, openrac_menu_row_box* boxes) {
+    /* The game's screen is 416 lines high, the picture the boxes are in 448. */
+    const float lines = 448.0f / 416.0f;
+
+    /* Every row has the panel's whole room across and one line of the font. */
+    for (int slot = 0; slot < shown; ++slot) {
+        boxes[slot].x = (float)(PAGE_MIDDLE - LINE_WIDTH / 2);
+        boxes[slot].y = (float)row_y(slot, shown) * lines;
+        boxes[slot].width = (float)LINE_WIDTH;
+        boxes[slot].height = (float)LINE_HEIGHT * lines;
+    }
 }
 
 void rac2_page_row_draw(int slot, int shown, unsigned long long colour, const char* text) {

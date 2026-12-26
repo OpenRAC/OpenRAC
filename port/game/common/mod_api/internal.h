@@ -63,9 +63,9 @@ struct openrac_mod {
     const void* base = nullptr;  // Where its code is loaded, for the crash report's list of mods.
     openrac::mods::Manifest manifest;                             // Its mod.json, as read.
     std::map<std::string, openrac::mods::SettingValue> settings;  // Its settings for this run.
-    std::string failure;        // fail()'s reason, or a hook point refused
-    bool hook_refused = false;  // A hook point it asked for was refused, so it is not loaded.
-    bool blocks_refused = false;                  // The log said that this game has no guest_block.
+    std::string failure;          // fail()'s reason, or a hook point refused
+    bool hook_refused = false;    // A hook point it asked for was refused, so it is not loaded.
+    bool blocks_refused = false;  // The log said that this game has no guest_block.
     std::vector<std::pair<void**, void*>> taken;  // each slot it filled, and what was there before
     std::vector<std::string> hooks;               // the hook points it took
     std::string data_dir;                         // data_dir's answer, once made (1.11)
@@ -75,17 +75,15 @@ struct openrac_mod {
     // Immutable render definitions owned until this mod unloads; guarded by g_props_lock.
     std::vector<std::shared_ptr<const openrac::mods::VisualDefinition>> visual_definitions;
 
-    // What a party needs of it (interface 1.14): its settings as text, made when first asked and
-    // kept for the life of the mod (the table hands out their strings), the rules it published
+    // What a party needs of it (interface 1.14): its settings as text, the rules it published
     // (none yet: not published), how often, and who takes the host's rules.
-    // One setting as text: its value (setting_text) and as the menus show it.
-    struct PartySetting {
-        std::string value, shown;
-    };
-
-    std::vector<PartySetting> party_settings;   // Each setting as text, in the manifest's order.
-    bool has_party_rules = false;               // True once it has published rules.
-    std::vector<std::uint8_t> party_rules;      // The rules it published, as bytes.
+    // Every text handed out of its settings (mod_setting, mod_setting_info), kept for its life: a
+    // value that changes gets another text, and the old pointers stay good.
+    std::set<std::string, std::less<>> setting_texts;
+    bool settings_locked = false;  // mod_settings_lock for all of its settings (1.43)
+    std::set<std::string, std::less<>> locked_settings;  // and for one at a time
+    bool has_party_rules = false;                        // True once it has published rules.
+    std::vector<std::uint8_t> party_rules;               // The rules it published, as bytes.
     std::string party_text;                     // The rules it published, as text for people.
     std::uint32_t party_version = 0;            // How many times it has published them.
     openrac_party_rules_fn party_fn = nullptr;  // Who takes the host's rules (on_party_rules).
@@ -151,6 +149,13 @@ struct SettingsCallback {
     openrac_frame_fn fn;  // The mod's function.
     void* user;           // Its own pointer, given back to it.
     openrac_mod* mod;     // Whose it is.
+};
+
+// A mod's callback for when a setting of any mod changes (on_mod_settings, 1.43).
+struct ModSettingCallback {
+    openrac_mod_setting_fn fn;  // The mod's function.
+    void* user;                 // Its own pointer, given back to it.
+    openrac_mod* mod;           // Whose it is.
 };
 
 // A mod's callback for when the game reads a save and its data with it (on_save_data).
@@ -431,6 +436,7 @@ extern bool g_party_replay;
 // The callbacks of changed settings and of read save data, and each mod's data of the game in
 // progress, by mod id.
 extern std::vector<SettingsCallback> g_settings_callbacks;
+extern std::vector<ModSettingCallback> g_mod_setting_callbacks;
 extern std::vector<SaveDataCallback> g_save_data_callbacks;
 extern std::map<std::string, std::vector<std::uint8_t>, std::less<>> g_save_data;
 // Rebuilds the list of mods lib/mc.c writes beside each save (openrac_game_loaded_mods): the
@@ -694,11 +700,19 @@ int api_game_language(char* out, std::uint32_t size);
 int api_identity_key(char* out, std::uint32_t size);
 // Returns `s` as a JSON string, in quotes, with its special characters escaped.
 std::string quoted(std::string_view s);
+// The loaded mod at `index` in load order, or null for an index out of range.
+openrac_mod* loaded_mod(int index);
 // Returns a JSON number as text: an integer without a fraction, else the shortest text that reads
 // back.
 std::string number_text(double d);
 // Sets `mod`'s setting `key`, of type `a` or `b`, from `literal` (JSON text), for this run and in
 // the list. Returns an OPENRAC_HOOK_* result.
+// Whether `mod` takes a new value of a setting while the game runs: it asked to be told
+// (on_settings), or it is built in.
+bool settings_live(const openrac_mod& mod);
+// Sets setting `s` of `mod` from another mod to `value`, already checked. At once for a mod that
+// takes it while the game runs, which is told after the tick; else in the list, for the next start.
+int set_other_setting(openrac_mod& mod, const Setting& s, const SettingValue& value);
 int set_setting(
     openrac_mod* mod, const char* key, SettingType a, SettingType b, const std::string& literal
 );
@@ -969,5 +983,23 @@ int api_moby_visual_register(openrac_mod* mod, const openrac_visual_definition* 
 openrac_gaddr api_guest_block(
     openrac_mod* mod, const char* name, std::uint32_t size, std::uint32_t align
 );
+
+int api_mod_setting_info(openrac_mod* mod, int index, int setting, openrac_mod_setting_info* out);
+
+int api_mod_setting_choice(
+    openrac_mod* mod, int index, int setting, int choice, const char** value, const char** name
+);
+
+int api_mod_setting_set(openrac_mod* mod, int index, const char* key, const char* value);
+
+int api_mod_settings_lock(openrac_mod* mod, const char* key);
+
+int api_on_mod_settings(openrac_mod* mod, openrac_mod_setting_fn fn, void* user);
+
+int api_menu_view(openrac_mod* mod, int menu, openrac_menu_view* out);
+
+int api_menu_row(openrac_mod* mod, int menu, int row, openrac_menu_row* out);
+
+int api_menu_rows_take(openrac_mod* mod, std::uint32_t menus);
 
 }  // namespace openrac::mods::detail

@@ -93,6 +93,21 @@ int openrac_mod_pages_after(int) {
 int openrac_mod_pages_view_of(openrac_mod_pages_view*) {
     return 0;
 }
+
+// Nothing is drawn over a headless game, so no mod draws its rows.
+int openrac_menu_rows_options(int, int, int, int, const openrac_menu_row_box*) {
+    return 0;
+}
+
+// The same for a mod's page.
+int openrac_menu_rows_mod_page(int, int, const openrac_menu_row_box*) {
+    return 0;
+}
+
+// And for the memory card page's labels.
+int openrac_menu_rows_save_marks(const int*, int, const openrac_menu_row_box*) {
+    return 0;
+}
 #endif
 
 namespace openrac::program {

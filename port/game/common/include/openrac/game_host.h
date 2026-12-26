@@ -711,6 +711,30 @@ typedef struct openrac_mod_pages_view {
 /* Fills `out` with the page on the screen; 0 when none of a mod's is. */
 int openrac_mod_pages_view_of(openrac_mod_pages_view* out);
 
+/* Where a row OpenRAC draws is, in the game's 512 x 448 picture. */
+typedef struct openrac_menu_row_box {
+    float x;
+    float y;
+    float width;
+    float height;
+} openrac_menu_row_box;
+
+/* The rows a game's host C is about to draw, as the mods read them (openrac_mod.h, interface 1.43:
+ * menu_view, menu_row, menu_rows_take), said at each draw. Each returns 1 when a mod draws them in
+ * its place: the caller then leaves the rows' texts out, and draws the rest of the page. `boxes`
+ * has a box for each row on the screen, or is NULL where the game's own widgets place them.
+ *
+ * The Video page: `total` rows, of which `count` from `first` are on the screen, the cursor on
+ * `cursor`. Rows past openrac_game_option_rows() are the mods' main-menu items. */
+int openrac_menu_rows_options(
+    int first, int count, int total, int cursor, const openrac_menu_row_box* boxes
+);
+/* The mod's page openrac_mod_pages_view_of gives: the `count` items from `first` on the screen. */
+int openrac_menu_rows_mod_page(int first, int count, const openrac_menu_row_box* boxes);
+/* The "MODS" labels of the memory card page: one for each slot of `slots` whose mark is set, with
+ * its box in `boxes[slot]`. */
+int openrac_menu_rows_save_marks(const int* marks, int slots, const openrac_menu_row_box* boxes);
+
 /* What the mods' play calls need of a game (sdk/include/openrac/openrac_mod.h, interface 1.8:
  * multiplayer), when a game installs it (rac1: port/game/rac1/host/play.c, with each disc's
  * addresses). NULL: the calls answer that the game has none. Everything on the game's thread. */

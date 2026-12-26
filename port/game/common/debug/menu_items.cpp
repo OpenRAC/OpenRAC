@@ -1844,6 +1844,10 @@ std::string game_page_value(Id id) {
     }
 }
 
+bool game_page_enabled(Id id) {
+    return item(id, game_screen()).enabled;
+}
+
 void game_page_step(Id id, int by) {
     const menu::Entry& e = menu::entry(id);
 

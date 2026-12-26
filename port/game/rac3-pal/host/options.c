@@ -259,6 +259,24 @@ static void put_text(int column, int row, const char* text) {
     out[CELL_TEXT - 1u] = 0;
 }
 
+/* Returns how many rows the list shows at once, 4 before the game has set it. */
+static int list_window(void) {
+    const int shown = GREF(int32_t, LIST + LIST_SHOWN);
+
+    return shown > 0 ? shown : 4;
+}
+
+/* Tells the mods which of the `rows` rows of the Video page `list` shows now; 1 when one of them
+ * draws them in its place. */
+static int video_rows_shown(gaddr list, int rows) {
+    const int top = GREF(int32_t, list + LIST_TOP);
+    const int shown = GREF(int32_t, list + LIST_SHOWN);
+
+    return openrac_menu_rows_options(
+        top, shown > 0 ? shown : rows, rows, top + GREF(int32_t, list + LIST_CURSOR), NULL
+    );
+}
+
 /* The mod's page in the list's cells: its title, its rows, its footer (or its question), the list's
  * window kept on the page's cursor. */
 static void mod_page_text(void) {
@@ -283,11 +301,23 @@ static void mod_page_text(void) {
         put_text(0, row, v.question);
         put_text(1, row++, "X / ^");
         cursor = 1;
+        openrac_menu_rows_mod_page(0, 0, NULL);
     } else {
+        /* The list's window, as it is set below: the title is its first row. */
+        const int window = list_window();
+        const int at = v.cursor + 1;
+        const int from = at < window ? 0 : at - window + 1;
+        const int first = from > 0 ? from - 1 : 0;
+        /* A mod may draw the rows in this page's place. */
+        const int drawn_by_mod = openrac_menu_rows_mod_page(first, from + window - 1 - first, NULL);
+
         /* Each of the page's rows that fits, with the cursor's row noted. */
         for (int i = 0; i < v.rows && row < room; ++i, ++row) {
-            put_text(0, row, v.row[i].label);
-            put_text(1, row, v.row[i].value);
+            /* Rows a mod draws keep their places, empty. */
+            if (!drawn_by_mod) {
+                put_text(0, row, v.row[i].label);
+                put_text(1, row, v.row[i].value);
+            }
 
             /* The page's cursor becomes the list's cursor row. */
             if (i == v.cursor) {
@@ -308,7 +338,7 @@ static void mod_page_text(void) {
     }
 
     GREF(int32_t, LIST + LIST_ROWS) = row;
-    const int shown = GREF(int32_t, LIST + LIST_SHOWN) > 0 ? GREF(int32_t, LIST + LIST_SHOWN) : 4;
+    const int shown = list_window();
     const int top = cursor < shown ? 0 : cursor - shown + 1;
 
     GREF(int32_t, LIST + LIST_TOP) = top;
@@ -389,9 +419,17 @@ void func_003B63D0(void) {
     }
 
     const int rows = GREF(int32_t, LIST + LIST_ROWS);
+    const int drawn_by_mod = video_rows_shown(LIST, rows);
 
     /* Each of the Video page's rows. */
     for (int row = 0; row < rows; ++row) {
+        /* A mod draws them in this page's place: their cells stay, empty. */
+        if (drawn_by_mod) {
+            GREF(char, cell(0, row)) = 0;
+            GREF(char, cell(1, row)) = 0;
+            continue;
+        }
+
         /* Rows past the port's options are the mods' items, with no value; the rest are the
          * port's options. */
         if (row >= option_count) {
@@ -569,9 +607,18 @@ void func_L01_00490A50(void) {
         return;
     }
 
+    const int drawn_by_mod = video_rows_shown(list, pause_video_rows);
+
     for (int row = 0; row < pause_video_rows; ++row) {
         const gaddr name = list_cell(list, 0, row);
         const gaddr value = list_cell(list, 1, row);
+
+        /* A mod draws them in this page's place: their cells stay, empty. */
+        if (drawn_by_mod) {
+            GREF(char, name) = 0;
+            GREF(char, value) = 0;
+            continue;
+        }
 
         openrac_game_option_row_text(row, (char*)G(name), (char*)G(value), (int)CELL_TEXT);
         capitals(name, (int)CELL_TEXT);

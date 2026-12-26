@@ -12,6 +12,10 @@
 #include <cstdint>
 #include <string>
 
+namespace openrac::mods::menu_rows {
+struct Shown;
+}  // namespace openrac::mods::menu_rows
+
 namespace openrac::frontend::options_menu {
 
 // The settings the menus step: one row per setting. The in-game menu's entries use them
@@ -135,6 +139,14 @@ int language();
 // UTF-8 as the game's text: ASCII as it is, the accented letters the game's font has at its own
 // codes, any other letter left out.
 std::string game_text(const std::string& utf8);
+
+// An English text of the port's in the game's language (language() above), in UTF-8.
+std::string in_language(const std::string& english);
+
+// The Video page as the mods read it (mod_menu_rows.h): `total` rows, of which `count` from `first`
+// are on the screen, the cursor on row `cursor`. A row past the port's is the main-menu item of a
+// mod that a game lists after them.
+mods::menu_rows::Shown shown_rows(int first, int count, int total, int cursor);
 
 // An English text of the port's (a row's name or value, a page's name) as the game shows it: in
 // its language (language() above), as the game's text (game_text above).

@@ -100,6 +100,11 @@
 #define BADGE_INSET_X 6.0f
 #define BADGE_INSET_Y 4.0f
 #define PRINT_RIGHT 2
+/* About the room the badge takes, in the game's screen, and the picture the mods' boxes are in. */
+#define BADGE_WIDTH 40.0f
+#define BADGE_HEIGHT 12.0f
+#define PICTURE_WIDTH 512.0f
+#define PICTURE_HEIGHT 448.0f
 
 /* One program's copy of the card page's draw: its GUI's manager and removed-element marker, and
  * its own copy of the font's print. */
@@ -214,6 +219,10 @@ static void draw_badges(const SavePageCopy* copy) {
     float screen_height = 0.0f;
 
     openrac_ui_screen(&screen_width, &screen_height);
+    int marks[SLOTS] = {0};
+    float rights[SLOTS] = {0.0f};
+    float tops[SLOTS] = {0.0f};
+    openrac_menu_row_box boxes[SLOTS] = {{0.0f, 0.0f, 0.0f, 0.0f}};
 
     /* A badge on each shown picture of a slot with a save and a mark. */
     for (int s = 0; s < SLOTS; ++s) {
@@ -230,7 +239,27 @@ static void draw_badges(const SavePageCopy* copy) {
         const float right = (GREF(float, picture + ELEMENT_X) + half_width) * screen_width;
         const float top = (GREF(float, picture + ELEMENT_Y) - half_height) * screen_height;
 
-        copy->print(right - BADGE_INSET_X, top + BADGE_INSET_Y, badge_text);
+        marks[s] = 1;
+        rights[s] = right - BADGE_INSET_X;
+        tops[s] = top + BADGE_INSET_Y;
+        /* The mods' boxes are in the 512 x 448 picture. */
+        boxes[s].width = BADGE_WIDTH * PICTURE_WIDTH / screen_width;
+        boxes[s].height = BADGE_HEIGHT * PICTURE_HEIGHT / screen_height;
+        boxes[s].x = rights[s] * PICTURE_WIDTH / screen_width - boxes[s].width;
+        boxes[s].y = tops[s] * PICTURE_HEIGHT / screen_height;
+    }
+
+    /* A mod may draw the badges in this page's place. */
+    if (openrac_menu_rows_save_marks(marks, SLOTS, boxes)) {
+        return;
+    }
+
+    /* The badge of each marked slot. */
+    for (int s = 0; s < SLOTS; ++s) {
+        /* The others have none. */
+        if (marks[s]) {
+            copy->print(rights[s], tops[s], badge_text);
+        }
     }
 }
 

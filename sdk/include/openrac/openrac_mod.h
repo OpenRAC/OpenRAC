@@ -128,7 +128,8 @@ typedef struct openrac_mod openrac_mod;
  * Since 1.33. */
 #define OPENRAC_HOOK_FULL (-5)
 /* The mod asks for a game its manifest does not declare (`reads_games`), or a game the port has no
- * folder rule for. Since 1.33. */
+ * folder rule for. Since 1.33. From 1.43 also a setting its mod keeps other mods from setting
+ * (mod_settings_lock). */
 #define OPENRAC_HOOK_REFUSED (-6)
 
 /* The same results under names for every call of the table, not only hook: new calls are
@@ -1459,6 +1460,58 @@ typedef struct openrac_mod_setting {
     int32_t is_default;
 } openrac_mod_setting;
 
+/* openrac_mod_setting_info.type: the manifest's "type". Since 1.43. */
+#define OPENRAC_SETTING_BOOL 0
+#define OPENRAC_SETTING_INT 1
+#define OPENRAC_SETTING_FLOAT 2
+#define OPENRAC_SETTING_CHOICE 3
+#define OPENRAC_SETTING_STRING 4
+#define OPENRAC_SETTING_KEYBIND 5
+
+/* openrac_mod_setting_info.flags: which of `minimum`, `maximum` and `step` the manifest gives.
+ * Since 1.43. */
+#define OPENRAC_SETTING_HAS_MINIMUM 0x1u
+#define OPENRAC_SETTING_HAS_MAXIMUM 0x2u
+#define OPENRAC_SETTING_HAS_STEP 0x4u
+/* Its mod keeps other mods from setting it (openrac_api.mod_settings_lock). Since 1.43. */
+#define OPENRAC_SETTING_LOCKED 0x8u
+/* Its mod takes a new value while the game runs. Without this bit a value set counts from the
+ * game's next start, and mod_setting gives the old one until then. Since 1.43. */
+#define OPENRAC_SETTING_LIVE 0x10u
+/* The setting is for another game (its "games"): it is its default here and cannot be set.
+ * Since 1.43. */
+#define OPENRAC_SETTING_OTHER_GAME 0x20u
+
+/* What a setting of a loaded mod takes (openrac_api.mod_setting_info), as its manifest declares it.
+ * The strings stay valid for the life of the program, "" where the manifest says nothing. Since
+ * 1.43. */
+typedef struct openrac_mod_setting_info {
+    /* sizeof(openrac_mod_setting_info), set by the caller. */
+    uint32_t size;
+    /* An OPENRAC_SETTING_BOOL ... OPENRAC_SETTING_KEYBIND value. */
+    uint32_t type;
+    /* OPENRAC_SETTING_HAS_MINIMUM ... OPENRAC_SETTING_OTHER_GAME bits. */
+    uint32_t flags;
+    /* How many choices it has (openrac_api.mod_setting_choice): 0 but for a choice. */
+    uint32_t choices;
+    /* A number's range and one notch of it; 0 without their flag. */
+    double minimum;
+    double maximum;
+    double step;
+    /* The most characters of a string (0: no limit) and the most inputs of a keybind. */
+    uint32_t max_length;
+    uint32_t binds;
+    /* Its default, as mod_setting gives a value. */
+    const char* fallback;
+    /* The line under its name, and the heading it is shown under. */
+    const char* description;
+    const char* section;
+} openrac_mod_setting_info;
+
+/* A setting of a loaded mod got another value (openrac_api.on_mod_settings): setting `setting` of
+ * mod `index`, as mod_setting takes them. Since 1.43. */
+typedef void (*openrac_mod_setting_fn)(void* user, int index, int setting);
+
 /* The host's rules for this mod reached this game (openrac_api.party_rules_deliver), `size` bytes
  * as the same mod published them in the host's game; null and 0 when there are none any more (the
  * party went): the mod's own settings count again. Since 1.14. */
@@ -1574,6 +1627,9 @@ typedef struct openrac_moby2 {
 #define OPENRAC_OVERLAY_MENU 0x2u
 /* A level with a scene playing (OPENRAC_PLAY_SCENE): a cutscene, the ship's landing. Since 1.31. */
 #define OPENRAC_OVERLAY_SCENE 0x4u
+/* The title's menus (OPENRAC_PLAY_FRONT_END), where no level is loaded: `project` always answers 0.
+ * Since 1.43. */
+#define OPENRAC_OVERLAY_TITLE 0x10u
 /* Not a phase but a layer, for on_overlay_phases' `phases` with the phases it is for: the callback
  * is also called once a frame before the game's own 2D (its HUD, text and menus) is drawn, over the
  * world, and what it draws in that call goes under the game's 2D, as heat haze does
@@ -2001,6 +2057,66 @@ typedef struct openrac_rac1_weapon {
     /* Optional. Icon key for the in-play ammunition box; zero uses `icon`. */
     uint32_t hud_icon;
 } openrac_rac1_weapon;
+
+/* The menus whose rows OpenRAC draws inside the game's own (openrac_api.menu_view, menu_row,
+ * menu_rows_take), one bit each. OpenRAC's pages in the title's and the pause menu: Video, and the
+ * mods' pages. Since 1.43. */
+#define OPENRAC_MENU_PAGES 0x1u
+/* The "MODS" label on each save made with mods, on the Load and Save pages: a row for each, its
+ * `item` the save's slot from 0. Since 1.43. */
+#define OPENRAC_MENU_SAVE_MARKS 0x2u
+
+/* What a menu shows now (openrac_api.menu_view). Since 1.43. */
+typedef struct openrac_menu_view {
+    /* sizeof(openrac_menu_view), set by the mod. */
+    uint32_t size;
+    /* The rows on the screen (openrac_api.menu_row). */
+    int32_t rows;
+    /* A page longer than the screen scrolls: how many rows it has in all, and which of them is
+     * row 0 on the screen. */
+    int32_t total;
+    int32_t first;
+    /* The page's title, "" for none, and the question asked in place of its rows (its answers are
+     * then the rows, or Cross for yes and Triangle for no when it has none), "" for none. UTF-8,
+     * with the button tokens openrac_overlay.text draws. */
+    const char* title;
+    const char* question;
+} openrac_menu_view;
+
+/* openrac_menu_row.kind. Cross chooses it. Since 1.43. */
+#define OPENRAC_MENU_ROW_BUTTON 0
+/* A value Left and Right step. Since 1.43. */
+#define OPENRAC_MENU_ROW_CHOICE 1
+/* A line to read. Since 1.43. */
+#define OPENRAC_MENU_ROW_TEXT 2
+
+/* openrac_menu_row.flags. The cursor is on it. Since 1.43. */
+#define OPENRAC_MENU_ROW_SELECTED 0x1u
+/* Greyed out: it cannot be chosen or stepped now. Since 1.43. */
+#define OPENRAC_MENU_ROW_DISABLED 0x2u
+/* `x`, `y`, `width` and `height` say where OpenRAC puts it. Without this bit the game places the
+ * row itself (Ratchet & Clank's pages) and they are 0. Since 1.43. */
+#define OPENRAC_MENU_ROW_PLACED 0x4u
+
+/* One row of a menu as OpenRAC shows it (openrac_api.menu_row). Since 1.43. */
+typedef struct openrac_menu_row {
+    /* sizeof(openrac_menu_row), set by the mod. */
+    uint32_t size;
+    /* An OPENRAC_MENU_ROW_BUTTON, _CHOICE or _TEXT value. */
+    uint32_t kind;
+    /* OPENRAC_MENU_ROW_SELECTED, _DISABLED and _PLACED bits. */
+    uint32_t flags;
+    /* Its place among all of the page's rows, from 0; a save mark's slot. */
+    int32_t item;
+    /* Its texts, UTF-8; `value` is "" for a row with none. */
+    const char* label;
+    const char* value;
+    /* Its box in the game's 512 x 448 picture, as openrac_overlay's calls take it. */
+    float x;
+    float y;
+    float width;
+    float height;
+} openrac_menu_row;
 
 /* The states of an option of the port's menu (openrac_api.menu_option_set). Since 1.37. */
 #define OPENRAC_MENU_OPTION_DEFAULT 0 /* the port's own choice */
@@ -3188,7 +3304,8 @@ typedef struct openrac_api {
      * frame is). It replaces the mod's on_overlay: one a mod. Only during openrac_mod_load.
      * Returns OPENRAC_HOOK_OK, OPENRAC_HOOK_TOO_LATE, or OPENRAC_HOOK_UNKNOWN (no fn, no phase, a
      * bit the port has not). Since 1.31. Since 1.41 OPENRAC_OVERLAY_UNDER_HUD may be added to the
-     * phases: the callback is called a second time each frame, under the game's 2D. */
+     * phases: the callback is called a second time each frame, under the game's 2D. Since 1.43
+     * OPENRAC_OVERLAY_TITLE is a phase too. */
     int (*on_overlay_phases)(openrac_mod* mod, openrac_overlay_fn fn, void* user, uint32_t phases);
 
     /* The label of the pad's button `button` (one OPENRAC_PAD_* bit) for the player's device now,
@@ -3603,6 +3720,77 @@ typedef struct openrac_api {
      * smaller or less aligned than asked, no room left, or a game without it (Deadlocked). Call it
      * on the game's thread. Since 1.43. */
     openrac_gaddr (*guest_block)(openrac_mod* mod, const char* name, uint32_t size, uint32_t align);
+
+    /* What setting `setting` (0 up, in its manifest's order) of loaded mod `index` takes: its type,
+     * range, length and default (openrac_mod_setting_info), into `out`, whose `size` the caller
+     * sets. Its value now is mod_setting's. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN past the last
+     * or for a size it cannot fill. Since 1.43. */
+    int (*mod_setting_info)(
+        openrac_mod* mod,
+        int index,
+        int setting,
+        openrac_mod_setting_info* out
+    );
+
+    /* Choice `choice` (0 up) of a setting of type OPENRAC_SETTING_CHOICE: the value mod_setting_set
+     * takes into `*value` and the name a player reads into `*name` (each may be null). The strings
+     * stay valid for the life of the program. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN past the
+     * last or for a setting of another type. Since 1.43. */
+    int (*mod_setting_choice)(
+        openrac_mod* mod,
+        int index,
+        int setting,
+        int choice,
+        const char** value,
+        const char** name
+    );
+
+    /* Sets setting `key` of loaded mod `index` to `value`, the text mod_setting gives ("true", "3",
+     * "0.5", a choice's value, "KeyW"), checked as the launcher checks it: the type, range,
+     * choices, length and binds. It is written into the launcher's list, and the player finds it
+     * there. A mod that listens (on_settings) has the value from this call on and is told after the
+     * tick; any other mod keeps the value it started with until the next start, as when the
+     * launcher changes it (openrac_mod_setting_info.flags says which). Any mod may set its own this
+     * way too. Only on the game's thread. Returns OPENRAC_OK, OPENRAC_HOOK_REFUSED when the mod
+     * locked the setting (mod_settings_lock), or OPENRAC_E_UNKNOWN for no such mod or key, a
+     * setting of another game, a value it cannot take, or a value for the next start that cannot be
+     * written. Since 1.43. */
+    int (*mod_setting_set)(openrac_mod* mod, int index, const char* key, const char* value);
+
+    /* Keeps other mods from setting this mod's setting `key` (mod_setting_set), or any of its
+     * settings when `key` is null. They can still be read, and the player, the launcher and the mod
+     * itself still change them. Only during openrac_mod_load. Returns OPENRAC_OK,
+     * OPENRAC_E_TOO_LATE after load, or OPENRAC_E_UNKNOWN for a key the manifest does not declare.
+     * Since 1.43. */
+    int (*mod_settings_lock)(openrac_mod* mod, const char* key);
+
+    /* Calls `fn(user, index, setting)` after the tick in which a setting of any loaded mod got
+     * another value, whoever changed it: the player, the launcher, the mod itself or another mod.
+     * Once for each setting, however often it changed. One a mod. Only during openrac_mod_load.
+     * Returns OPENRAC_OK, or OPENRAC_E_TOO_LATE after load or for no fn. Since 1.43. */
+    int (*on_mod_settings)(openrac_mod* mod, openrac_mod_setting_fn fn, void* user);
+
+    /* What menu `menu` (OPENRAC_MENU_PAGES or OPENRAC_MENU_SAVE_MARKS) shows now, into `out`, whose
+     * `size` the mod sets: its title and how many rows are on the screen. Any mod may read it. Only
+     * on the game's thread, best from an overlay callback; the strings stay valid until that
+     * callback returns. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN while that menu is not on the
+     * screen. Since 1.43. */
+    int (*menu_view)(openrac_mod* mod, int menu, openrac_menu_view* out);
+
+    /* Row `row` (0 up, from the top) of menu `menu` as OpenRAC shows it now (openrac_menu_row): its
+     * label, value, kind, whether it is selected or greyed out, and where it is. As menu_view, and
+     * OPENRAC_E_UNKNOWN past the last row. Since 1.43. */
+    int (*menu_row)(openrac_mod* mod, int menu, int row, openrac_menu_row* out);
+
+    /* This mod draws the rows of `menus` (OPENRAC_MENU_* bits) from now on, and OpenRAC leaves
+     * their texts out; 0 gives them all back. OpenRAC keeps the input, the sounds, the values and
+     * saving them, and the page's frame, title and hints stay. The mod draws from its overlay
+     * callback (on_overlay_phases): OPENRAC_OVERLAY_MENU for the pause menu, OPENRAC_OVERLAY_TITLE
+     * for the title's. In a phase its callback was not taken for, OpenRAC draws the rows itself.
+     * Each call replaces the mod's last. Only on the game's thread. Returns OPENRAC_OK,
+     * OPENRAC_E_TAKEN when another mod has one of them (nothing changes), or OPENRAC_E_UNKNOWN for
+     * a bit this port has not or a mod without an overlay callback. Since 1.43. */
+    int (*menu_rows_take)(openrac_mod* mod, uint32_t menus);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

@@ -21,6 +21,7 @@
 #include "common/log.h"
 #include "exit_menu.h"
 #include "menu_fit.h"
+#include "mod_menu_rows.h"
 #include "mods.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -298,6 +299,7 @@ struct State {
     int shown = -1;            // the mod page on the screen, or -1
     bool asking = false;       // a question is open
     std::uint32_t tag = 0;     // its tag
+    std::string asked;         // its text, UTF-8
     std::int32_t kind = 0;     // the prompt kind it replaced
     gaddr follow_page = 0;     // whose seqs the rows below fly a switch with (follow_switch)
     bool follow_out = false;   // that switch goes away from the main menu
@@ -780,6 +782,48 @@ std::string item_line(const mods::UiItem& item, bool under_cursor) {
     return item.label.empty() ? shown : item.label + "  " + shown;
 }
 
+// A mod's page as the mods read it (mod_menu_rows.h): the `count` items from `first` that are on the
+// screen, or the `question` asked on it, whose rows, if any, the caller adds.
+mods::menu_rows::Shown shown_rows(
+    const mods::UiPage& page, int first, int count, const std::string* question
+) {
+    mods::menu_rows::Shown out;
+
+    out.title = page.title;
+
+    // A question takes the place of the items.
+    if (question != nullptr) {
+        out.question = *question;
+        return out;
+    }
+
+    out.first = first;
+    out.total = static_cast<int>(page.items.size());
+
+    // Each item on the screen is a row.
+    for (int at = first; at < std::min(first + count, out.total); ++at) {
+        const mods::UiItem& item = page.items[static_cast<std::size_t>(at)];
+        mods::menu_rows::Row row;
+
+        row.item = at;
+        row.label = item.label;
+        row.kind = item.kind == OPENRAC_UI_CHOICE ? OPENRAC_MENU_ROW_CHOICE
+                   : item.kind == OPENRAC_UI_TEXT ? OPENRAC_MENU_ROW_TEXT
+                                                  : OPENRAC_MENU_ROW_BUTTON;
+        row.flags = (at == page.cursor ? OPENRAC_MENU_ROW_SELECTED : 0u)
+                    | ((item.flags & OPENRAC_UI_DISABLED) != 0 ? OPENRAC_MENU_ROW_DISABLED : 0u);
+
+        // Only a choice has a value.
+        if (item.kind == OPENRAC_UI_CHOICE && !item.choices.empty()) {
+            row.value = item.choices[std::min<std::size_t>(item.choice, item.choices.size() - 1)];
+        }
+
+        out.rows.push_back(std::move(row));
+    }
+
+    return out;
+}
+
 // Game page `game` shows mod page `page`: its title, items and cursor, and its footer (the yes and
 // no of a question, the mod's lines, or the game's hints).
 // NOLINTNEXTLINE(readability-function-size): show holds rac1's addresses; that logic is P3-02's
@@ -793,12 +837,22 @@ void show(int game, int page) {
     put_text(page_text(game, 0), content.title);
     const int count = std::min<int>(static_cast<int>(content.items.size()), OPENRAC_UI_ITEMS_MAX);
 
+    // The page on the screen is what the mods read; one of them may draw its rows in the game's
+    // place, whose lines are then empty (from the switch to the page on).
+    const bool drawn_by_mod =
+        game == g_state.game && page == g_state.shown
+            ? mods::menu_rows::publish(
+                  OPENRAC_MENU_PAGES,
+                  shown_rows(content, 0, count, g_state.asking ? &g_state.asked : nullptr)
+              )
+            : mods::menu_rows::taken(OPENRAC_MENU_PAGES);
+
     // Each item's line goes in its text, and the list's item points at it.
     for (int i = 0; i < count; ++i) {
         const mods::UiItem& item = content.items[static_cast<std::size_t>(i)];
         const int id = page_text(game, 1 + i);
 
-        put_text(id, item_line(item, i == content.cursor));
+        put_text(id, drawn_by_mod ? std::string() : item_line(item, i == content.cursor));
         // Disabled ones dim, as the game's locked entries; lines of text as the rest.
         const std::int16_t action =
             (item.flags & OPENRAC_UI_DISABLED) != 0 ? kActionNone : kActionIgnored;
@@ -1433,6 +1487,7 @@ void ask(const openrac_front_end& fe, const std::string& question, std::uint32_t
         static_cast<char*>(G(g_state.question)), std::size_t{kTextBytes} * 4, "%s", text.c_str()
     );
     g_state.asking = true;
+    g_state.asked = question;
     g_state.tag = tag;
     g_state.kind = GREF(std::int32_t, fe.page_menu + kPromptKind);
     GREF(std::int32_t, fe.page_menu + kPromptKind) = 0;
@@ -1842,6 +1897,31 @@ void fill(const options_menu::PauseRows& rows, const mods::UiPage& page) {
     const int count =
         std::clamp(static_cast<int>(all.size()) - g_pause.top, 1, kRows);  // one at least
 
+    // The page on the screen is what the mods read (a question's rows are its two answers); one of
+    // them may draw its rows in the game's place, whose texts are then empty.
+    bool drawn_by_mod = mods::menu_rows::taken(OPENRAC_MENU_PAGES);
+
+    // The page a switch goes to is filled before it is the one shown.
+    if (g_pause.shown >= 0) {
+        mods::menu_rows::Shown shown =
+            shown_rows(page, g_pause.top, kRows, g_pause.asking ? &g_pause.question : nullptr);
+
+        // The answers, under the page's own cursor.
+        for (int i = 0; g_pause.asking && i < static_cast<int>(all.size()); ++i) {
+            const bool under_cursor = i == GREF(std::int32_t, rows.list + kCursorAt);
+            mods::menu_rows::Row row;
+
+            row.item = i;
+            row.label = all[static_cast<std::size_t>(i)].label;
+            row.kind = OPENRAC_MENU_ROW_BUTTON;
+            row.flags = under_cursor ? OPENRAC_MENU_ROW_SELECTED : 0u;
+            shown.rows.push_back(std::move(row));
+            shown.total = static_cast<int>(all.size());
+        }
+
+        drawn_by_mod = mods::menu_rows::publish(OPENRAC_MENU_PAGES, std::move(shown));
+    }
+
     // Each row gets its label and value; the rows past the count end the list.
     for (int i = 0; i < kRows; ++i) {
         const gaddr row = rows.rows + kRowBytes * static_cast<gaddr>(i);
@@ -1849,8 +1929,10 @@ void fill(const options_menu::PauseRows& rows, const mods::UiPage& page) {
 
         GREF(std::int32_t, row) = i < count ? kRowText + i : 0;  // a 0 label ends the rows
         // Rows past the items are blank.
-        put(kRowText + i, at < all.size() ? all[at].label : "");
-        put(kRowText + kRows + i, at < all.size() ? all[at].value : "");
+        const bool blank = drawn_by_mod || at >= all.size();
+
+        put(kRowText + i, blank ? "" : all[at].label);
+        put(kRowText + kRows + i, blank ? "" : all[at].value);
     }
 
     // The title box's text id is its word at +0x34, as a label's (kLabelText).
@@ -2823,6 +2905,106 @@ int openrac_mod_pages_after(int index) {
 
     // An item naming no game item goes after Options, row 2.
     return 2;
+}
+
+namespace {
+
+// Puts `boxes`, one for each row of `shown` in the game's 512 x 448 picture, in its rows; null
+// where the game places them itself.
+void place(mods::menu_rows::Shown& shown, const openrac_menu_row_box* boxes) {
+    // Rows without a known place say so by their flag.
+    if (boxes == nullptr) {
+        return;
+    }
+
+    // One box a row.
+    for (mods::menu_rows::Row& row : shown.rows) {
+        row.x = boxes->x;
+        row.y = boxes->y;
+        row.width = boxes->width;
+        row.height = boxes->height;
+        row.flags |= OPENRAC_MENU_ROW_PLACED;
+        ++boxes;
+    }
+}
+
+}  // namespace
+
+int openrac_menu_rows_options(
+    int first, int count, int total, int cursor, const openrac_menu_row_box* boxes
+) {
+    mods::menu_rows::Shown shown =
+        openrac::frontend::options_menu::shown_rows(first, count, total, cursor);
+
+    place(shown, boxes);
+
+    return mods::menu_rows::publish(OPENRAC_MENU_PAGES, std::move(shown)) ? 1 : 0;
+}
+
+int openrac_menu_rows_mod_page(int first, int count, const openrac_menu_row_box* boxes) {
+    using mod_ui::hosted::g_hosted;
+    const mods::UiPage* page = mods::ui_page(mod_ui::hosted::shown_page());
+    mods::UiPage chooser;
+
+    // With no page on the screen, the Specials list or nothing.
+    if (page == nullptr) {
+        // A page still flying in has no rows yet.
+        if (!g_hosted.choosing) {
+            return mods::menu_rows::taken(OPENRAC_MENU_PAGES) ? 1 : 0;
+        }
+
+        chooser.title = mod_ui::hosted::kSpecialsList;
+        chooser.cursor = g_hosted.choice;
+
+        // Each of the mods' items is a row to choose.
+        for (int i = 0; i < mods::ui_specials_item_count(); ++i) {
+            mods::UiItem item;
+
+            item.label = mods::ui_specials_item(i)->label;
+            chooser.items.push_back(std::move(item));
+        }
+
+        page = &chooser;
+    }
+
+    mods::menu_rows::Shown shown =
+        mod_ui::shown_rows(*page, first, count, g_hosted.asking ? &g_hosted.question : nullptr);
+
+    place(shown, boxes);
+
+    return mods::menu_rows::publish(OPENRAC_MENU_PAGES, std::move(shown)) ? 1 : 0;
+}
+
+int openrac_menu_rows_save_marks(const int* marks, int slots, const openrac_menu_row_box* boxes) {
+    mods::menu_rows::Shown shown;
+
+    // A row for each marked slot, in the slots' order.
+    for (int slot = 0; slot < slots; ++slot) {
+        // A save made without mods has no label.
+        if (marks[slot] == 0) {
+            continue;
+        }
+
+        mods::menu_rows::Row row;
+
+        row.item = slot;
+        row.label = "MODS";
+
+        // The slot's own box, where the game knows it.
+        if (boxes != nullptr) {
+            row.x = boxes[slot].x;
+            row.y = boxes[slot].y;
+            row.width = boxes[slot].width;
+            row.height = boxes[slot].height;
+            row.flags = OPENRAC_MENU_ROW_PLACED;
+        }
+
+        shown.rows.push_back(std::move(row));
+    }
+
+    shown.total = static_cast<int>(shown.rows.size());
+
+    return mods::menu_rows::publish(OPENRAC_MENU_SAVE_MARKS, std::move(shown)) ? 1 : 0;
 }
 
 int openrac_mod_pages_view_of(openrac_mod_pages_view* out) {

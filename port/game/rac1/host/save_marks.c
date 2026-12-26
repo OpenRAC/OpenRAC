@@ -15,8 +15,10 @@
  * state: the first row of slot i is at y = 4 + i * (0x30 + stride), stride 0x24 in PAL and 0x1B in
  * NTSC, as the game's own loop steps it.
  */
+#include <stddef.h>
 #include <stdint.h>
 
+#include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "rac1.h"
 
@@ -119,6 +121,12 @@ int func_00224C30(gaddr menu) {
     }
 
     openrac_game_save_marks_follow(marks_known, SLOTS, &marks_until_look);
+
+    /* A mod may draw the badges in this page's place. Their places are the panel's own, which the
+     * game puts on the screen as a model: no box. */
+    if (openrac_menu_rows_save_marks(marks_known, SLOTS, NULL)) {
+        return drawn;
+    }
 
     /* Each slot's badge goes on its first row. */
     for (int i = 0; i < SLOTS; ++i) {

@@ -289,6 +289,8 @@ std::vector<menu::Id> game_page_entries();
 std::string game_page_label(menu::Id id);
 // Returns the entry's value as shown.
 std::string game_page_value(menu::Id id);
+// Whether the entry can be stepped now: false for one greyed out.
+bool game_page_enabled(menu::Id id);
 // Steps the entry's value `by` places, then saves and applies it.
 void game_page_step(menu::Id id, int by);
 

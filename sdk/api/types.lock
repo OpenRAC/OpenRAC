@@ -122,6 +122,24 @@ openrac_menu_frame	size	0	uint32_t
 openrac_menu_frame	held	4	uint32_t
 openrac_menu_frame	pressed	8	uint32_t
 openrac_menu_frame	opened	12	uint32_t
+openrac_menu_row	(size)	48	-
+openrac_menu_row	size	0	uint32_t
+openrac_menu_row	kind	4	uint32_t
+openrac_menu_row	flags	8	uint32_t
+openrac_menu_row	item	12	int32_t
+openrac_menu_row	label	16	const char *
+openrac_menu_row	value	24	const char *
+openrac_menu_row	x	32	float
+openrac_menu_row	y	36	float
+openrac_menu_row	width	40	float
+openrac_menu_row	height	44	float
+openrac_menu_view	(size)	32	-
+openrac_menu_view	size	0	uint32_t
+openrac_menu_view	rows	4	int32_t
+openrac_menu_view	total	8	int32_t
+openrac_menu_view	first	12	int32_t
+openrac_menu_view	title	16	const char *
+openrac_menu_view	question	24	const char *
 openrac_moby	(size)	72	-
 openrac_moby	size	0	uint32_t
 openrac_moby	slot	4	int32_t
@@ -211,6 +229,19 @@ openrac_mod_setting	value	24	const char *
 openrac_mod_setting	shown	32	const char *
 openrac_mod_setting	party	40	int32_t
 openrac_mod_setting	is_default	44	int32_t
+openrac_mod_setting_info	(size)	72	-
+openrac_mod_setting_info	size	0	uint32_t
+openrac_mod_setting_info	type	4	uint32_t
+openrac_mod_setting_info	flags	8	uint32_t
+openrac_mod_setting_info	choices	12	uint32_t
+openrac_mod_setting_info	minimum	16	double
+openrac_mod_setting_info	maximum	24	double
+openrac_mod_setting_info	step	32	double
+openrac_mod_setting_info	max_length	40	uint32_t
+openrac_mod_setting_info	binds	44	uint32_t
+openrac_mod_setting_info	fallback	48	const char *
+openrac_mod_setting_info	description	56	const char *
+openrac_mod_setting_info	section	64	const char *
 openrac_overlay	(size)	96	-
 openrac_overlay	size	0	uint32_t
 openrac_overlay	context	8	void *
@@ -496,6 +527,7 @@ openrac_moby_update_fn	(typedef)	-	int (*)(void *, int, int)
 openrac_mod	(typedef)	-	struct openrac_mod
 openrac_mod_load_fn	(typedef)	-	int (*)(const openrac_api *, openrac_mod *)
 openrac_mod_query_fn	(typedef)	-	void (*)(openrac_mod_info *)
+openrac_mod_setting_fn	(typedef)	-	void (*)(void *, int, int)
 openrac_mod_unload_fn	(typedef)	-	void (*)(void)
 openrac_overlay_fn	(typedef)	-	void (*)(void *, const openrac_overlay *)
 openrac_pad_fn	(typedef)	-	void (*)(void *, int, uint8_t *, int)

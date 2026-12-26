@@ -26,6 +26,9 @@
 
 #include <stdint.h>
 
+/* A row's box (openrac/game_host.h). */
+struct openrac_menu_row_box;
+
 /* The display list's write pointer (g_dma_packet_cursor; the loaded program's copy): where the game's
  * next packet goes, and so the frame recorder's place for what host C hands the window next
  * (openrac/frame.h, openrac_frame_anchor_at). Nothing is written into the list. */
@@ -113,6 +116,8 @@ void rac2_print_fit(int x, int y, uint32_t colour, uint32_t text, int max_width)
 #define RAC2_PAGE_ROW_TEXT 0x70B0B0A0ull   /* the rows' text */
 /* How many of `rows` show now, the first shown in `*top`, moved so that the cursor's row shows. */
 int rac2_page_rows_window(int rows, int cursor, int* top);
+/* The box of each of the `shown` rows, for the mods (openrac_menu_rows_options). */
+void rac2_page_row_boxes(int shown, struct openrac_menu_row_box* boxes);
 /* Row `slot` of the `shown` rows. */
 void rac2_page_row_draw(int slot, int shown, unsigned long long colour, const char* text);
 /* Row `slot` of the `shown` rows of a list (OPENRAC_UI_LIST): `left` from the left of the row's
