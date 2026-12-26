@@ -967,7 +967,6 @@
   "func_L31_003A1270": {"asm":false,"inherits":true,"new":false,"sig":{"f":{"b":"int","q":[]},"pr":true,"ps":[{"p":{"b":"VidcomicShotRemoveMoby","q":[]},"q":[]}],"v":false}},
   "func_L31_003A5818": {"asm":false,"inherits":true,"new":false,"sig":{"f":{"b":"float","q":[]},"pr":true,"ps":[{"p":{"b":"u8","q":[]},"q":[]},{"b":"float","q":[]},{"b":"float","q":[]},{"b":"float","q":[]},{"b":"float","q":[]}],"v":false}},
   "func_L31_00412DF0": {"asm":false,"inherits":true,"new":false,"sig":{"f":{"b":"int","q":[]},"pr":true,"ps":[{"p":{"b":"u8","q":[]},"q":[]}],"v":false}},
-  "func_L32_003554C0": {"asm":false,"inherits":true,"new":false,"sig":{"f":{"b":"int","q":[]},"pr":true,"ps":[{"p":{"b":"u8","q":[]},"q":[]}],"v":false}},
   "func_L32_003A1BF0": {"asm":false,"inherits":true,"new":false,"sig":{"f":{"b":"int","q":[]},"pr":true,"ps":[{"p":{"b":"void","q":[]},"q":[]},{"p":{"b":"void","q":[]},"q":[]},{"b":"float","q":[]},{"b":"float","q":[]}],"v":false}},
   "func_L32_003A3310": {"asm":false,"inherits":true,"new":false,"sig":{"f":{"p":{"b":"void","q":[]},"q":[]},"pr":true,"ps":[{"p":{"b":"u128_t_003A3310","q":[]},"q":[]}],"v":false}},
   "func_L32_003B40F0": {"asm":false,"inherits":true,"new":false,"sig":{"f":{"b":"int","q":[]},"pr":true,"ps":[{"p":{"b":"u8","q":[]},"q":[]}],"v":false}},

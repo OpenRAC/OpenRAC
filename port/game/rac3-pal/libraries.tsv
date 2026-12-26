@@ -464,6 +464,8 @@ func_L01_003287D8	hud	DrawRadar	wrap	the battles' radar, its arrow and dots (an 
 func_L01_00421A30	hud	DrawSideGauge	wrap	the gauge at the right of the screen (the Suck Cannon's, an object's own draw, registered by address): with "HUD: Edges" the same placement as the GUI's screens, which func_L01_00478B10 draws (host/hud.c)	unsigned char (void)
 func_L09_00317D00	hud	DrawRadarTyhrranosis	wrap	Tyhrranosis's own radar, its arrow and dots (an object's own draw): with "HUD: Edges" the same placement as func_L01_003287D8's (host/hud.c)	void (void)
 func_L28_00309958	hud	DrawCrystalCount	wrap	the Aquatos sewers' count of crystals (an object's own draw): with "HUD: Edges" the same placement as the GUI's screens (host/hud.c)	int (void)
+func_L01_0051D588	hud	DrawGuiElement	wrap	the draw of one GUI element (frontbin's func_003EDC80): with "HUD: Edges" the health and the Vid-comics' timer stay in the picture's middle (host/hud.c)	void (void *, int)
+func_L32_003554C0	render	DrawVidcomicBars	wrap	the black bars of a Vid-comic boss fight, world quads across the view: opened to a wide picture and the Field of View (host/wide_view.c)	void (void *)
 func_L01_00436718	hud	HudScale	wrap	the HUD's scale by the 50 Hz flag as a level starts (func_003AAE60, every level's copy): PAL's 448 lines at 60 Hz too (host/hud.c)	void (int)
 func_L01_004BB4E0	vendor	VendorOpen	wrap	opens a vendor (every level's copy): its item strip scaled to PAL's 448 lines at 60 Hz too (host/hud.c)	void (int)
 func_0038AE20__frontbin	draw	DarkenPictureFrontbin	wrap	frontbin's copy of DarkenPictureLevel (func_L01_004059C8's catalogue row, the same instructions): drawn natively (host/ui2d.c)	void (int, int, int, int)

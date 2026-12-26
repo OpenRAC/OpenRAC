@@ -27,6 +27,11 @@
  * tangent, crates between the 4:3 edge and the picture's lost their orb (game fix
  * fix_wide_nanotech_orbs). Its state (homing in on the hero, the pickup) does not depend on the test.
  *
+ * The two black bars of a boss fight in the Vid-comics (level 32's func_L32_003554C0, a draw callback)
+ * are world quads laid across the view's sides at the hero's depth, by the view block's tangents
+ * (+0xB0 across, +0xB4 up). They ended inside a wider picture, or one the Field of View opens, so
+ * those two are opened while the bars are drawn, as the list's view tests are.
+ *
  * Written with Veldin's copies, as render.c. The multiplayer maps have their own copies of the
  * runners and of the sphere test, which read the maps' own blocks (MP_MAP_LISTS below); they have no
  * nanotech cluster.
@@ -241,4 +246,23 @@ void func_L01_00302118(gaddr moby) {
 
     func_L01_00302118__game(moby);
     g_effects--;
+}
+
+/* Draws the Vid-comic boss fight's black bars out to the picture's sides, top and bottom: the
+ * callback list that runs it has worked out how far the view is opened (fix_wide_liquids). */
+void func_L32_003554C0(gaddr moby) {
+    enum {
+        VIEW_TAN_X = 0xB0, /* view block: half the view's width at a depth of 1 ... */
+        VIEW_TAN_Y = 0xB4  /* ... and half its height */
+    };
+
+    const gaddr view = WIDE_VIEW;
+    wide_opened opened;
+
+    opened.count = 0;
+    wide_put(&opened, view + VIEW_TAN_X, wide_get(view + VIEW_TAN_X) * g_wider);
+    wide_put(&opened, view + VIEW_TAN_Y, wide_get(view + VIEW_TAN_Y) * g_taller);
+
+    func_L32_003554C0__game(moby);
+    wide_close_view(&opened);
 }

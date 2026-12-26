@@ -613,6 +613,7 @@
       "func_L01_004C1C68": "void (void)",
       "func_L01_004C1CB0": "void (void)",
       "func_L18_00351750": "int (unsigned int)",
+      "func_L01_00519598": "void (unsigned int, int)",
       "func_L01_003282D8": "void (void)",
       "func_L09_003179E0": "void (void)",
       "func_L28_003095F8": "int (void)",
@@ -641,7 +642,8 @@
       "func_L01_003EACA8": "void (void)",
       "func_L01_00345D48": "void (unsigned int, float, float, float, float)",
       "func_L01_004018D8": "void (void)",
-      "func_L01_00403120": "int (void)"
+      "func_L01_00403120": "int (void)",
+      "func_L32_00354638": "void (unsigned int)"
     },
     "discover_entries": true,
     "dirs": [],

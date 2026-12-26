@@ -234,6 +234,42 @@ int func_L01_00478B10(int a0) {
     return result;
 }
 
+/* The group of elements in a GUI page's slot (frontbin's func_003E60C8 draws them in turn). */
+static gaddr page_slot(gaddr page, unsigned slot) {
+    return GREF(gaddr, page + 0x50u + 4u * slot);
+}
+
+/* Draws one element of a level's GUI. With "HUD: Edges" two of them stay in the picture's middle, where
+ * the game puts them: the health (slot 7, 0x90000), whose panel touches the weapon's, and the
+ * Vid-comics' timer (0x100039, func_L30_00359F30), whose panel touches their health's. Each went left
+ * with its neighbour. The other levels may give the timer's number to something else. */
+void func_L01_0051D588(gaddr element, int page) {
+    enum {
+        FIRST_VIDCOMIC = 30,
+        LAST_VIDCOMIC = 36,
+        SLOT_HEALTH = 0x07,
+        VIDCOMIC_TIMER = 0x100039
+    };
+
+    const int level = GREF(int, RAC3_ADDR(0x001D545Cu));
+
+    const int timer = level >= FIRST_VIDCOMIC && level <= LAST_VIDCOMIC
+                      && element == mp_hud_element((gaddr)page, VIDCOMIC_TIMER);
+
+    /* A group's own parts are drawn through here too, and keep the hold. */
+    const int middle = timer || (element != 0 && element == page_slot((gaddr)page, SLOT_HEALTH));
+
+    if (middle) {
+        openrac_ui_place_hold(1);
+    }
+
+    func_L01_0051D588__game(element, page);
+
+    if (middle) {
+        openrac_ui_place_hold(0);
+    }
+}
+
 /* Updates the HUD's widget tree inside the same placement as its draw. */
 void func_L01_004D24C0(gaddr a0) {
     openrac_ui_place_begin(screens_side());
@@ -372,11 +408,6 @@ static int draw_screens(int view, int (*game)(int)) {
 
     rac3_split_over_view(-1);
     return result;
-}
-
-/* The group of elements in a GUI page's slot (frontbin's func_003E60C8 draws them in turn). */
-static gaddr page_slot(gaddr page, unsigned slot) {
-    return GREF(gaddr, page + 0x50u + 4u * slot);
 }
 
 /* The two counts of captures start at the left edge of their boxes (func_L39_005D7FF8). The game fix
