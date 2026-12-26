@@ -816,6 +816,53 @@ void test_recorded_native_hud_placement() {
     CHECK(near(painter.vertices()[4 * kVerticesPerItem].x, x(8.0f)));
 }
 
+// The words of a line keep their distances: "23 SECONDS TO RESPAWN" about the middle of a match's
+// picture stays whole, and a line at the side goes out whole.
+void test_line_of_text_stays_whole() {
+    TexturePool textures;
+    UiPainter painter(textures);
+    FrameRecording r;
+    constexpr float kSide = 85.0f;
+
+    r.ui_items =
+        {placed_item({130.0f, 378.0f, 150.0f, 392.0f}, 1, kSide),
+         placed_item({158.0f, 378.0f, 250.0f, 392.0f}, 1, kSide),
+         placed_item({262.0f, 378.0f, 290.0f, 392.0f}, 1, kSide),
+         placed_item({300.0f, 378.0f, 382.0f, 392.0f}, 1, kSide),
+         placed_item({20.0f, 20.0f, 60.0f, 34.0f}, 1, kSide),
+         placed_item({190.0f, 20.0f, 230.0f, 34.0f}, 1, kSide)};
+
+    for (std::size_t i = 0; i < r.ui_items.size(); ++i) {
+        r.ui_items[i].line = i < 4 ? 7 : 8;
+    }
+
+    std::vector<FrameSplice> splices;
+
+    for (std::uint32_t i = 0; i < r.ui_items.size(); ++i) {
+        FrameCommand command;
+
+        command.op = FrameOp::UiItem;
+        command.index = i;
+        r.commands.push_back(command);
+        splices.push_back({0, i});
+    }
+
+    painter.run(r, splices);
+    CHECK(painter.vertices().size() == 6 * r.ui_items.size());
+
+    if (painter.vertices().size() != 6 * r.ui_items.size()) {
+        return;
+    }
+
+    for (std::size_t i = 0; i < r.ui_items.size(); ++i) {
+        const float shift = i < 4 ? 0.0f : -kSide;
+
+        CHECK(
+            near(painter.vertices()[6 * i].x, 2.0f * (r.ui_items[i].x[0] + shift) / 512.0f - 1.0f)
+        );
+    }
+}
+
 // What a HUD part is cut to goes out to the side with it: a part is cut where the game put it, and
 // its draw is not cut at the sides. Up Your Arsenal's texts are cut to their own boxes.
 void test_hud_placement_takes_its_scissor_along() {
@@ -1249,6 +1296,7 @@ int main() {
     test_recorded_screen_effect();
     test_flat_item_to_the_edges();
     test_recorded_native_hud_placement();
+    test_line_of_text_stays_whole();
     test_hud_placement_takes_its_scissor_along();
     test_split_view_placement();
     test_text_frame_corners_are_round();

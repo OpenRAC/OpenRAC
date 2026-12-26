@@ -238,6 +238,7 @@ bool ui_item(std::span<const std::uint8_t> ram, const openrac_game_ui_item& item
     out.place = item.side != 0.0f || item.down != 0.0f ? item.place : 0u;
     std::memcpy(out.view, item.view, sizeof(out.view));
     out.down = item.down;
+    out.line = item.line;
 
     // A host glyph page is already decoded. Keep it alive with its frame like any game page.
     if ((item.flags & OPENRAC_UI_GLYPH) && !item.image.bits) {

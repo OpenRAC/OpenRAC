@@ -258,11 +258,11 @@ private:
     bool m_picture = false;            // FrameOp::PictureBand is on
     bool m_unclipped = false;          // FrameOp::Unclipped is on
 
-    HudMove m_hud_side;                        // the HUD side open
-    std::uint32_t m_hud_side_first = 0;        // the first vertex since it opened
-    std::uint32_t m_place = 0;                 // the placement open, 0 for none
-    HudItemsMove m_place_move{};               // how far out it goes
-    std::vector<std::uint32_t> m_place_first;  // its items' first vertices
+    HudMove m_hud_side;                     // the HUD side open
+    std::uint32_t m_hud_side_first = 0;     // the first vertex since it opened
+    std::uint32_t m_place = 0;              // the placement open, 0 for none
+    HudItemsMove m_place_move{};            // how far out it goes
+    std::vector<PlacedItem> m_place_items;  // its items
 
     std::vector<FlatRect> m_flat_rects;  // the last seven at most
     // An interface texture run: the images already filed as the font (item_state).

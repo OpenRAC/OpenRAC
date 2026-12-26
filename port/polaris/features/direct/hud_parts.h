@@ -35,6 +35,12 @@ void move_hud_side(
     const HudMove& side
 );
 
+// An item of a placement: the first vertex of its two triangles, and its line of text, 0 for none.
+struct PlacedItem {
+    std::uint32_t first = 0;
+    std::uint32_t line = 0;
+};
+
 // How the items of one placement move out, all in clip space.
 struct HudItemsMove {
     float across = 0.0f;  // How far to the left or right; 0 for no move.
@@ -45,10 +51,10 @@ struct HudItemsMove {
     float band[2] = {56.0f / 256.0f, 56.0f / 256.0f};
 };
 
-// Moves out as `move` says the items of one placement, each two triangles from its vertex in
-// `first`: those that overlap are one element.
+// Moves out as `move` says the items of one placement: those that overlap, and those of one line of
+// text, are one element.
 void move_hud_items(
-    std::span<const std::uint32_t> first,
+    std::span<const PlacedItem> placed,
     std::vector<DirectVertex>& vertices,
     const HudItemsMove& move
 );

@@ -98,6 +98,7 @@ struct UiItem {
     std::uint32_t place = 0;  // The HUD's place; 0 none.
     float view[4] = {};       // With kUiItemView: the split-screen view it belongs to.
     float down = 0.0f;        // With kUiItemView: how far its place goes up or down.
+    std::uint32_t line = 0;   // The line of text it is part of, one element of a place; 0 none.
 };
 
 // UiItem::flags: a glyph (drawn from its distance field), flat (no image), shaded between the

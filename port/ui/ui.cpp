@@ -38,6 +38,10 @@ bool g_place_held = false;
 // Its items go up or down but not across (openrac_ui_place_hold_across).
 bool g_place_across_held = false;
 
+// The line of text being drawn (openrac_ui_line_begin): its number, how deep.
+std::uint32_t g_line = 0;
+int g_line_depth = 0;
+
 // The split-screen view drawn into (openrac_ui_view), and the scissor in it.
 std::optional<openrac_ui_split_view> g_view;
 std::optional<std::array<float, 4>> g_view_cut;
@@ -114,6 +118,8 @@ void put_in_view(openrac_game_ui_item& item) {
 
 // An item to the recorder, with the placement in effect.
 int record(openrac_game_ui_item& item) {
+    item.line = g_line_depth > 0 ? g_line : 0;
+
     // In a split-screen view the view says where things go.
     if (g_view) {
         put_in_view(item);
@@ -265,6 +271,18 @@ void openrac_ui_place_begin(int side) {
 void openrac_ui_place_end(void) {
     if (g_place_depth > 0 && --g_place_depth == 0) {
         g_side = 0.0f;
+    }
+}
+
+void openrac_ui_line_begin(void) {
+    if (g_line_depth++ == 0) {
+        g_line = g_line + 1 != 0 ? g_line + 1 : 1;
+    }
+}
+
+void openrac_ui_line_end(void) {
+    if (g_line_depth > 0) {
+        --g_line_depth;
     }
 }
 

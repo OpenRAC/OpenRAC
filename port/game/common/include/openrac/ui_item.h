@@ -79,6 +79,9 @@ typedef struct openrac_game_ui_item {
      * placement then goes out from the view's middle third, `side` across and `down` up or down. */
     float view[4];
     float down;
+    /* The line of text the item is part of, 0 for none: the items of one line in a placement are one
+     * element, however far apart its words are. */
+    uint32_t line;
 } openrac_game_ui_item;
 
 #ifdef __cplusplus

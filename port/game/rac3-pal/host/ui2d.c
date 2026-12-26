@@ -735,6 +735,7 @@ static Print print_begin(gaddr cursor, const FontTables* fonts) {
     g_print.sent = 0;
     ++g_glyphs;
     rac3_ui_adapter_install();
+    openrac_ui_line_begin();
 
     return p;
 }
@@ -742,6 +743,7 @@ static Print print_begin(gaddr cursor, const FontTables* fonts) {
 /* Ends a print, taking its unused header out when every glyph was drawn natively. */
 static void print_end(gaddr cursor, Print p) {
     --g_glyphs;
+    openrac_ui_line_end();
     rac3_menu_text_end();
 
     /* Only a print drawn wholly natively has its unused header taken out. */

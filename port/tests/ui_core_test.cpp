@@ -150,6 +150,31 @@ void test_nested_placement() {
     openrac_ui_place_end();
 }
 
+// The words of one line carry its number; the next line has another, and a box has none.
+void test_lines_of_text() {
+    const openrac_ui_quad quad = flat_quad();
+    const auto line = [&] {
+        CHECK(openrac_ui_draw_quad(&quad) == 1);
+        return g_recorder.items.back().line;
+    };
+
+    CHECK(line() == 0);
+    openrac_ui_line_begin();
+    const std::uint32_t first = line();
+
+    CHECK(first != 0);
+    openrac_ui_line_begin();
+    CHECK(line() == first);
+    openrac_ui_line_end();
+    CHECK(line() == first);
+    openrac_ui_line_end();
+    CHECK(line() == 0);
+    openrac_ui_line_end();  // An unmatched end does not count.
+    openrac_ui_line_begin();
+    CHECK(line() != 0 && line() != first);
+    openrac_ui_line_end();
+}
+
 // A held part of a placement stays where it is, and the placement goes on after it.
 void test_held_placement() {
     const openrac_ui_quad quad = flat_quad();
@@ -298,6 +323,7 @@ int main() {
     test_rect_without_image_is_flat();
     test_nested_placement();
     test_held_placement();
+    test_lines_of_text();
     test_recorder_failure_is_returned();
     test_full_scissor();
     test_scissor_screen();

@@ -387,14 +387,14 @@ void move_hud_elements(
 // Returns the items of a HUD placement (each two triangles from its first vertex), each its own
 // element.
 std::vector<HudPart> placed_items(
-    std::span<const std::uint32_t> place_first, std::span<const DirectVertex> vertices
+    std::span<const PlacedItem> placed, std::span<const DirectVertex> vertices
 ) {
     std::vector<HudPart> items;
 
-    items.reserve(place_first.size());
+    items.reserve(placed.size());
 
     // Find each item's bounding box from its six vertices.
-    for (const std::uint32_t first : place_first) {
+    for (const auto& [first, line] : placed) {
         HudPart e{
             first,
             std::numeric_limits<float>::max(),
@@ -416,6 +416,17 @@ std::vector<HudPart> placed_items(
     }
 
     return items;
+}
+
+// Puts the items of each line of text in one element: the gaps between its words are part of it.
+// The items of a line come one after another.
+void join_lines(std::vector<HudPart>& items, std::span<const PlacedItem> placed) {
+    for (std::size_t i = 1; i < items.size(); ++i) {
+        if (placed[i].line != 0 && placed[i].line == placed[i - 1].line) {
+            items[static_cast<std::size_t>(part_root(items, static_cast<int>(i)))].parent =
+                part_root(items, static_cast<int>(i) - 1);
+        }
+    }
 }
 
 }  // namespace
@@ -448,13 +459,14 @@ void move_hud_side(
 }
 
 void move_hud_items(
-    std::span<const std::uint32_t> first,
+    std::span<const PlacedItem> placed,
     std::vector<DirectVertex>& vertices,
     const HudItemsMove& move
 ) {
-    std::vector<HudPart> items = placed_items(first, vertices);
+    std::vector<HudPart> items = placed_items(placed, vertices);
 
     join_overlapping(items);
+    join_lines(items, placed);
     const std::vector<PartBox> boxes = part_boxes(items);
 
     // Move each item by its element's place.
@@ -467,7 +479,7 @@ void move_hud_items(
         const float down = std::abs(y) < move.band[1] ? 0.0f : std::copysign(move.down, y);
 
         // The item's vertices move whole to its side.
-        for (std::uint32_t k = first[i]; k < first[i] + 6 && k < vertices.size(); ++k) {
+        for (std::uint32_t k = items[i].first; k < items[i].first + 6 && k < vertices.size(); ++k) {
             vertices[k].x += across;
             vertices[k].y += down;
         }

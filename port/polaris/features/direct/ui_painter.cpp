@@ -186,7 +186,7 @@ void UiPainter::clear() {
     m_flat_rects.clear();
     m_hud_side = {};
     m_place = 0;
-    m_place_first.clear();
+    m_place_items.clear();
     m_whole = false;
     m_picture = false;
     m_unclipped = false;
@@ -629,10 +629,10 @@ void UiPainter::hud_side(const HudMove& side) {
 void UiPainter::place_items() {
     // No placement, or one that moves nothing, leaves the items where they are.
     if (m_place != 0 && (m_place_move.across != 0.0f || m_place_move.down != 0.0f)) {
-        move_hud_items(m_place_first, m_vertices, m_place_move);
+        move_hud_items(m_place_items, m_vertices, m_place_move);
     }
 
-    m_place_first.clear();
+    m_place_items.clear();
     m_place = 0;
 }
 
@@ -1498,7 +1498,7 @@ void UiPainter::append_item(const UiItem& item, const DirectVertex (&corners)[4]
 
     // On screen, each item of a place is noted for place_items().
     if (m_place != 0 && m_panel == 0) {
-        m_place_first.push_back(static_cast<std::uint32_t>(m_vertices.size()));
+        m_place_items.push_back({static_cast<std::uint32_t>(m_vertices.size()), item.line});
     }
 
     // An unshaded item is two triangles each of one colour; a shaded one blends its corners.
