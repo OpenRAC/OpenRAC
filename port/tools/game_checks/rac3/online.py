@@ -45,17 +45,18 @@ import menus
 
 # The walk of a match, in frames after the online menu: the host's way through CREATE GAME, then
 # READY and START; the guest's through FIND GAME to the first game, then READY.
-HOST = "0:down,20:down,40:cross,160:circle,1200:start"
-# The same with the page's Mode one to the right: Capture the Flag.
-HOST_CTF = "0:down,20:down,40:cross,160:down,180:down,200:right,240:circle,1200:start"
+# A new game is a Deathmatch: Siege is one to the right of it, Capture the Flag one to the left.
+HOST = "0:down,20:down,40:cross,160:down,180:down,200:right,240:circle,1200:start"
+HOST_CTF = "0:down,20:down,40:cross,160:down,180:down,200:left,240:circle,1200:start"
 GUEST = "0:down,520:cross,700:cross,1000:circle"
 # The same with two players on each screen: the page's sixth row below the name, and the list's fourth
 # filter. The second players only move in the match.
-HOST_SPLIT = "0:down,20:down,40:cross," + ",".join(f"{160 + 20 * n}:down" for n in range(6)) + ",300:right,340:circle,1200:start"
+HOST_SPLIT = ("0:down,20:down,40:cross,160:down,180:down,200:right,"
+              + ",".join(f"{220 + 20 * n}:down" for n in range(4)) + ",300:right,340:circle,1200:start")
 GUEST_SPLIT = "0:down,520:cross,640:square,680:down,700:down,720:down,740:right,780:square,820:cross,1100:circle"
 # The same with the server's own map: MAP is CREATE GAME's second option, and the server's maps are
 # before the first of the disc's. The guest and the host wait for the download.
-HOST_MAP = "0:down,20:down,40:cross,100:down,130:left,200:circle,1500:start"
+HOST_MAP = "0:down,20:down,40:cross,100:down,130:left,150:down,170:right,200:circle,1500:start"
 GUEST_MAP = "0:down,560:cross,740:cross,1300:circle"
 MATCH_FRAMES = 2700
 # The room's players in the match (host/mp_netobj.c): how many this client drives and how many it

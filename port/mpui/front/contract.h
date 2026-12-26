@@ -41,7 +41,7 @@ enum openrac_front_screen_id {
  * end RESULTS. */
 enum openrac_front_stage {
     OPENRAC_FRONT_STAGE_NONE,
-    OPENRAC_FRONT_STAGE_MENU, /* logged in, in no game */
+    OPENRAC_FRONT_STAGE_MENU, /* in no game: logged in, or in local play */
     OPENRAC_FRONT_STAGE_ROOM, /* in a game's staging room */
     OPENRAC_FRONT_STAGE_RESULTS,
     OPENRAC_FRONT_STAGE_LOADING /* the match starts: its map loads */
@@ -115,6 +115,7 @@ typedef struct openrac_front_person {
     int platform, input;
     int team; /* -1 none */
     int skin;
+    int profile;     /* of openrac_front_state::profiles, -1 none; in local play alone */
     int rank;        /* 0 unranked */
     int volume;      /* their voice here, 0 to 200 per cent */
     int download;    /* with OPENRAC_FRONT_LOADING: per cent of the room's map, -1 failed */
@@ -370,6 +371,7 @@ typedef struct openrac_front_link {
 /* Everything a frame shows. Unknown counts are -1 unless a field says otherwise. */
 typedef struct openrac_front_state {
     int stage; /* openrac_front_stage */
+    int local; /* a game on this console alone: what needs a server is left out */
     int can_chat, can_talk, talking, holding_talk;
     int voice_off;    /* the server has voice chat, and this player has it switched off */
     int social;       /* friends and clans are answered (the launcher's session) */
@@ -434,6 +436,8 @@ typedef struct openrac_front_state {
     const char* const* skins; /* the skins this player may wear */
     const int32_t* skin_ids;
     int skin_count;
+    const char* const* profiles; /* the profiles on this console, for local play */
+    int profile_count;
     const char* quick[8];                 /* the quick messages, NULL past the last */
     int map_picture, map_plan;            /* pictures of the map on show, 0 none */
     char create_map[32], create_mode[32]; /* what the game being created has chosen */
@@ -457,7 +461,7 @@ typedef struct openrac_front_state {
 /* What the player asked for. */
 enum openrac_front_command_kind {
     OPENRAC_FRONT_DO_NOTHING,
-    OPENRAC_FRONT_DO_LEAVE_ONLINE, /* log out */
+    OPENRAC_FRONT_DO_LEAVE_ONLINE, /* log out, or leave local play */
     OPENRAC_FRONT_DO_OPENED,       /* id: the screen now up, so the game fetches what it shows */
     OPENRAC_FRONT_DO_QUICK_MATCH,
     OPENRAC_FRONT_DO_CANCEL,        /* stop a search or a join */
@@ -485,6 +489,7 @@ enum openrac_front_command_kind {
     OPENRAC_FRONT_DO_LEAVE_GAME,
     OPENRAC_FRONT_DO_TEAM,          /* value: a team; id: the seat */
     OPENRAC_FRONT_DO_SKIN,          /* value: a skin; id: the seat */
+    OPENRAC_FRONT_DO_PROFILE,       /* value: a profile, -1 none; id: the seat */
     OPENRAC_FRONT_DO_INVITE,        /* key: a friend */
     OPENRAC_FRONT_DO_JOIN_PERSON,   /* key: follow a friend into their game */
     OPENRAC_FRONT_DO_ADD_FRIEND,    /* key, or text: a name */

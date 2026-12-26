@@ -25,6 +25,7 @@ namespace openrac::mpui::front {
 enum class Popup : std::uint8_t {
     PERSON,      // A player's card with everything one can do about them.
     PICKER,      // The own player's team and skin.
+    PROFILE,     // Whose profile the own player has, in local play.
     FILTERS,     // What the game list shows.
     INVITE,      // Friends to invite to this game.
     CHAT,        // The room's chat, where the screen has no space for it.
@@ -177,6 +178,8 @@ private:
     void offer_page();
     // Runs one of the game's own commands for a page.
     void run_game(std::string_view name);
+    // Returns the screen under every other: the online menu, or CREATE GAME in local play.
+    int base_screen() const;
     // Moves to the screen the game's own stage calls for.
     void follow_stage();
     void draw_screen();
@@ -227,6 +230,7 @@ void draw_server_page(Front& front, Area body, int index);
 // The popups, each a layer of its own.
 void draw_person_popup(Front& front);
 void draw_picker_popup(Front& front);
+void draw_profile_popup(Front& front);
 void draw_filters_popup(Front& front);
 void draw_invite_popup(Front& front);
 void draw_chat_popup(Front& front);

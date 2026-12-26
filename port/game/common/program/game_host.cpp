@@ -1118,6 +1118,17 @@ void openrac_game_set_motors(int port, int small_motor, int large_motor) {
     });
 }
 
+void openrac_game_multiplayer_menu(void) {
+    c_boundary::call("openrac_game_multiplayer_menu", [&] {
+#ifdef OPENRAC_FRONTEND
+        // Only the window has menus.
+        if (g_window) {
+            frontend::debug_overlay::open_multiplayer_menu();
+        }
+#endif
+    });
+}
+
 void openrac_game_local_players(int count) {
     c_boundary::call("openrac_game_local_players", [&] {
 #ifdef OPENRAC_FRONTEND

@@ -80,7 +80,12 @@ void Front::frame(Canvas& canvas, const openrac_front_state& state, const Input&
     m_state = &state;
     m_ui.begin(canvas, input);
     follow_stage();
-    follow_server();
+
+    // Local play has no server, though the last one's pages are kept.
+    if (state.local == 0) {
+        follow_server();
+    }
+
     follow_talk();
 
     // The game shows its own screen: nothing of the front end is drawn.
@@ -121,6 +126,10 @@ void Front::frame(Canvas& canvas, const openrac_front_state& state, const Input&
     m_state = nullptr;
 }
 
+int Front::base_screen() const {
+    return m_state->local != 0 ? OPENRAC_FRONT_CREATE : OPENRAC_FRONT_ONLINE;
+}
+
 void Front::follow_stage() {
     const int stage = m_state->stage;
 
@@ -136,13 +145,13 @@ void Front::follow_stage() {
         case OPENRAC_FRONT_STAGE_MENU:
             // From a room the player comes back to where they left the menu.
             if (before == OPENRAC_FRONT_STAGE_NONE || m_screens.empty()) {
-                m_screens = {OPENRAC_FRONT_ONLINE};
+                m_screens = {base_screen()};
             } else {
                 std::erase_if(m_screens, [](int screen) {
                     return goes_with_stage(screen) || screen == OPENRAC_FRONT_CREATE;
                 });
                 if (m_screens.empty()) {
-                    m_screens = {OPENRAC_FRONT_ONLINE};
+                    m_screens = {base_screen()};
                 }
             }
             break;
@@ -150,7 +159,7 @@ void Front::follow_stage() {
         case OPENRAC_FRONT_STAGE_RESULTS:
         case OPENRAC_FRONT_STAGE_LOADING:
             if (m_screens.empty()) {
-                m_screens = {OPENRAC_FRONT_ONLINE};
+                m_screens = {base_screen()};
             }
             std::erase_if(m_screens, goes_with_stage);
             m_screens.push_back(
@@ -268,7 +277,7 @@ void Front::draw_screen() {
             m_ui.sound(SOUND_SELECT);
             show(Popup::INVITATION);
         }
-    } else {
+    } else if (m_state->local == 0) {
         offer_page();
     }
 
@@ -312,6 +321,9 @@ void Front::draw_popup(Popup popup) {
             break;
         case Popup::PICKER:
             draw_picker_popup(*this);
+            break;
+        case Popup::PROFILE:
+            draw_profile_popup(*this);
             break;
         case Popup::FILTERS:
             draw_filters_popup(*this);
@@ -728,12 +740,12 @@ void Front::back() {
 
     if (here == OPENRAC_FRONT_ONLINE || m_screens.size() < 2) {
         send(OPENRAC_FRONT_DO_LEAVE_ONLINE);
-    } else if (here == OPENRAC_FRONT_STAGING) {
+    } else if (here == OPENRAC_FRONT_STAGING && m_state->local == 0) {
         openrac_front_command leave{};
         leave.kind = OPENRAC_FRONT_DO_LEAVE_GAME;
         confirm(say("Leave game"), say("Do you want to leave this game?"), leave);
-    } else if (here == OPENRAC_FRONT_RESULTS) {
-        // The game leaves the room, and the screen follows its stage.
+    } else if (here == OPENRAC_FRONT_RESULTS || here == OPENRAC_FRONT_STAGING) {
+        // The game leaves the room, and the screen follows its stage. In local play it asks first.
         send(OPENRAC_FRONT_DO_LEAVE_GAME);
     } else {
         m_pages.settle();

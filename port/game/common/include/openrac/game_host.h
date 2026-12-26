@@ -1634,6 +1634,10 @@ void openrac_game_local_players(int count);
  * chose it. */
 int openrac_game_player_input(int port, char* name, int size);
 
+/* Opens the port's menu at its Multiplayer tab, as the player's menu button would: the game waits,
+ * and an online match goes on. Nothing happens without a window or while the menu is open. */
+void openrac_game_multiplayer_menu(void);
+
 /* The game's own text entry is up (an on-screen keyboard): nonzero, the player's keyboard types
  * into it (each frame it is up), and no longer presses the pad; zero, it is the pad's again. Off
  * holds back the keys still held, so the Return that ended the typing is not also Start. */

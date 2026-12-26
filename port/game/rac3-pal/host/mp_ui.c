@@ -57,8 +57,6 @@
 #define SETTINGS_MODE 0x180u
 #define MODE_SIEGE 2
 
-/* The offline staging screen, and its bytes that are 1 for each local player in it. */
-#define SCREEN_LOCAL_STAGING 0x17
 /* The level of the first map. */
 #define FIRST_MAP_LEVEL 40
 /* The game's own licence page and the event that accepts it, Square (func_L39_006AF5D8). */
@@ -586,7 +584,8 @@ static void follow_screen(void) {
 
     if (id == SCREEN_RESULTS && room) {
         rac3_room_results_open();
-    } else if (mp_ui_in_room() && openrac_online.active) {
+    } else if (id == SCREEN_LOCAL_STAGING || (mp_ui_in_room() && openrac_online.active)) {
+        /* Local play needs the letters too, for the line under the pause menu. */
         mp_ui_keyboard_share();
     }
 }
@@ -678,7 +677,7 @@ void mp_func_L39_006862D0(gaddr mgr) {
     gaddr screen;
 
     /* Local Play's staging room waits for a second player to press a button of their own. */
-    if (!rac3_front_shown() && rac3_mp_ui_screen(&screen) == SCREEN_LOCAL_STAGING) {
+    if (rac3_mp_ui_screen(&screen) == SCREEN_LOCAL_STAGING) {
         rac3_local_players_want(2);
     }
 

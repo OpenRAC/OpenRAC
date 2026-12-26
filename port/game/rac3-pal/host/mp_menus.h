@@ -49,7 +49,9 @@
 #define SCREEN_FIND 0x0F
 #define SCREEN_INFO 0x10
 #define SCREEN_RESULTS 0x12
-#define SCREEN_KEYBOARD 0x13 /* the on-screen keyboard popup (L39_006A9160, L39_006AAA08) */
+#define SCREEN_KEYBOARD 0x13      /* the on-screen keyboard popup (L39_006A9160, L39_006AAA08) */
+#define SCREEN_LOCAL_CREATE 0x15  /* Local Play's CREATE GAME */
+#define SCREEN_LOCAL_STAGING 0x17 /* and its players' room */
 #define SCREEN_HUB 0x19
 #define SCREEN_DETAILS 0x1B
 #define SCREEN_CITY 0x1F

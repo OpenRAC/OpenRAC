@@ -3187,6 +3187,7 @@ static int port_labels;
         rac3_split_part(RAC3_SPLIT_PANELS);                                                        \
         mp_ping_view(m, local, &hud);                                                              \
         mp_chat_view(local, &hud);                                                                 \
+        mp_pause_view(local, &hud);                                                                \
         rac3_split_part(RAC3_SPLIT_HUD);                                                           \
         port_labels = 0;                                                                           \
     }                                                                                              \
@@ -3294,6 +3295,14 @@ static int port_labels;
     void mp_func_L##m##_##darken_one(int r, int g, int b, int a) {                                 \
         if (!darken(MP_MAP_CURSOR, MP_DARKEN_PACKET, r, g, b, a)) {                                \
             mp_func_L##m##_##darken_one##__game(r, g, b, a);                                       \
+        }                                                                                          \
+        /* The paused view is dark now. */                                                         \
+        if (mp_pause_waits()) {                                                                    \
+            port_labels = 1;                                                                       \
+            rac3_split_part(RAC3_SPLIT_PANELS);                                                    \
+            mp_pause_draw();                                                                       \
+            rac3_split_part(RAC3_SPLIT_HUD);                                                       \
+            port_labels = 0;                                                                       \
         }                                                                                          \
     }                                                                                              \
     void mp_func_L##m##_##flat_box_one(int y0, int y1, int x0, int x1, unsigned long long c) {     \

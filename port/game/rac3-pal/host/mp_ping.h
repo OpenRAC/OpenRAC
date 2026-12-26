@@ -5,6 +5,7 @@
 
 #include <stdint.h>
 
+#include "openrac/guest.h"
 #include "rac3_coll_line.h"
 
 /* Borrowed only during one map's reticle pass. */
@@ -49,6 +50,17 @@ void mp_hud_name(
 );
 void mp_chat_view(int local, const MpHud* hud);
 void mp_ping_view(int map, int local, const MpHud* hud);
+/* The way from the pause menu to the multiplayer settings (mp_pause_hud.c), in local play too.
+ * mp_pause_pads notes the button's presses, once an update; mp_pause_view opens the settings when
+ * player `local` has pressed it. mp_pause_waits returns 1 until mp_pause_draw has drawn the line
+ * that names it, over the darkened view. */
+void mp_pause_pads(void);
+void mp_pause_view(int local, const MpHud* hud);
+int mp_pause_waits(void);
+void mp_pause_draw(void);
+/* Returns the pad of local player `local` while their pause menu is up in a match, 0 otherwise
+ * (mp_fixes.c). */
+gaddr rac3_mp_paused_pad(int local);
 
 enum {
     PING_SLOTS = 24,

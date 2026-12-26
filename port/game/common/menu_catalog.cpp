@@ -46,9 +46,6 @@ constexpr Entry kEntries[] = {
     {Id::Hud, Tab::Graphics, "Picture", kChoice, kAG, "HUD",
      "Where the HUD sits on a wide picture: in the 4:3 middle, as on a console, or out at the "
      "screen's edges."},
-    {Id::SplitScreen, Tab::Graphics, "Picture", kChoice, kAG, "Split screen",
-     "Where the two players' views stand when two play on one screen: one above the other, or side "
-     "by side."},
     {Id::RenderScale, Tab::Graphics, "Picture", kChoice, kAG, "Render scale",
      "How many pixels the 3D world is drawn with, against the window's. Lower it on a slow "
      "device; raise it for a sharper picture."},
@@ -261,6 +258,9 @@ constexpr Entry kEntries[] = {
     // ---- Multiplayer ----
     {Id::MultiplayerChat, Tab::Multiplayer, "Online session", kPanel, kA, "Multiplayer",
      "Manage players, voice, chat, your account and connection."},
+    {Id::SplitScreen, Tab::Multiplayer, "Two players here", kChoice, kAG, "Split screen",
+     "Where the two players' views stand when two play on one screen: one above the other, or side "
+     "by side."},
 
     // ---- Developer ----
     {Id::DebugOverlay, Tab::Developer, "Inspect", kSwitch, kA, "Debug overlay",
@@ -362,7 +362,6 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "picture",
     "gameplay_fov",
     "hud",
-    "split_screen",
     "render_scale",
     "msaa",
     "anisotropy",
@@ -443,6 +442,7 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "touch_move_controls",
     "controls_reset",
     "multiplayer_chat",
+    "split_screen",
     "debug_overlay",
     "moby_picker",
     "object_viewer",

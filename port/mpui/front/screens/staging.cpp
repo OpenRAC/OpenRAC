@@ -55,8 +55,10 @@ void draw_game(Front& front, Area area) {
 
     // The host and the voice chat share a line, which leaves the rules two. The host's name is worth
     // more than how the voice chat is set.
-    const Area last = box.cut_bottom(15.0f);
-    const std::string host = say("Host: {0}", match.host_name);
+    const Area last = box.cut_bottom(state.local != 0 ? 0.0f : 15.0f);
+
+    const std::string host =
+        match.host_name[0] != 0 ? say("Host: {0}", match.host_name) : std::string();
     const std::string voice = match.voice[0] != 0 ? say("Voice: {0}", match.voice) : std::string();
     const float both = paint.width(host, kSmallText) + theme::kPad + paint.width(voice, kSmallText);
 
@@ -98,13 +100,19 @@ void draw_game(Front& front, Area area) {
         }
     }
 
-    if (ui.command(commands.row(), say("INVITE PLAYER"), state.social != 0)) {
+    if (state.local == 0 && ui.command(commands.row(), say("INVITE PLAYER"), state.social != 0)) {
         front.show(Popup::INVITE);
     }
 
     if (ui.command(commands.row(), say("TEAM AND SKIN"))) {
         front.memory().person_seat = 0;
         front.show(Popup::PICKER);
+    }
+
+    // Online the player has the profile they logged in with.
+    if (state.local != 0 && ui.command(commands.row(), say("PROFILE"), state.profile_count > 0)) {
+        front.memory().person_seat = 0;
+        front.show(Popup::PROFILE);
     }
 
     if (ui.command(commands.row(), say("LEAVE GAME"))) {
@@ -190,6 +198,30 @@ std::string map_wait_text(const openrac_front_match& match) {
         default:
             return "";
     }
+}
+
+// The line under the table in local play: how the second player joins.
+void draw_local_footer(Front& front, Area line) {
+    const openrac_front_match& match = front.state().match;
+    Ui& ui = front.ui();
+
+    const char* text = match.most < 2 ? say("Two players cannot share the screen on this map.")
+                       : match.players < match.most
+                           ? say("A second player can join with another controller.")
+                           : say("Everyone is ready");
+
+    line = line.inset(3.0f, 0.0f);
+
+    // The button is a controller's: a keyboard's key would name the wrong one.
+    if (match.players < match.most && ui.input().device != Device::KEYBOARD) {
+        constexpr float kCue = 14.0f;
+
+        line.cut_left(
+            ui.prompt({line.x, line.middle_y() - kCue * 0.5f}, kCue, PRESS_CIRCLE) + 5.0f
+        );
+    }
+
+    front.paint().text(line, text, kSmallText, theme::kMuted);
 }
 
 // The line under the table: how many are ready, or the seconds until the start.
@@ -280,13 +312,15 @@ void draw_staging(Front& front, Area body) {
     Area top = body.cut_top(106.0f);
 
     body.cut_top(theme::kGap);
+    // Nobody is there to talk to in local play.
+    const bool talks = state.local == 0;
     const Area picture = top.cut_right(wide ? 236.0f : 150.0f);
 
     top.cut_right(theme::kGap);
     draw_game(front, top);
     draw_framed_picture(front, picture, state.map_picture);
 
-    if (wide) {
+    if (wide && talks) {
         Area talk = body.cut_right(236.0f);
 
         body.cut_right(theme::kGap);
@@ -305,11 +339,17 @@ void draw_staging(Front& front, Area body) {
 
     // ---- The players ----
 
-    const Columns columns = wide ? Columns{22.0f, 98.0f, 80.0f, 44.0f, 36.0f}
-                                 : Columns{24.0f, 96.0f, 80.0f, 46.0f, 40.0f};
+    const Columns columns = !talks ? Columns{24.0f, wide ? 160.0f : 110.0f, 90.0f, 0.0f, 0.0f}
+                            : wide ? Columns{22.0f, 98.0f, 80.0f, 44.0f, 36.0f}
+                                   : Columns{24.0f, 96.0f, 80.0f, 46.0f, 40.0f};
     Area table = draw_box(ui, body);
 
-    draw_footer(front, table.cut_bottom(23.0f));
+    if (talks) {
+        draw_footer(front, table.cut_bottom(23.0f));
+    } else {
+        draw_local_footer(front, table.cut_bottom(23.0f));
+    }
+
     table.cut_bottom(3.0f);
     Area head = Area{table.x, table.y, table.w, theme::kRow}.inset(theme::kPad * 0.35f, 0.0f);
     const Area rows = draw_heading(ui, table, "");
@@ -355,7 +395,11 @@ void draw_staging(Front& front, Area body) {
 
     if (result.chosen >= 0) {
         if (result.chosen >= state.people_count) {
-            front.show(Popup::INVITE);
+            if (talks) {
+                front.show(Popup::INVITE);
+            } else {
+                ui.sound(SOUND_DENIED);
+            }
         } else if (has(state.people[result.chosen], OPENRAC_FRONT_SELF)) {
             front.memory().person_seat =
                 has(state.people[result.chosen], OPENRAC_FRONT_SECOND_SEAT) ? 1 : 0;
@@ -366,6 +410,19 @@ void draw_staging(Front& front, Area body) {
     }
 
     // ---- The room's commands ----
+
+    if (!talks) {
+        if (ui.take(PRESS_START)) {
+            ui.sound(SOUND_SELECT);
+            front.send(OPENRAC_FRONT_DO_START);
+        }
+
+        ui.hints(
+            {{PRESS_ACCEPT, say(selected != nullptr ? "EDIT" : "SELECT")},
+             {PRESS_BACK, say("LEAVE")}}
+        );
+        return;
+    }
 
     const bool ready = has(state.me, OPENRAC_FRONT_READY);
 
@@ -409,6 +466,24 @@ void draw_staging(Front& front, Area body) {
     );
 }
 
+namespace {
+
+// Returns the own player on seat `seat` of this console, or null when nobody sits there.
+const openrac_front_person* own_seat(const openrac_front_state& state, int seat) {
+    for (int n = 0; n < state.people_count; ++n) {
+        const openrac_front_person& person = state.people[n];
+
+        if (has(person, OPENRAC_FRONT_SELF)
+            && has(person, OPENRAC_FRONT_SECOND_SEAT) == (seat == 1)) {
+            return &person;
+        }
+    }
+
+    return nullptr;
+}
+
+}  // namespace
+
 void draw_picker_popup(Front& front) {
     const openrac_front_state& state = front.state();
     const int seat = front.memory().person_seat;
@@ -418,16 +493,9 @@ void draw_picker_popup(Front& front) {
     Area area = begin_popup(front, "picker", 400.0f, teams ? 306.0f : 270.0f, say("TEAM AND SKIN"));
 
     // The own row of this seat says what is worn now.
-    const openrac_front_person* own = &state.me;
+    const openrac_front_person* own = own_seat(state, seat);
 
-    for (int n = 0; n < state.people_count; ++n) {
-        const openrac_front_person& person = state.people[n];
-
-        if (has(person, OPENRAC_FRONT_SELF)
-            && has(person, OPENRAC_FRONT_SECOND_SEAT) == (seat == 1)) {
-            own = &person;
-        }
-    }
+    own = own != nullptr ? own : &state.me;
 
     // The teams stand side by side, each with its mark, at most four in a row.
     if (teams) {
@@ -511,7 +579,67 @@ void draw_picker_popup(Front& front) {
         front.send(OPENRAC_FRONT_DO_SKIN, seat, state.skin_ids[result.chosen]);
     }
 
+    const bool profiles = state.local != 0 && state.profile_count > 0;
+
     ui.hints({{PRESS_ACCEPT, say("WEAR")}, {PRESS_BACK, say("DONE")}});
+
+    if (profiles) {
+        ui.add_hint({PRESS_SQUARE, say("PROFILE")});
+    }
+
+    if (profiles && ui.take(PRESS_SQUARE)) {
+        ui.sound(SOUND_SELECT);
+        front.close_popup();
+        front.show(Popup::PROFILE);
+    }
+
+    if (ui.take(PRESS_BACK)) {
+        ui.sound(SOUND_BACK);
+        front.close_popup();
+    }
+
+    ui.end_layer();
+}
+
+void draw_profile_popup(Front& front) {
+    const openrac_front_state& state = front.state();
+    const int seat = front.memory().person_seat;
+    const openrac_front_person* own = own_seat(state, seat);
+    const int current = own != nullptr ? own->profile : -1;
+    Ui& ui = front.ui();
+    Painter& paint = front.paint();
+    const Area area = begin_popup(front, "profiles", 340.0f, 250.0f, say("PROFILE"));
+
+    ListSpec spec;
+
+    // The first row is no profile, so a profile's row is one after its number.
+    spec.name = "profiles";
+    spec.count = state.profile_count + 1;
+    const ListResult result = ui.list(area, spec, [&](const ListRow& row) {
+        const int profile = row.index - 1;
+        const bool used = profile == current;
+        Area line = row.area.inset(theme::kPad * 0.5f, 0.0f);
+
+        if (used) {
+            paint.icon(Icon::CHECK, line.cut_right(16.0f), 13.0f, theme::kFriend);
+        }
+
+        paint.text(
+            line,
+            profile < 0 ? say("No profile") : state.profiles[profile],
+            kBodyText,
+            row.item.focused ? theme::kBright
+            : used           ? theme::kFriend
+                             : theme::kGold
+        );
+    });
+
+    if (result.chosen >= 0) {
+        front.send(OPENRAC_FRONT_DO_PROFILE, seat, result.chosen - 1);
+        front.close_popup();
+    }
+
+    ui.hints({{PRESS_ACCEPT, say("SELECT")}, {PRESS_BACK, say("BACK")}});
 
     if (ui.take(PRESS_BACK)) {
         ui.sound(SOUND_BACK);

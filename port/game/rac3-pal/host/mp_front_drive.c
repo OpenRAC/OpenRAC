@@ -12,6 +12,7 @@
 #include "mp_connection.h"
 #include "mp_front.h"
 #include "mp_front_live.h"
+#include "mp_front_local.h"
 #include "mp_front_parts.h"
 #include "mp_match.h"
 #include "mp_menus.h"
@@ -371,8 +372,10 @@ static int players_ready(const char* title) {
 static void forget_second_player(void) {
     const gaddr count = GREF(gaddr, LOCAL_PLAYERS);
 
-    /* A game that is open, on the way or being taken up again keeps its players. */
-    if (room.in || lobby.join_waiting || lobby.create_waiting || mp_resume_active() || count == 0) {
+    /* A game that is open, on the way or being taken up again keeps its players, and so does local
+     * play. */
+    if (GREF(int32_t, NET_LOCAL_PLAY) != 0 || room.in || lobby.join_waiting || lobby.create_waiting
+        || mp_resume_active() || count == 0) {
         return;
     }
 
@@ -1362,7 +1365,8 @@ static void quick_match(void) {
 static void carry_out(const openrac_front_command* command) {
     gaddr screen = 0;
 
-    if (rac3_front_settings_command(command) || person_command(command) || asks_rules(command)) {
+    if (rac3_front_local_command(command) || rac3_front_settings_command(command)
+        || person_command(command) || asks_rules(command)) {
         return;
     }
 
@@ -1636,7 +1640,7 @@ void rac3_front_update(gaddr mgr) {
         memmove(g_commands, g_commands + 1, sizeof g_commands - sizeof g_commands[0]);
         g_command_count--;
         carry_out(&command);
-    } else {
+    } else if (!rac3_front_local()) {
         tick_wait();
         tick_opened();
         tick_leaving();

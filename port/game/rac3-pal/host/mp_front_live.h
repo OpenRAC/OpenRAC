@@ -58,6 +58,15 @@ const char* rac3_front_mode_name(int mode, int teams);
 /* Writes the game's text number `id` to `out` in UTF-8. */
 void rac3_front_text(char* out, size_t size, int id);
 
+/* A game's rules, as the line about them needs them. */
+typedef struct front_rules {
+    unsigned weapons; /* a bit for each of the eight the game has */
+    int vehicles, deathmatch, ammo, armed, boots;
+} front_rules;
+
+/* Writes `rules` in a few words: "All weapons, vehicles on". */
+void rac3_front_describe_rules(char* out, size_t size, const front_rules* rules);
+
 /* Copies `text` to `out`, cut between characters. */
 void rac3_front_copy(char* out, size_t size, const char* text);
 
@@ -89,6 +98,13 @@ void rac3_front_seats_step(void);
 
 /* Hosts the game and enters its room: draws frames until the server answers. Returns 1 when in. */
 int rac3_front_create(void);
+
+/* The same in local play: writes the game to the disc's Local Create Game, whose object is `screen`,
+ * for its own Circle to take. */
+void rac3_front_create_local(gaddr screen);
+
+/* Fills the time limit and the rules of the game just made. */
+void rac3_front_describe_new(openrac_front_match* match);
 
 /* mp_front_drive.c */
 

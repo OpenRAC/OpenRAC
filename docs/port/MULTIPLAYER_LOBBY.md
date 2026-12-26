@@ -18,8 +18,8 @@ The lobby is one screen manager with a stack of screens. It runs in three situat
 
 | Where the player is | Who draws | Who reads the input |
 |---|---|---|
-| online, logged in | the online menus (`port/mpui/front`) | the online menus; the lobby gets only what they press for the player |
-| the login pages, profiles and local play | the game | the game, with the mouse, touch and keyboard added |
+| online, logged in, and in local play | the online menus (`port/mpui/front`) | the online menus; the lobby gets only what they press for the player |
+| the login pages and profiles | the game | the game, with the mouse, touch and keyboard added |
 | online while both the hub's and the game server's links are lost, for the seconds until the next try | the game | the game, as above |
 
 Four wraps (`mp/libraries.tsv`) connect the port:
@@ -479,7 +479,7 @@ and the map returns to level 39 on the results screen (18), as the presence line
 `port/tools/game_checks/rac3/menus.py` accepts `--exe`, `--data`, `--version pal` or
 `--version ntsc` and `--only` with comma-separated routes. Use `--list` for all steps.
 `mp-profiles` visits the offline editor, keyboard and controls. `mp-local` visits both
-options panels and joins, drops and rejoins pad two. `mp-split` loads a map. The pad
+option pages and joins, drops and rejoins pad two. `mp-split` loads a map. The pad
 adapter supports two local controllers. `mp-quit` checks the return to the local setup after
 quitting. For the five-minute results and replay walk use
 `--only mp-results --timeout 600`. Review HUD and pause branches from the pictures. Add

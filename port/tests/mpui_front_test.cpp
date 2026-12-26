@@ -1442,6 +1442,118 @@ void test_loading() {
     }
 }
 
+// ---- Local play ----
+
+// Makes `world` a local game on this console with `players` of its two seats taken.
+void make_local(World& world, int players) {
+    static constexpr std::array<const char*, 2> kProfiles{"WWWWWWWWWWWWWWW", "Second"};
+
+    openrac_front_state& state = world.state;
+    const int stage = state.stage;
+    const openrac_front_state full = state;
+
+    // Only what the disc's local play knows is told.
+    state = {};
+    state.stage = stage;
+    state.local = 1;
+    state.create = full.create;
+    state.create_count = full.create_count;
+    state.create_pages = full.create_pages;
+    state.create_page_count = full.create_page_count;
+    state.skins = full.skins;
+    state.skin_ids = full.skin_ids;
+    state.skin_count = full.skin_count;
+    state.results = full.results;
+    state.result_count = 2;
+    state.result_heads[0] = "KILLS";
+    state.profiles = kProfiles.data();
+    state.profile_count = static_cast<int>(kProfiles.size());
+    state.people = full.people;
+    state.people_count = players;
+    state.match.host = state.match.can_start = 1;
+    state.match.players = players;
+    state.match.most = 2;
+    state.match.team_play = 1;
+    state.match.teams = 8;
+    put(state.match.name, "Local Play");
+
+    for (int n = 0; n < players; ++n) {
+        openrac_front_person& person = world.people[static_cast<std::size_t>(n)];
+
+        person.flags = OPENRAC_FRONT_SELF | OPENRAC_FRONT_READY;
+        person.flags |= n == 1 ? OPENRAC_FRONT_SECOND_SEAT : 0;
+        person.platform = OPENRAC_FRONT_NO_CARD;
+        person.profile = -1;
+    }
+}
+
+// Local play stands on CREATE GAME, and what needs a server is not offered.
+void test_local_play() {
+    Session session(kWideWidth);
+    openrac_front_state& state = session.world.state;
+
+    make_local(session.world, 1);
+    session.frame();
+    CHECK(session.front.screen() == OPENRAC_FRONT_CREATE);
+    session.drop();
+    session.press(PRESS_CIRCLE);
+    CHECK(session.find(OPENRAC_FRONT_DO_CREATE_GAME).kind == OPENRAC_FRONT_DO_CREATE_GAME);
+
+    state.stage = OPENRAC_FRONT_STAGE_ROOM;
+    session.frame();
+    CHECK(session.front.screen() == OPENRAC_FRONT_STAGING);
+    session.frame();
+    CHECK(session.canvas.shows("START GAME"));
+    CHECK(session.canvas.shows("A second player can join"));
+    CHECK(!session.canvas.shows("INVITE PLAYER"));
+    CHECK(!session.canvas.shows("CHAT"));
+    CHECK(!session.canvas.shows("Host:"));
+
+    // The game asks itself whether to leave.
+    session.drop();
+    session.press(PRESS_BACK);
+    CHECK(!session.front.popup_open());
+    CHECK(session.find(OPENRAC_FRONT_DO_LEAVE_GAME).kind == OPENRAC_FRONT_DO_LEAVE_GAME);
+
+    state.stage = OPENRAC_FRONT_STAGE_RESULTS;
+    session.frame();
+    CHECK(session.front.screen() == OPENRAC_FRONT_RESULTS);
+    session.drop();
+    session.press(PRESS_CIRCLE);
+    CHECK(session.find(OPENRAC_FRONT_DO_LEAVE_GAME).kind == OPENRAC_FRONT_DO_LEAVE_GAME);
+
+    state.stage = OPENRAC_FRONT_STAGE_MENU;
+    session.frame();
+    CHECK(session.front.screen() == OPENRAC_FRONT_CREATE);
+    session.drop();
+    session.press(PRESS_BACK);
+    CHECK(session.find(OPENRAC_FRONT_DO_LEAVE_ONLINE).kind == OPENRAC_FRONT_DO_LEAVE_ONLINE);
+}
+
+// The first player opens their profile from the room's commands and takes one, or none.
+void test_a_local_profile() {
+    Session session;
+
+    session.world.state.stage = OPENRAC_FRONT_STAGE_ROOM;
+    make_local(session.world, 2);
+    session.frame();
+    session.press(PRESS_DOWN);
+    session.press(PRESS_DOWN);
+    session.press(PRESS_ACCEPT);
+    session.frame();
+    CHECK(session.front.popup_open());
+    CHECK(session.canvas.shows("No profile"));
+    session.drop();
+    session.press(PRESS_DOWN);
+    session.press(PRESS_ACCEPT);
+
+    const openrac_front_command taken = session.find(OPENRAC_FRONT_DO_PROFILE);
+
+    CHECK(taken.kind == OPENRAC_FRONT_DO_PROFILE);
+    CHECK(taken.id == 0);
+    CHECK(taken.value == 0);
+}
+
 // The console's language numbers go from 1, English, to this one, Italian.
 constexpr int kLanguages = 5;
 
@@ -1509,6 +1621,42 @@ void test_every_screen_draws() {
             for (int screen = OPENRAC_FRONT_ONLINE; screen < OPENRAC_FRONT_SCREENS; ++screen) {
                 for (const bool full : {false, true}) {
                     draw_screen(width, screen, full);
+                }
+            }
+        }
+    }
+
+    openrac_say_in(1);
+}
+
+// Local play's screens and popups stay inside the picture in every language too.
+void test_every_local_screen_draws() {
+    for (int language = 1; language <= kLanguages; ++language) {
+        openrac_say_in(language);
+
+        for (const float width : {kNarrowWidth, kWideWidth}) {
+            for (const int stage :
+                 {OPENRAC_FRONT_STAGE_MENU,
+                  OPENRAC_FRONT_STAGE_ROOM,
+                  OPENRAC_FRONT_STAGE_RESULTS}) {
+                for (const Popup popup : {Popup::PICKER, Popup::PROFILE}) {
+                    Session session(width);
+
+                    session.world.state.stage = stage;
+                    make_local(session.world, 1);
+                    session.frame();
+                    CHECK(lines_outside(session, session.front.screen()) == 0);
+
+                    if (stage == OPENRAC_FRONT_STAGE_ROOM) {
+                        session.front.show(popup);
+                    }
+
+                    for (int n = 0; n < 40; ++n) {
+                        session.frame();
+                    }
+
+                    CHECK(session.canvas.broken == 0);
+                    CHECK(lines_outside(session, session.front.screen()) == 0);
                 }
             }
         }
@@ -2223,6 +2371,7 @@ void test_any_order_of_presses() {
                 session.open(static_cast<int>(random() % OPENRAC_FRONT_SCREENS));
             } else if (roll == 81) {
                 state.stage = static_cast<int>(random() % 4) + 1;
+                state.local = static_cast<int>(random() % 5 == 0);
             } else if (roll == 82) {
                 state.notice.id = random() % 5;
                 state.notice.kind = static_cast<int>(random() % 6);
@@ -2310,6 +2459,9 @@ int main() {
     test_a_long_page_scrolls();
     test_loading();
     test_every_screen_draws();
+    test_local_play();
+    test_a_local_profile();
+    test_every_local_screen_draws();
     test_rules_are_accepted_once();
     test_rules_that_are_not_there();
     test_long_rules_scroll();

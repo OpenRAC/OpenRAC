@@ -171,14 +171,22 @@ void draw_results(Front& front, Area body) {
         );
     });
 
-    if (result.chosen >= 0 && lines[static_cast<std::size_t>(result.chosen)].result >= 0) {
+    if (state.local == 0 && result.chosen >= 0
+        && lines[static_cast<std::size_t>(result.chosen)].result >= 0) {
         front.show_person(
             state.results[lines[static_cast<std::size_t>(result.chosen)].result].person
         );
     }
+
+    // In local play the next game is made on CREATE GAME, which keeps the last one's options.
     if (ui.take(PRESS_CIRCLE) || ui.take(PRESS_START)) {
         ui.sound(SOUND_SELECT);
-        front.send(OPENRAC_FRONT_DO_READY);
+        front.send(state.local != 0 ? OPENRAC_FRONT_DO_LEAVE_GAME : OPENRAC_FRONT_DO_READY);
+    }
+
+    if (state.local != 0) {
+        ui.hints({{PRESS_CIRCLE, say("PLAY AGAIN")}, {PRESS_BACK, say("LEAVE")}});
+        return;
     }
     if (ui.take(PRESS_CHAT) || ui.take(PRESS_SQUARE)) {
         show_chat(front);

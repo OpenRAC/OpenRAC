@@ -70,6 +70,7 @@
 #endif
 #define NET_LOBBY_HANDLE RAC3_MADDR(0x001A30DCu) /* the lobby connection's handle, 0 when none */
 #define NET_PROFILES RAC3_MADDR(0x001FC6B0u)     /* the online profiles (8 x 0x1F0) */
+#define NET_LOCAL_PLAY (NET_BLOCK + 0x174u)      /* 1 for a game on this console alone */
 #define NET_SERVER_IP (NET_BLOCK + 0x182u)       /* the server's IP string in use (32 bytes) */
 #define NET_MASTER_IP (NET_BLOCK + 0x2A2u)       /* the master server's IP string */
 #define NET_AUSTRALIA_IP (NET_BLOCK + 0x242u)    /* the second server's IP string */

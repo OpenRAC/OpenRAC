@@ -1,17 +1,20 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *
- * The game a player makes in the online front end: its options, which of them go together, and the
- * listing and options block level 39 hosts it with. The rules are the game's own CREATE GAME and
+ * The game a player makes in the front end, online or in local play: its options, which of them go
+ * together, how they are kept for the next time, and the listing and options block level 39 hosts
+ * it with. The rules are the game's own CREATE GAME and
  * ADVANCED OPTIONS pages' (func_L39_0069A630, func_L39_0069AEF0, screens 12 and 13); the PLAYERS
  * page adds the rules the server checks (mp_filters.c). */
 
 #include "mp_custom_map.h"
 #include "mp_front.h"
 #include "mp_front_live.h"
+#include "mp_front_local.h"
 #include "mp_menus.h"
 #include "mp_net_internal.h"
 #include "mp_text.h"
+#include "mp_ui_parts.h"
 #include "mpui/words.h"
 #include "openrac/game_host.h"
 
@@ -153,10 +156,16 @@ static int wants_teams(void) {
     return g_new.mode != FRONT_DEATHMATCH || g_new.teams;
 }
 
-/* Returns the server's own map the game is played on, or NULL for the disc's. Two players on one
- * console play only the disc's (docs/port/MULTIPLAYER_MAPS.md). */
+/* Returns how many players on this console are told before the room opens. In local play the second
+ * joins in the room. */
+static int seats(void) {
+    return rac3_front_local() ? 1 : g_new.seats;
+}
+
+/* Returns the server's own map the game is played on, or NULL for the disc's. Local play and two
+ * players on one console have only the disc's (docs/port/MULTIPLAYER_MAPS.md). */
 static const mp_custom_map* own_map(void) {
-    return g_new.seats == 1 ? mp_custom_by_number(g_new.custom) : NULL;
+    return seats() == 1 && !rac3_front_local() ? mp_custom_by_number(g_new.custom) : NULL;
 }
 
 /* Writes the name of the map the game is played on to `out`. */
@@ -172,24 +181,87 @@ static int time_limit(void) {
     return open && g_new.time == 0 ? 5 : g_new.time;
 }
 
-/* Starts with the game's own first settings. */
-static void start(void) {
-    if (g_new.started) {
-        return;
-    }
+/* The settings of a new game that are kept for the next, in local play and online alike: the option
+ * each is saved as, its first value, the largest it can have and the step between two of them. The
+ * name, the password and the number of players here are for one game alone. */
+static const struct {
+    const char* key;
+    int* value;
+    int first, most, step;
+} KEPT[] = {
+    {"game_new_map", &g_new.map, 0, FRONT_MAPS - 1, 1},
+    {"game_new_mode", &g_new.mode, FRONT_DEATHMATCH, FRONT_MODES - 1, 1},
+    {"game_new_time", &g_new.time, 20, TIME_MOST, 5},
+    {"game_new_kills", &g_new.kills, 20, KILLS_MOST, 5},
+    {"game_new_captures", &g_new.captures, 3, CAPTURES_MOST, 1},
+    {"game_new_style", &g_new.style, 0, 1, 1},
+    {"game_new_teams", &g_new.teams, 0, 1, 1},
+    {"game_new_most", &g_new.most, 8, RAC3_ROOM_MAX, 1},
+    {"game_new_vehicles", &g_new.vehicles, 1, 1, 1},
+    {"game_new_nodes", &g_new.nodes, 1, 1, 1},
+    {"game_new_bases", &g_new.bases, 1, 1, 1},
+    {"game_new_names", &g_new.names, 1, 1, 1},
+    {"game_new_armed", &g_new.armed, 0, 1, 1},
+    {"game_new_ammo", &g_new.ammo, 0, 1, 1},
+    {"game_new_boots", &g_new.boots, 0, 1, 1},
+};
 
-    memset(&g_new, 0, sizeof g_new);
-    g_new.started = 1;
-    g_new.time = 20;
-    g_new.kills = 15;
-    g_new.captures = 3;
-    g_new.teams = 1;
-    g_new.most = 8;
-    g_new.seats = 1;
-    g_new.vehicles = g_new.nodes = g_new.bases = g_new.names = 1;
+/* The weapons are kept as one number, a bit for each. */
+#define KEPT_WEAPONS "game_new_weapons"
+#define ALL_WEAPONS ((1 << WEAPONS) - 1)
+
+/* Returns the weapons the game has, a bit for each. */
+static int weapon_bits(void) {
+    int bits = 0;
 
     for (int n = 0; n < WEAPONS; n++) {
-        g_new.weapons[n] = 1;
+        bits |= g_new.weapons[n] ? 1 << n : 0;
+    }
+
+    return bits;
+}
+
+/* Reads the settings of the last game made. A value the menus could not have set is left out. */
+static void read_kept(void) {
+    for (int n = 0; n < COUNT(KEPT); n++) {
+        const int value = openrac_game_option(KEPT[n].key, KEPT[n].first);
+        const int valid = value >= 0 && value <= KEPT[n].most && value % KEPT[n].step == 0;
+
+        *KEPT[n].value = valid ? value : KEPT[n].first;
+    }
+
+    const int weapons = openrac_game_option(KEPT_WEAPONS, ALL_WEAPONS);
+
+    for (int n = 0; n < WEAPONS; n++) {
+        g_new.weapons[n] = weapons >> n & 1;
+    }
+
+    /* A file changed by hand may ask for Siege where there is none, or for one player. */
+    g_new.mode = g_new.mode == FRONT_SIEGE && !has_siege(g_new.map) ? FRONT_CTF : g_new.mode;
+    g_new.most = g_new.most < 2 ? 2 : g_new.most;
+}
+
+/* Keeps the settings of the game just made. */
+static void keep(void) {
+    for (int n = 0; n < COUNT(KEPT); n++) {
+        openrac_game_set_option(KEPT[n].key, *KEPT[n].value);
+    }
+
+    openrac_game_set_option(KEPT_WEAPONS, weapon_bits());
+}
+
+/* Starts with the settings of the last game made here, or with the first ones. */
+static void start(void) {
+    if (!g_new.started) {
+        memset(&g_new, 0, sizeof g_new);
+        g_new.started = 1;
+        g_new.seats = 1;
+        read_kept();
+    }
+
+    /* Local play may come before the login, which knows the player's name. */
+    if (g_new.name[0] != 0 || net_login.name[0] == 0) {
+        return;
     }
 
     /* The name leaves the player key's tag out. */
@@ -279,21 +351,25 @@ static void list_rules(void) {
     openrac_front_option* option;
 
     add_heading(PAGE_RULES, openrac_say("Game"));
-    option =
-        add(NEW_NAME,
-            OPENRAC_FRONT_OPTION_TEXT,
-            PAGE_RULES,
-            openrac_say("Name"),
-            openrac_say("What the game is called in the list."));
-    option->most = LISTING_NAME_LENGTH;
-    rac3_front_copy(option->value, sizeof option->value, g_new.name);
+
+    /* Nobody looks for a local game in a list. */
+    if (!rac3_front_local()) {
+        option =
+            add(NEW_NAME,
+                OPENRAC_FRONT_OPTION_TEXT,
+                PAGE_RULES,
+                openrac_say("Name"),
+                openrac_say("What the game is called in the list."));
+        option->most = LISTING_NAME_LENGTH;
+        rac3_front_copy(option->value, sizeof option->value, g_new.name);
+    }
 
     option =
         add(NEW_MAP,
             OPENRAC_FRONT_OPTION_CHOICE,
             PAGE_RULES,
             openrac_say("Map"),
-            mp_custom_count() > 0 && g_new.seats == 1
+            mp_custom_count() > 0 && seats() == 1 && !rac3_front_local()
                 ? openrac_say("Where the game is played. The last maps are this server's own.")
                 : openrac_say("Where the game is played."));
     write_map_name(option->value, sizeof option->value);
@@ -370,6 +446,11 @@ static void list_rules(void) {
         );
         set_switch(option, g_new.teams, 1);
     }
+}
+
+/* Who may come into a game online, and how many. In local play whoever has a controller joins. */
+static void list_room(void) {
+    openrac_front_option* option;
 
     add_heading(PAGE_RULES, openrac_say("Players"));
     option =
@@ -539,12 +620,19 @@ void rac3_front_fill_create(openrac_front_state* state) {
     static const char* const NAMES[PAGES] = {"RULES", "WEAPONS", "ADVANCED", "PLAYERS"};
     static const char* names[PAGES];
 
+    const int local = rac3_front_local();
+
     start();
     g_option_count = 0;
     list_rules();
+
+    if (!local) {
+        list_room();
+        list_host_rules();
+    }
+
     list_weapons();
     list_advanced();
-    list_host_rules();
     state->create = g_options;
     state->create_count = g_option_count;
 
@@ -554,7 +642,8 @@ void rac3_front_fill_create(openrac_front_state* state) {
     }
 
     state->create_pages = names;
-    state->create_page_count = PAGES;
+    /* The page about who may join is the last. */
+    state->create_page_count = local ? PAGE_PLAYERS : PAGES;
 
     if (openrac_front_screen() == OPENRAC_FRONT_CREATE) {
         state->map_picture = RAC3_FRONT_MAP_PHOTO + g_new.map;
@@ -582,7 +671,7 @@ static int step_limit(int value, int by, int size, int most) {
 /* Moves to another map: the disc's, then the server's own. */
 static void step_map(int by) {
     const mp_custom_map* own = own_map();
-    const int count = FRONT_MAPS + (g_new.seats == 1 ? mp_custom_count() : 0);
+    const int count = FRONT_MAPS + (seats() == 1 && !rac3_front_local() ? mp_custom_count() : 0);
     int at = g_new.map;
 
     for (int n = 0; own != NULL && n < mp_custom_count(); n++) {
@@ -620,7 +709,7 @@ void rac3_front_create_step(int id, int by) {
             /* A map two players here cannot play together is passed over. */
             do {
                 step_map(by < 0 ? -1 : 1);
-            } while (mp_net_map_seats(g_new.map) < g_new.seats);
+            } while (mp_net_map_seats(g_new.map) < seats());
 
             /* A map without bases to besiege is played for the flag. */
             if (g_new.mode == FRONT_SIEGE && !has_siege(g_new.map)) {
@@ -702,7 +791,7 @@ void rac3_front_create_text(int id, const char* text) {
 int rac3_front_seats(void) {
     start();
 
-    return g_new.seats;
+    return seats();
 }
 
 void rac3_front_seats_step(void) {
@@ -733,12 +822,6 @@ void rac3_front_seats_step(void) {
 
 /* Fills the options the host's match reads, as func_L39_0069AEF0 does. */
 static void write_block(void) {
-    int weapons = 0;
-
-    for (int n = 0; n < WEAPONS; n++) {
-        weapons |= g_new.weapons[n] ? 1 << n : 0;
-    }
-
     const struct {
         uint32_t offset;
         int value;
@@ -752,7 +835,7 @@ static void write_block(void) {
         {BLOCK_STYLE, g_new.mode != FRONT_DEATHMATCH && g_new.style},
         {BLOCK_KILLS, g_new.kills},
         {BLOCK_CAPTURES, g_new.captures},
-        {BLOCK_WEAPONS, weapons},
+        {BLOCK_WEAPONS, weapon_bits()},
         {BLOCK_BOOTS, g_new.boots},
         {BLOCK_AMMO, g_new.ammo},
         {BLOCK_ARMED, g_new.armed},
@@ -840,6 +923,77 @@ static void add_second(gaddr game) {
     mp_func_L39_006D4ED8(game, 1, name, 0, GREF(int16_t, teams + 2u), 0, 0);
 }
 
+/* The screen object of the disc's Local Create Game (seen in game code: func_L39_006AC468,
+ * func_L39_006AC860). The map is what its first widget has selected and the time limit its third
+ * widget's number. */
+#define LOCAL_CHOICE_SELECTED 0x1468u
+#define LOCAL_SPINNER_VALUE 0x64u
+#define LOCAL_MODE 0x2A8u
+#define LOCAL_NO_VEHICLES 0x2B0u
+#define LOCAL_TEAMS 0x2B4u
+#define LOCAL_NAMES 0x2B8u
+#define LOCAL_STYLE 0x2BCu
+#define LOCAL_BASES 0x2C0u
+#define LOCAL_AMMO 0x2C4u
+#define LOCAL_ARMED 0x2C8u
+#define LOCAL_BOOTS 0x2CCu
+#define LOCAL_WEAPONS 0x2D0u /* a byte for each of the eight */
+#define LOCAL_TIME 0x2D8u
+#define LOCAL_KILLS 0x2DCu
+#define LOCAL_CAPTURES 0x2E0u
+#define LOCAL_NODES 0x2E4u /* a byte */
+
+void rac3_front_create_local(gaddr screen) {
+    start();
+
+    const struct {
+        uint32_t offset;
+        int value;
+    } VALUES[] = {
+        {LOCAL_MODE, g_new.mode},
+        {LOCAL_NO_VEHICLES, !(has_vehicles() && g_new.vehicles)},
+        {LOCAL_TEAMS, wants_teams()},
+        {LOCAL_NAMES, g_new.names},
+        {LOCAL_STYLE, g_new.mode != FRONT_DEATHMATCH && g_new.style},
+        {LOCAL_BASES, wants_bases()},
+        {LOCAL_AMMO, g_new.ammo},
+        {LOCAL_ARMED, g_new.armed},
+        {LOCAL_BOOTS, g_new.boots},
+        {LOCAL_TIME, time_limit()},
+        {LOCAL_KILLS, g_new.kills},
+        {LOCAL_CAPTURES, g_new.captures},
+    };
+
+    for (int n = 0; n < COUNT(VALUES); n++) {
+        GREF(int32_t, screen + VALUES[n].offset) = VALUES[n].value;
+    }
+
+    for (int n = 0; n < WEAPONS; n++) {
+        GREF(uint8_t, screen + LOCAL_WEAPONS + (gaddr)n) = (uint8_t)g_new.weapons[n];
+    }
+
+    GREF(uint8_t, screen + LOCAL_NODES) = (uint8_t)wants_nodes();
+    GREF(int32_t, mp_ui_widget(screen, 0) + LOCAL_CHOICE_SELECTED) = g_new.map;
+    GREF(int32_t, mp_ui_widget(screen, 2) + LOCAL_SPINNER_VALUE) = time_limit();
+    keep();
+}
+
+void rac3_front_describe_new(openrac_front_match* match) {
+    start();
+
+    const front_rules rules = {
+        .weapons = (unsigned)weapon_bits(),
+        .vehicles = has_vehicles() && g_new.vehicles,
+        .deathmatch = g_new.mode == FRONT_DEATHMATCH,
+        .ammo = g_new.ammo,
+        .armed = g_new.armed,
+        .boots = g_new.boots,
+    };
+
+    match->minutes = time_limit();
+    rac3_front_describe_rules(match->rules, sizeof match->rules, &rules);
+}
+
 int rac3_front_create(void) {
     static gaddr listing, settings;
     const gaddr context = GREF(gaddr, LOBBY_CONTEXT);
@@ -880,6 +1034,8 @@ int rac3_front_create(void) {
     if (!made) {
         return 0;
     }
+
+    keep();
 
     if (g_new.seats == 2) {
         add_second(game);

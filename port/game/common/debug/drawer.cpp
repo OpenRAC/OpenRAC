@@ -1152,11 +1152,25 @@ float right_notch(SDL_Window* window, SDL_Rect& safe) {
 
 }  // namespace
 
-void drawer_chat_controls() {
-    g_jump_section = 3;
-    g_jump_focus = 3;
+namespace {
+
+// Glides to section `section` and gives its first row the focus.
+void jump_to(int section) {
+    g_jump_section = section;
+    g_jump_focus = section;
     g_jump_hold = 0.3f;
     s.menu_scroll.velocity = 0.0f;
+}
+
+}  // namespace
+
+void drawer_chat_controls() {
+    jump_to(3);
+}
+
+// Multiplayer is the first section after the main ones (collect_jumps).
+void drawer_multiplayer() {
+    jump_to(kMainJumps);
 }
 
 void drawer(const Shown& shown) {

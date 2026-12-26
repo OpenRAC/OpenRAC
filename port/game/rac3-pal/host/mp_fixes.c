@@ -36,9 +36,11 @@
 #include "mouse_cameras.h"
 #include "mp/game_protos.h"
 #include "mp_fairplay.h"
+#include "mp_front_local.h"
 #include "mp_hits.h"
 #include "mp_log.h"
 #include "mp_net_internal.h"
+#include "mp_ping.h"
 #include "mp_playback.h"
 #include "mp_probe.h"
 #include "mp_wide.h"
@@ -443,6 +445,21 @@ int rac3_mp_player_dead(gaddr player) {
 #define HUD_WIDGET_UPDATE 0x34u             /* the update it was given; 0 once it is removed */
 #define QUICK_SELECT_WIDGET 8u              /* local player k's quick select is widget 8 + k */
 #define MATCH_STATE RAC3_MADDR(0x00241128u) /* the maps' main loop state: 0 while playing */
+
+gaddr rac3_mp_paused_pad(int local) {
+    const int overlay = openrac_game_loaded_overlay();
+
+    /* Only a match has the heroes there. */
+    if (local < 0 || local >= LOCAL_PLAYERS || overlay < 40 || overlay > 55) {
+        return 0;
+    }
+
+    const gaddr p = OPENRAC_LDATA(39, LOCAL_HEROES) + (gaddr)local * LOCAL_HERO_SIZE;
+
+    return GREF(uint8_t, p + PLAYER_IS_LOCAL) != 0 && GREF(uint8_t, p + PLAYER_PAUSED) != 0
+               ? GREF(gaddr, p + PLAYER_PAD)
+               : 0;
+}
 
 void rac3_mp_dpad_update(void);
 
@@ -2319,6 +2336,7 @@ void mp_func_L39_0059A660(int profile, int local) {
 /* Runs the local setup's update (each frame: it gives each local player with a profile theirs),
  * with every local player without a profile until it does. */
 void mp_func_L39_006AE3D8(gaddr screen) {
+    rac3_front_local_pads_take(screen);
     rac3_mp_ui_hold_second_player(screen);
 
     /* The local setup gives the profiles again: each local player starts with none. */
@@ -2327,6 +2345,7 @@ void mp_func_L39_006AE3D8(gaddr screen) {
     }
 
     mp_func_L39_006AE3D8__game(screen);
+    rac3_front_local_pads_give();
 }
 
 /* ---- The maps' wraps ---- */

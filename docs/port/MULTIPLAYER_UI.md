@@ -1,11 +1,11 @@
 # The online menus
 
-How Up Your Arsenal's online menus are built, and how to change them: add a screen, a popup, a
-setting, a match option or a filter, and try it without a server or with two players on one
-computer.
+How the menus of Up Your Arsenal's online play and Local Play are built, and how to change them: add
+a screen, a popup, a setting, a match option or a filter, and try it without a server or with two
+players on one computer.
 
-The port draws every online screen itself, in the game's own style: the disc's fonts, menu shapes
-and map pictures, on the native 2D layer. The game's lobby (level 39) still runs, unseen, and does
+The port draws these screens itself, in the game's own style: the disc's fonts, menu shapes and map
+pictures, on the native 2D layer. The game's lobby (level 39) still runs, unseen, and does
 the online work. Its own screens, the lobby's rules and the calls we make into it are in
 [MULTIPLAYER_LOBBY.md](MULTIPLAYER_LOBBY.md); the packets are in
 [MP_PROTOCOL.md](../../port/game/rac3-pal/docs/MP_PROTOCOL.md).
@@ -100,13 +100,19 @@ lobby's own screen:
 
 | Stage | When | The menus show |
 | --- | --- | --- |
-| `STAGE_NONE` | before the login, in local play, in a match | nothing: the game's own screens |
-| `STAGE_MENU` | logged in, in no game | the screen the player opened, ONLINE PLAY first |
+| `STAGE_NONE` | before the login, in a match | nothing: the game's own screens |
+| `STAGE_MENU` | logged in, or in local play, in no game | the screen the player opened, ONLINE PLAY first; CREATE GAME in local play |
 | `STAGE_ROOM` | in a game's room | STAGING |
 | `STAGE_RESULTS` | after a match | GAME OVER |
 
 `Front::follow_stage()` changes the screen when the stage changes. No command opens STAGING: joining
 a game changes the stage, and the screen follows.
+
+**Local play** has the same CREATE GAME, STAGING and GAME OVER. `state.local` is 1 there, and a screen
+leaves out what needs a server: chat, invites, ready, cards, the host's rules. `mp_front_local.c`
+fills the room and works the game's own screens underneath. The second player keeps the game's
+buttons: Circle joins, Triangle leaves, L1/R1 change the team, L2/R2 the skin, left and right the
+profile.
 
 **Screens** are a stack. `front.open(screen)` puts one on top, `front.back()` removes it. Triangle
 that no control took calls `back()`, so a screen needs no code for it.
@@ -187,13 +193,15 @@ text narrower, then smaller, then with "...", so give every text its own area:
 
 In `mp_front_create.c`:
 
-1. Add its number to the `NEW_…` list and its value to `g_new`; set its first value in `start()`.
+1. Add its number to the `NEW_…` list and its value to `g_new`; set its first value in `KEPT` or `start()`.
 2. List it in `list_rules()`, `list_weapons()` or `list_advanced()`: `add()` with a label of ours,
    or `add_named()` with one of the game's texts, which is then in the player's language.
 3. Change it in `rac3_front_create_step()`, or `rac3_front_create_text()` for a text.
 4. Send it. An option of the game's own goes to `write_block()` (what the match reads) **and**
    `pack_options()` (what the list shows of the game). One the server checks is a host rule: see
-   the next part.
+   the next part. Local play has its own place for it: `rac3_front_create_local()`.
+5. To keep it for the next game, local or online, add its row to `KEPT`. The name, the password and
+   the players on this screen are not kept.
 
 The screen needs no change: it draws whatever is listed. Rules that depend on the map or the mode
 (`has_siege()`, `wants_nodes()`) belong in small functions that both the list and the hosting ask.
@@ -451,9 +459,11 @@ All in `port/game/rac3-pal/host/`; the NTSC-U version builds the same files.
 | `mp_front_shapes.c` | the game's menu shapes, posed |
 | `mp_front_state.c` | players, servers, games, the room, chat, the results |
 | `mp_front_create.c` | the game being made, and hosting it |
+| `mp_front_local.c` | local play: its room, its players, its commands |
 | `mp_front_records.c` | the player's record and the rankings |
 | `mp_front_settings.c` | the online settings |
 | `mp_front_drive.c` | the commands, the messages, the waits |
+| `mp_pause_hud.c` | the pause menu's way to the multiplayer settings |
 | `mp_loading.c` | a match's LOADING screen, over the game's sliding picture |
 | `mp_front_demo.c` | the made-up server |
 | `mp_ui.c` | where the lobby calls the above; with `mp_ui_*.c`, the game's own screens ([MULTIPLAYER_LOBBY.md](MULTIPLAYER_LOBBY.md#1-what-the-port-adds)) |
@@ -647,6 +657,6 @@ shape numbers in `chrome.cpp` are its disc's; both have to become the game's cho
 
 ## 11. Not done yet
 
-- **The login, the profiles and local play** are still the game's own screens.
+- **The login and the profiles** are still the game's own screens.
 - **A server's pages** have no pictures.
 - **The menus' keys** cannot be changed by the player.

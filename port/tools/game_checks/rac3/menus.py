@@ -254,7 +254,7 @@ def multiplayer_routes(boot: list[Step]) -> list[Route]:
     docs/port/MULTIPLAYER_LOBBY.md, section 7.1."""
     title, local, players, profiles, editor = 0x18, 0x15, 0x17, 0, 0x1D
     hub = 0x19
-    message, weapons, advanced = 0x0B, 0x28, 0x0D
+    message = 0x0B
 
     def page(name: str, press: str | None, screen: int, wait: int = 60, *, popup: int = -1,
              pad: int = 1, **fields: int) -> Step:
@@ -272,25 +272,29 @@ def multiplayer_routes(boot: list[Step]) -> list[Route]:
         return Step(name, press, wait, changes=bool(press), allow_empty=True, pad=pad, mp={"map": -1})
 
     entry = [*boot, page("multiplayer title", "cross", title, 450, focus=0)]
-    setup = [*entry, *move(title, 1), page("local create", "cross", local, 150, focus=0)]
-    local_join = [page("local players", "circle", players, 120, locals=1, focus=3),
-                  page("join pad two", "circle", players, pad=2, locals=2),
-                  page("pad two profile", "right", players, pad=2, locals=2),
-                  page("pad two guest", "left", players, pad=2, locals=2),
-                  page("pad two skin", "r2", players, pad=2, locals=2),
-                  page("pad two team", "r1", players, pad=2, locals=2),
-                  page("pad one skin", "l2", players, locals=2),
-                  page("pad one team", "l1", players, locals=2)]
-    options = [page("weapons", "cross", local, popup=weapons),
-               page("toggle weapon", "cross", local, popup=weapons),
-               page("next weapon", "right", local, popup=weapons),
-               page("second weapon row", "down", local, popup=weapons),
-               page("cancel weapons", "triangle", local, focus=3),
-               page("reopen weapons", "cross", local, popup=weapons),
-               page("accept weapons", "circle", local, focus=3), *move(local, 4),
-               page("advanced options", "cross", local, popup=advanced),
-               page("change option", "cross", local, popup=advanced),
-               page("back from options", "triangle", local, focus=4)]
+    # Local play shows the port's own screens (openrac_front_screen_id) over the game's.
+    create, staging, results = 4, 6, 7
+
+    def shown(name: str, press: str, front: int, wait: int = 35, **fields: int) -> Step:
+        return page(name, press, local if front == create else players, wait, front=front, **fields)
+
+    setup = [*entry, *move(title, 1), page("local create", "cross", local, 150, front=create)]
+    local_join = [shown("local players", "circle", staging, 120, locals=1),
+                  shown("join pad two", "circle", staging, 60, pad=2, locals=2),
+                  shown("pad two profile", "right", staging, 60, pad=2, locals=2),
+                  shown("pad two guest", "left", staging, 60, pad=2, locals=2),
+                  shown("pad two skin", "r2", staging, 60, pad=2, locals=2),
+                  shown("pad two team", "r1", staging, 60, pad=2, locals=2),
+                  shown("down to team and skin", "down", staging, locals=2),
+                  shown("team and skin", "cross", staging, 60, locals=2),
+                  shown("close team and skin", "triangle", staging, 60, locals=2)]
+    # Below the mode: the time limit, the kills, the teams, then the two pages.
+    options = [*[shown(f"down to {name}", "down", create) for name in ("kills", "teams", "weapons")],
+               shown("weapons", "cross", create, 60), shown("toggle weapon", "cross", create),
+               shown("back from weapons", "triangle", create, 60),
+               shown("down to advanced options", "down", create),
+               shown("advanced options", "cross", create, 60), shown("change option", "cross", create),
+               shown("back from options", "triangle", create, 60)]
     pause = [match("pause after first spawn", "start"), match("next enabled item", "down"),
              match("previous item", "up"), match("resume", "triangle"),
              match("scoreboard or tactical map", "select"), match("back to HUD", "select")]
@@ -298,12 +302,10 @@ def multiplayer_routes(boot: list[Step]) -> list[Route]:
     # reopens Create.
     quit_game = [match("pause to quit", "start"), match("select quit", "up"),
                  match("confirm quit", "cross")]
-    # func_L39_006ABC38 starts on Siege at zero minutes. Two steps on the mode
-    # and one on the time spinner give a five-minute Deathmatch.
-    timed = [*setup, *move(local, 1), page("CTF", "right", local),
-             page("Deathmatch", "right", local), *move(local, 2),
-             page("five minutes", "right", local), *local_join,
-             match("Deathmatch loaded", "cross", 900)]
+    # A new game is a Deathmatch of 20 minutes; three steps down give five.
+    timed = [*setup, shown("down to the mode", "down", create), shown("down to the time", "down", create),
+             *[shown(f"{minutes} minutes", "left", create) for minutes in (15, 10, 5)], *local_join,
+             match("Deathmatch loaded", "start", 900)]
     # A disposable direct server, empty card and the automatic LOGIN in
     # mp_standins.c. First login asks for a city, then the news. The port passes the licence page.
     # ONLINE PLAY opens the game's NETWORK STARTUP page. It lists the one configuration (the
@@ -314,34 +316,36 @@ def multiplayer_routes(boot: list[Step]) -> list[Route]:
              page("news", "cross", 2, 320),
              page("online play", "cross", hub, 150, focus=0)]
     return [
-        Route("mp-local", [*setup, page("next map", "right", local), page("previous map", "left", local),
-                           *move(local, 1), page("next mode", "right", local),
-                           page("restore mode", "left", local), *move(local, 2),
-                           page("time limit", "right", local), *move(local, 3), *options,
-                           *local_join, page("drop pad two", "triangle", players, pad=2, locals=1),
-                           page("rejoin pad two", "circle", players, pad=2, locals=2),
-                           # The game asks before it leaves the local setup: its own message box.
-                           page("leave confirmation", "triangle", players, popup=message),
-                           page("choose yes", "left", players, popup=message),
-                           page("leave player setup", "cross", local, 150)]),
+        Route("mp-local", [*setup, shown("next map", "right", create), shown("previous map", "left", create),
+                           shown("down to the mode", "down", create), shown("next mode", "right", create),
+                           shown("restore mode", "left", create), shown("down to the time", "down", create),
+                           shown("time limit", "right", create), *options,
+                           *local_join, shown("drop pad two", "triangle", staging, 60, pad=2, locals=1),
+                           shown("rejoin pad two", "circle", staging, 60, pad=2, locals=2),
+                           # The game asks before it leaves the local setup.
+                           shown("leave confirmation", "triangle", staging, 60, popup=message),
+                           shown("leave player setup", "cross", create, 150)]),
         # No picture is written while a map runs, and an untimed split match prints nothing that
         # changes under the pause menu's cursor, so these steps only prove the process runs.
-        Route("mp-split", [*setup, *local_join, match("split map", "cross", 900),
+        Route("mp-split", [*setup, *local_join, match("split map", "start", 900),
                            *[replace(s, changes=False) for s in pause],
                            match("pause second viewport", "start", pad=2),
                            match("resume second viewport", "triangle", pad=2)]),
-        Route("mp-quit", [*timed, *quit_game, page("local setup after quit", "circle", local, 900)]),
+        Route("mp-quit", [*timed, *quit_game, page("local setup after quit", "circle", local, 900, front=create)]),
         Route("mp-results", [*timed, match("live scores", "select"), match("HUD", "select"),
-                             page("timed results", None, 0x12, 5 * 60 * WAIT_TICKS + 800),
-                             # The results page has only BACK; Triangle returns to the local setup.
-                             page("back to local setup", "triangle", local, 600)],
+                             page("timed results", None, 0x12, 5 * 60 * WAIT_TICKS + 4500,
+                                  front=results),
+                             page("back to local setup", "circle", local, 600, front=create)],
               fixture="five-minute match, use --timeout 600"),
         Route("mp-pause", [*timed, match("pause player one", "start"),
                            match("last enabled item", "up"), match("quit prompt", "cross"),
                            match("cancel quit", "triangle"), match("resume", "start"),
                            match("pause again", "start"), match("next item", "down"),
                            match("options branch", "cross"), match("change setting", "right"),
-                           match("cancel setting", "triangle")],
+                           match("cancel setting", "triangle"), match("back to the match", "start"),
+                           match("pause for the settings", "start"),
+                           match("multiplayer settings", "square"),
+                           match("close the settings", "triangle")],
               fixture="review the enabled pause branches in the pictures"),
         Route("mp-profiles", [*entry, *move(title, 1, 2), page("profiles", "cross", profiles, 180),
                               page("new profile", "cross", editor, 120),

@@ -34,6 +34,7 @@
 #include "mp/game_protos.h"
 #include "mp_custom_map.h"
 #include "mp_log.h"
+#include "mp_ping.h"
 #include "mp_room.h"
 #include "mp_wide.h"
 #include "openrac/game_host.h"
@@ -474,6 +475,7 @@ int mp_func_0013CA88(int port, int slot, int data) {
     /* Once a frame, with the first player's. */
     if (port == 0) {
         rac3_local_players_say();
+        mp_pause_pads();
     }
 
     return rac3_mp_pad_read(port, slot, data);

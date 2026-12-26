@@ -13,6 +13,7 @@
 #include "mp_custom_map.h"
 #include "mp_front.h"
 #include "mp_front_live.h"
+#include "mp_front_local.h"
 #include "mp_front_parts.h"
 #include "mp_map_store.h"
 #include "mp_match.h"
@@ -867,15 +868,14 @@ static int listed_option(const game_advert* ad, int option) {
     return mp_func_L39_006CC458(option, listing);
 }
 
-/* Writes a game's rules in a few words: "All weapons, vehicles on". */
-static void describe_rules(char* out, size_t size, const game_advert* ad) {
-    static const struct {
-        int option;
+void rac3_front_describe_rules(char* out, size_t size, const front_rules* rules) {
+    const struct {
+        int on;
         const char* text;
     } EXTRAS[] = {
-        {LISTED_AMMO, ", unlimited ammo"},
-        {LISTED_ARMED, ", start armed"},
-        {LISTED_BOOTS, ", charge boots"},
+        {rules->ammo, ", unlimited ammo"},
+        {rules->armed, ", start armed"},
+        {rules->boots, ", charge boots"},
     };
 
     int weapons = 0;
@@ -883,7 +883,7 @@ static void describe_rules(char* out, size_t size, const game_advert* ad) {
     char only[32] = "";
 
     for (int n = 0; n < 8; n++) {
-        if (!listed_option(ad, LISTED_WEAPON + n)) {
+        if (rules->weapons >> n & 1u) {
             weapons++;
             last = n;
         }
@@ -898,23 +898,38 @@ static void describe_rules(char* out, size_t size, const game_advert* ad) {
         openrac_say_count(out, size, weapons, "{0} of 8 weapons", "{0} of 8 weapons", NULL);
     }
 
-    if ((ad->field3 >> 11 & 3) != FRONT_DEATHMATCH || !listed_option(ad, LISTED_NO_VEHICLES)) {
+    if (!rules->deathmatch || rules->vehicles) {
         const size_t used = strlen(out);
 
         rac3_front_copy(
-            out + used,
-            size - used,
-            openrac_say(listed_option(ad, LISTED_NO_VEHICLES) ? ", no vehicles" : ", vehicles")
+            out + used, size - used, openrac_say(rules->vehicles ? ", vehicles" : ", no vehicles")
         );
     }
 
     for (int n = 0; n < COUNT(EXTRAS); n++) {
         const size_t used = strlen(out);
 
-        if (listed_option(ad, EXTRAS[n].option)) {
+        if (EXTRAS[n].on) {
             rac3_front_copy(out + used, size - used, openrac_say(EXTRAS[n].text));
         }
     }
+}
+
+/* Writes the rules of the listed game `ad`. */
+static void describe_rules(char* out, size_t size, const game_advert* ad) {
+    front_rules rules = {
+        .vehicles = !listed_option(ad, LISTED_NO_VEHICLES),
+        .deathmatch = (ad->field3 >> 11 & 3) == FRONT_DEATHMATCH,
+        .ammo = listed_option(ad, LISTED_AMMO),
+        .armed = listed_option(ad, LISTED_ARMED),
+        .boots = listed_option(ad, LISTED_BOOTS),
+    };
+
+    for (int n = 0; n < 8; n++) {
+        rules.weapons |= listed_option(ad, LISTED_WEAPON + n) ? 0u : 1u << n;
+    }
+
+    rac3_front_describe_rules(out, size, &rules);
 }
 
 /* A listed name's characters: the city's and the rematch's numbers follow it. */
@@ -1284,6 +1299,15 @@ static int map_wait(void) {
     return mp_custom_all_ready() ? OPENRAC_FRONT_MAP_HERE : OPENRAC_FRONT_MAP_OTHERS;
 }
 
+/* The eight teams' names, in the order of func_L39_0066C7D8's table. */
+static void fill_team_names(openrac_front_match* match) {
+    static const int TEXTS[] = {0x0F1A, 0x0F1B, 0x0F1C, 0x0F1D, 0x0F20, 0x0F1F, 0x1644, 0x0F1E};
+
+    for (int team = 0; team < COUNT(match->team_names); team++) {
+        rac3_front_text(match->team_names[team], sizeof match->team_names[team], TEXTS[team]);
+    }
+}
+
 static void fill_room(openrac_front_state* state) {
     openrac_front_match* match = &state->match;
     const gaddr settings = GREF(gaddr, GAME_SETTINGS);
@@ -1353,12 +1377,7 @@ static void fill_room(openrac_front_state* state) {
         )
     );
 
-    for (int team = 0; team < COUNT(match->team_names); team++) {
-        /* The eight teams' names, in the order of func_L39_0066C7D8's table. */
-        static const int TEXTS[] = {0x0F1A, 0x0F1B, 0x0F1C, 0x0F1D, 0x0F20, 0x0F1F, 0x1644, 0x0F1E};
-
-        rac3_front_text(match->team_names[team], sizeof match->team_names[team], TEXTS[team]);
-    }
+    fill_team_names(match);
 }
 
 /* ---- The results ---- */
@@ -1811,7 +1830,7 @@ static int current_stage(void) {
     /* Between two servers the hub's login alone keeps the menus up. */
     const int logged_in = srv.login == LOGIN_READY || mp_net_hub_logged_in();
 
-    if (!lobby.connected || !logged_in || GREF(int32_t, NET_BLOCK + 0x174u) != 0) {
+    if (!lobby.connected || !logged_in || GREF(int32_t, NET_LOCAL_PLAY) != 0) {
         /* A dropped connection keeps the room's screen while it is taken up again. */
         if (!mp_reconnect().reconnecting) {
             stage = OPENRAC_FRONT_STAGE_NONE;
@@ -1874,7 +1893,40 @@ static void fill_rules(openrac_front_state* state) {
     shown->privacy = view->privacy;
 }
 
+/* Fills local play, which has no server, no talk and nobody else. */
+static void fill_local(openrac_front_state* state, int stage) {
+    memset(state, 0, sizeof *state);
+    state->stage = stage;
+    state->local = 1;
+    g_profile = NULL;
+
+    if (stage != OPENRAC_FRONT_STAGE_MENU) {
+        rac3_front_fill_local(state);
+        fill_skins(state);
+    }
+
+    fill_team_names(&state->match);
+
+    if (stage == OPENRAC_FRONT_STAGE_RESULTS) {
+        fill_results(state);
+        state->result_icons = 0;
+    }
+
+    fill_map(state);
+    rac3_front_fill_create(state);
+    rac3_front_fill_messages(state);
+    /* The launcher's invitations wait for the online menus. */
+    memset(&state->invitation, 0, sizeof state->invitation);
+}
+
 int rac3_front_live(openrac_front_state* state) {
+    const int local = rac3_front_local_stage();
+
+    if (local != OPENRAC_FRONT_STAGE_NONE) {
+        fill_local(state, local);
+        return 1;
+    }
+
     const int stage = current_stage();
 
     /* The first login at a server without a hub comes before the menus, and so do its rules. */

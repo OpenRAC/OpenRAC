@@ -17,6 +17,7 @@
 #include "mp/game_protos.h"
 #include "mp_backdrop.h"
 #include "mp_front_live.h"
+#include "mp_front_local.h"
 #include "mp_front_parts.h"
 #include "mp_menus.h"
 #include "mpui/edit.h"
@@ -536,7 +537,11 @@ static openrac_front_input read_input(void) {
     if (in->tick != g_input.tick) {
         g_input.tick = in->tick;
         g_input.by_keys = uses_keys(in) ? KEYS_LAST : g_input.by_keys - (g_input.by_keys > 0);
-        read_keys(in, editing, &out);
+
+        if (!rac3_front_local_keys_taken()) {
+            read_keys(in, editing, &out);
+        }
+
         read_pointer(in, &out);
     }
 

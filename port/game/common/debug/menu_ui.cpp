@@ -1496,6 +1496,22 @@ void set_menu(bool open) {
     }
 }
 
+void open_multiplayer_menu() {
+    // The menu that is up already stays where it is.
+    if (s.menu_open) {
+        return;
+    }
+
+    set_menu(true);
+
+    // A touch screen has one list of sections, a desktop a tab for each.
+    if (drawer_possible()) {
+        drawer_multiplayer();
+    } else {
+        s.menu_want_tab = static_cast<int>(menu::Tab::Multiplayer);
+    }
+}
+
 // The menu is out of the picture: what waited for that.
 void menu_closed() {
     s.menu_confirm_reset = false;

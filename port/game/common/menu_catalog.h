@@ -65,7 +65,6 @@ enum class Id : std::uint8_t {
     Picture,
     GameplayFov,
     Hud,
-    SplitScreen,
     RenderScale,
     Msaa,
     Anisotropy,
@@ -149,6 +148,7 @@ enum class Id : std::uint8_t {
     TouchMoveControls,
     ControlsReset,
     MultiplayerChat,
+    SplitScreen,
     // Developer
     DebugOverlay,
     MobyPicker,

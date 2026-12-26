@@ -295,6 +295,8 @@ bool draw_controls_tab(std::uint8_t where);
 void chat_panel(bool controls);
 void open_chat_controls();
 void drawer_chat_controls();
+// Moves the drawer to the Multiplayer section, once it has laid it out.
+void drawer_multiplayer();
 
 // Says whether `tab` has anything to show on `where` now.
 bool tab_shown(menu::Tab tab, std::uint8_t where);

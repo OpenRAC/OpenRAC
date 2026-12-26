@@ -59,6 +59,8 @@ void camera_pad_chord();
 // Start+Select opens the menu, taken from the game's pad (no pause, no map). Before the game's
 // read.
 void menu_pad_chord();
+// Opens the menu at its Multiplayer tab (openrac_game_multiplayer_menu).
+void open_multiplayer_menu();
 // Alt or right-click requests hidden-cursor freecam look while the window is focused.
 bool camera_debug_capturing();
 // Photo mode is on: the game is held and the player frames a picture (debug/photo_mode.cpp).

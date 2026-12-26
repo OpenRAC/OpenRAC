@@ -50,8 +50,8 @@ class MultiplayerTest(unittest.TestCase):
             self.assertIn(":1000:4", two)
             self.assertEqual([s.mp["locals"] for s in local.steps if s.press == "circle" and "locals" in s.mp],
                              [1, 2, 2])
-            self.assertEqual([s.mp["popup"] for s in local.steps if s.name in ("weapons", "advanced options")],
-                             [0x28, 0x0D])
+            # Local play shows the port's CREATE GAME (4) and STAGING (6).
+            self.assertEqual({s.mp["front"] for s in local.steps if "front" in s.mp}, {4, 6})
             for route in routes.values():
                 menus.press_spec(route)
                 if route.profile:
