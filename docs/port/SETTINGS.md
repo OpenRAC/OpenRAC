@@ -178,7 +178,8 @@ the connection closes. `game_card_visible` changes what other players can see.
 
 The game's logic counts ticks, not time: a tick is one field of the
 television it was written for. Since 2026-10-15 the port runs every disc in the
-game's own 60 Hz mode, PAL too, so both discs tick alike (`tick_rate()`,
+game's own 60 Hz mode, PAL too, so both discs tick alike, 59.94 times a second
+as an NTSC console does (`field_rate()`,
 [speedrun/TIMING.md](speedrun/TIMING.md)); the 50 Hz figures in this section and
 section 3 are from before that. What it draws is its own business:
 

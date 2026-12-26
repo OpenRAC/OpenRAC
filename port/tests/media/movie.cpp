@@ -192,7 +192,7 @@ void playback() {
 // last picture on the silence read past the sound's end, in the time the video lasts.
 void sound_shorter_than_video() {
     MoviePlayer player(Movie::open(synthetic_pss(), 2));
-    openrac::program::MovieClock clock(48000, 60);
+    openrac::program::MovieClock clock(48000, openrac::program::kNtscFields);
     std::vector<std::int16_t> buffer(clock.reserve() * 2);
     std::size_t queued = 0;
     int blanks = 0;
@@ -222,5 +222,6 @@ int main() {
     resampling();
     playback();
     sound_shorter_than_video();
+
     return openrac::test::result();
 }

@@ -17,6 +17,7 @@
 #include <cstdint>
 
 #include "openrac/guest.h"
+#include "program/field_rate.h"
 #include "program/options.h"
 #include "program/picture_lists.h"
 
@@ -84,10 +85,14 @@ extern Options g_options;
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the program's shared state, defined in main.cpp; it moves into an object with main.cpp's pass (11.4)
 extern std::chrono::steady_clock::time_point g_next_frame;
 
-// The game's ticks a second: 60, Ratchet & Clank's PAL game running in its own 60 Hz mode
+// The game's ticks in a second of its own time: 60, Ratchet & Clank's PAL game running in its own 60 Hz mode
 // (options_menu.cpp keeps it there), so its time base is a sixtieth of a second too; 50 for a disc
 // whose code has 50 Hz built in and no such mode (Going Commando's PAL, hostgen.json "tick_rate").
 int tick_rate();
+
+// The ticks in a second of real time: the console's fields, 59.94 a second for the games that count
+// 60 and 50 for the one that counts 50.
+FieldRate field_rate();
 
 // Ends the run's records: OPENRAC_REACH's file written, the functions without C that were reached
 // logged, and the frame count. main has it run at exit.

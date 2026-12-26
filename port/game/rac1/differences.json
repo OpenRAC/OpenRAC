@@ -105,7 +105,7 @@
       "name": "60 Hz on the PAL disc",
       "discs": ["pal", "pal1"],
       "original": "The PAL game runs at 50 Hz, with a 60 Hz mode in its Video options for televisions that show it; the mode also sets the game's time base.",
-      "port": "The port keeps the PAL game in its own 60 Hz mode, as choosing 60 Hz in its menu would, and leaves the row out: a PC display has no 50 Hz television mode, and every disc runs on the same time base.",
+      "port": "The port keeps the PAL game in its own 60 Hz mode, as choosing 60 Hz in its menu would, and leaves the row out: a PC display has no 50 Hz television mode, and every disc runs on the same time base, 59.94 ticks a second.",
       "refs": ["port/game/common/main.cpp", "port/game/common/options_menu.cpp"]
     },
     {

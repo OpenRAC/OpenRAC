@@ -253,12 +253,12 @@ std::chrono::steady_clock::time_point g_tick_resumed{};
 
 // The game's tick length, stretched by a mod's slow motion (time_stretch) and the overlay's
 // [debug tools] (debug_overlay.h).
-std::chrono::microseconds tick_period() {
-    auto period = std::chrono::microseconds(1000000 / tick_rate());  // a second over the rate
+std::chrono::nanoseconds tick_period() {
+    auto period = field_rate().period();
 
     // The game's own slow motion, when it asks for one.
     if (openrac_game_tick_stretch > 1.0f) {
-        period = std::chrono::microseconds(
+        period = std::chrono::nanoseconds(
             std::llround(static_cast<double>(period.count()) * openrac_game_tick_stretch)
         );
     }
@@ -266,12 +266,12 @@ std::chrono::microseconds tick_period() {
     // A mod's slow motion (openrac_api.time_stretch): the same ticks, each lasting longer.
     if (const float stretch = mods::time_stretch(); stretch > 1.0f) {
         period =
-            std::chrono::microseconds(std::llround(static_cast<double>(period.count()) * stretch));
+            std::chrono::nanoseconds(std::llround(static_cast<double>(period.count()) * stretch));
     }
 #ifdef OPENRAC_FRONTEND
     // The overlay's slow motion needs the window it lives in.
     if (g_window) {
-        period = std::chrono::microseconds(
+        period = std::chrono::nanoseconds(
             std::llround(
                 static_cast<double>(period.count()) * frontend::debug_overlay::tick_stretch()
             )
@@ -295,6 +295,10 @@ int tick_rate() {
     // The game's own rate where its code has one built in (Going Commando's PAL counts in fiftieths:
     // its 1.2x steps and 1/50 s constants); otherwise 60, a PAL game being kept in its own 60 Hz mode.
     return openrac_game.tick_rate == 50 ? 50 : 60;
+}
+
+FieldRate field_rate() {
+    return tick_rate() == 50 ? kPalFields : kNtscFields;
 }
 
 void finish() {
@@ -750,7 +754,7 @@ void log_hitch(bool hitch, std::chrono::steady_clock::time_point now) {
         const double ms = std::chrono::duration<double, std::milli>(now - hitch_from).count();
 
         // Over 1.25 ticks, 1000 ms a second over the tick rate.
-        if (ms > 1.25 * 1000.0 / tick_rate()) {
+        if (ms > 1.25 * 1000.0 / field_rate().hz()) {
             log::info("frame {}: {:.1f} ms", g_frame, ms);
         }
     }
@@ -797,7 +801,7 @@ void set_next_tick(std::chrono::steady_clock::time_point now) {
         }
     }
 
-    g_next_frame += tick_period();
+    g_next_frame += std::chrono::duration_cast<std::chrono::steady_clock::duration>(tick_period());
 }
 
 #ifdef OPENRAC_FRONTEND

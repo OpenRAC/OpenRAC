@@ -4,22 +4,30 @@ Everything a speedrunner needs to know about what the clock is doing while the
 game runs. This is the document to read before trusting any time the port
 reports.
 
-## 1. The tick: 60 a second, for every version
+## 1. The tick: 59.94 a second
 
-The port paces the game with a tick, and the tick rate is a constant:
+The port paces the game at the console's NTSC field rate, exactly 60000/1001
+(59.94) ticks a second. The game's own code calls each of those ticks 1/60 s,
+as on the console, so its own time runs 0.1 % behind real time (3.6 s an
+hour). Going Commando's PAL disc ticks 50 times a second, in both.
+
+`tick_rate()` is the game's own count, and `field_rate()`
+(`port/game/common/program/field_rate.h`) the real one:
 
 ```cpp
-// The game's ticks a second: 60 for every version. The PAL game runs in its own 60 Hz mode
-// (options_menu.cpp keeps it there), so its time base is a sixtieth of a second too.
 int tick_rate() {
-    return 60;
+    return openrac_game.tick_rate == 50 ? 50 : 60;
+}
+
+FieldRate field_rate() {
+    return tick_rate() == 50 ? kPalFields : kNtscFields;
 }
 ```
 
-— `port/game/common/main.cpp:138-142`
+(`port/game/common/program/vsync.cpp`)
 
 **This applies to the PAL disc as well as the NTSC-U disc.** A PAL PlayStation
-2 runs its game at 50 Hz; this port runs the PAL game at 60. That is not a
+2 runs its game at 50 Hz; this port runs the PAL game in its 60 Hz mode (59.94). That is not a
 rounding of the console's behaviour, it is a different time base, and it
 matters for two reasons:
 
@@ -69,7 +77,7 @@ The consequences, all of which matter:
 |---|---|
 | **A fast machine does not speed the game up.** | The tick is on the clock. A 4090 draws frames while a GTX 1080 drops them; the game ticks at the same rate on both. |
 | **A slow machine does not slow it down either.** | A tick that arrives more than a tick late has its *frame* dropped instead, at most three in a row (`port/game/common/frontend.cpp:2824-2850`). Only a machine that cannot draw one frame in four ticks (80 ms) actually slows the game, and it says so in the log. |
-| **Real time and game time agree.** | Because the tick is 1/60 s of wall clock and the game's own tick length is also 1/60 s, the two do not drift apart. A run's real time and its game time are the same number. |
+| **Game time runs 0.1 % behind real time.** | A tick is 1001/60000 s of wall clock and the game counts it as 1/60 s, as on an NTSC console: 3.6 s an hour. |
 
 ### The exception: `OPENRAC_UNCAPPED=1`
 
@@ -92,7 +100,7 @@ The picture and the game are decoupled, and the port offers four frame rates:
 
 | `frame_rate` | Frames drawn | Interpolated? | VSync |
 |---|---|---|---|
-| `original` | exactly one per tick (60/s) | no | off (the tick paces the frames) |
+| `original` | exactly one per tick (59.94/s) | no | off (the tick paces the frames) |
 | `display` | one per display refresh | yes | on → the swap waits; off → the port's clock holds the display's rate |
 | a number N (20–1000) | N per second | yes | both hold |
 | `unlimited` | as many as the machine draws | yes | on → refresh-bound; off → machine-bound |
@@ -121,9 +129,10 @@ The game keeps its own time base in memory. The `live-splits` mod reads it
 | NTSC-U | `D_0015ED7C` | 0.0166… (1/60 s) |
 
 The mod multiplies its tick count by this and sends the result to LiveSplit as
-`setgametime`. Because the port runs at 60 Hz on both discs, **game time and
-real time are the same in the port**, and a LiveSplit run using the Game Time
-timing method is measuring the same thing as one using Real Time.
+`setgametime`. The port ticks 59.94 times a second on both discs, so **game
+time is 0.1 % shorter than real time**, as on an NTSC console: a LiveSplit run
+using the Game Time timing method reads 3.6 s less an hour than one using Real
+Time.
 
 This is a genuine difference from the console. On hardware, PAL at 50 Hz has a
 game time 20 % longer than its real time; the community's rules for `rac1`
@@ -192,10 +201,10 @@ and the live moby count (`port/game/common/frontend.cpp:2280-2308`).
 
 | Question | Answer |
 |---|---|
-| What is a tick? | 1/60 s, on every disc, always |
-| Is game time the same as real time here? | Yes — the port's tick is the wall clock and the game's own time base agrees |
+| What is a tick? | 1001/60000 s (59.94 a second), which the game counts as 1/60 s; 1/50 s on Going Commando's PAL disc |
+| Is game time the same as real time here? | Almost: it runs 0.1 % behind (3.6 s an hour), as on an NTSC console |
 | Can I make the game run faster than real time? | Yes, `OPENRAC_UNCAPPED=1`, but that breaks the pause controls and changes nothing about the game's own tick count |
 | Does the port load anything during a run? | No. No disc reads, no load screens |
-| Are port times comparable to the console leaderboards? | **No.** They are faster by roughly the console's loading time, and they are at 60 Hz on PAL where the console is at 50 Hz |
+| Are port times comparable to the console leaderboards? | **No.** They are faster by roughly the console's loading time, and they are at 59.94 Hz on PAL where the console is at 50 Hz |
 | What is the right frame rate setting for a run? | `frame_rate = original` — one picture per tick, no interpolation |
 | Where does the machine-readable timing live? | `--debug-dump FILE` (JSON lines) and `OPENRAC_TRACE=FILE` (JSON lines per tick) |

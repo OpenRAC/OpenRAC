@@ -13,6 +13,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "game/common/program/field_rate.h"
+
 namespace openrac::program {
 
 // The sound kept queued on the device, in milliseconds: how long one pass of the loop may take
@@ -24,9 +26,10 @@ inline constexpr std::size_t kMovieReserveMs = 150;
 // A value of the player's loop, used by the game's thread only.
 class MovieClock {
 public:
-    // A clock for sound of `rate` frames a second and a game of `tick_rate` blanks a second.
-    MovieClock(int rate, int tick_rate)
-        : m_per_blank(static_cast<std::uint64_t>(rate / tick_rate)),
+    // A clock for sound of `rate` frames a second and `blanks` a second.
+    MovieClock(int rate, FieldRate blanks)
+        : m_rate(rate),
+          m_blank_rate(blanks),
           m_reserve(static_cast<std::size_t>(rate) * kMovieReserveMs / 1000) {}
 
     // Returns the most frames wanted() asks for.
@@ -47,7 +50,7 @@ public:
 
     // Counts a pass with no device to hear the sound on: the movie goes on by one blank.
     void silent_blank() {
-        m_heard += m_per_blank;
+        m_heard += static_cast<std::uint64_t>(m_blank_rate.samples(m_silent++, m_rate));
         m_handed = m_heard;
     }
 
@@ -59,8 +62,11 @@ public:
     // the device takes its sound in pieces) and more when the calls come slower.
     int take_blanks() {
         // The blank the sound heard falls in, counted from 1.
+        const auto second = static_cast<std::uint64_t>(m_rate * m_blank_rate.seconds);
+        const auto fields = static_cast<std::uint64_t>(m_blank_rate.fields);
+
         const std::uint64_t now =
-            std::max<std::uint64_t>(1, (m_heard + m_per_blank - 1) / m_per_blank);
+            std::max<std::uint64_t>(1, (m_heard * fields + second - 1) / second);
         const auto passed = static_cast<int>(now - m_blanks);
 
         m_blanks = now;
@@ -69,10 +75,12 @@ public:
     }
 
 private:
-    std::uint64_t m_per_blank;   // The sound frames of one blank.
+    int m_rate;                  // The sound frames of a second.
+    FieldRate m_blank_rate;      // The blanks of a second.
     std::size_t m_reserve;       // The sound frames kept queued on the device.
     std::uint64_t m_handed = 0;  // Frames handed to the device.
     std::uint64_t m_heard = 0;   // Frames the device has played.
+    std::int64_t m_silent = 0;   // The blanks silent_blank() has counted.
     std::uint64_t m_blanks = 0;  // The blanks take_blanks() has returned in all.
 };
 

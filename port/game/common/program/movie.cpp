@@ -112,9 +112,9 @@ std::unique_ptr<platform::AudioOutput> open_movie_sound() {
     return output;
 }
 
-// Waits for the next blank at the game's tick rate `rate`; the movie's loop calls it on the main
+// Waits for the next blank at the console's field rate `rate`; the movie's loop calls it on the main
 // thread.
-void pace(int rate) {
+void pace(FieldRate rate) {
     using namespace std::chrono;
     const auto now = steady_clock::now();
 
@@ -123,8 +123,7 @@ void pace(int rate) {
         g_next_frame = now;
     }
 
-    // One blank: a second (1000000 microseconds) over the tick rate.
-    g_next_frame += microseconds(1000000 / rate);
+    g_next_frame += duration_cast<steady_clock::duration>(rate.period());
     precise_wait::until(g_next_frame);
     g_frame++;
 }
@@ -166,7 +165,7 @@ struct MovieRun {
     platform::AudioOutput* output;  // The sound device, or null for a silent movie.
     std::uint32_t lsn;              // The movie's sector, for the log.
     int start_skips;                // Non-zero when Start skips the movie.
-    int rate;                       // The game's ticks a second.
+    FieldRate rate;                 // The console's blanks a second.
     MovieClock clock;               // The sound handed over and heard.
     double audio_end;               // Seconds of the movie's sound; 0 for a silent movie.
 
@@ -379,7 +378,7 @@ int play_movie(
     log_movie(lsn, *player);
     std::unique_ptr<platform::AudioOutput> output = open_movie_sound();
 
-    const int rate = tick_rate();
+    const FieldRate rate = field_rate();
     const MovieClock clock(platform::kAudioRate, rate);
 
     // The sound is two channels a frame at the output rate.

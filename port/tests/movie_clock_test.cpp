@@ -18,12 +18,15 @@
 
 namespace {
 
+using openrac::program::FieldRate;
 using openrac::program::kMovieReserveMs;
+using openrac::program::kNtscFields;
+using openrac::program::kPalFields;
 using openrac::program::MovieClock;
 
-constexpr int kRate = 48'000;       // The movies' sound rate (platform::kAudioRate).
-constexpr int kTicks = 60;          // The game's blanks a second.
-constexpr int kPerBlank = 800;      // The sound frames of one blank at those rates.
+constexpr int kRate = 48'000;                 // The movies' sound rate (platform::kAudioRate).
+constexpr double kBlanks = kNtscFields.hz();  // The console's blanks a second, 59.94.
+constexpr int kPerBlank = 800;                // The whole sound frames of one blank at those rates.
 constexpr int kDevicePiece = 1024;  // Frames a device takes at a time (SDL's default at 48 kHz).
 
 // A sound device that takes kDevicePiece frames each time that much real time has passed, and
@@ -80,7 +83,7 @@ struct Outcome {
 
 // Plays `passes` passes with the clock, each taking `pass_time`.
 Outcome play_with_clock(int passes, const PassTime& pass_time) {
-    MovieClock clock(kRate, kTicks);
+    MovieClock clock(kRate, kNtscFields);
     Device device;
     Outcome out;
 
@@ -126,12 +129,12 @@ bool in_step(const Outcome& out) {
     const double piece = static_cast<double>(kDevicePiece) / kRate;
 
     return out.missing == 0 && std::abs(out.heard - out.real) <= piece + 1e-6
-           && std::abs(out.blanks - out.heard * kTicks) <= 1.0;
+           && std::abs(out.blanks - out.heard * kBlanks) <= 1.0;
 }
 
 // At the full frame rate the sound has no gap and everything keeps step.
 void test_full_frame_rate() {
-    CHECK(in_step(play_with_clock(60 * kTicks, at_fps(60.0))));
+    CHECK(in_step(play_with_clock(3600, at_fps(kBlanks))));
 }
 
 // Below the full frame rate the old loop broke off for the time it lacked and the movie ran slow;
@@ -170,12 +173,12 @@ void test_a_hitch_past_the_reserve() {
 
     CHECK(gap > 0.0 && gap < 0.5);
     CHECK(std::abs(out.heard + gap - out.real) < 0.05);
-    CHECK(std::abs(out.blanks - out.heard * kTicks) <= 1.0);
+    CHECK(std::abs(out.blanks - out.heard * kBlanks) <= 1.0);
 }
 
 // The reserve is filled up, never over.
 void test_the_reserve() {
-    const MovieClock clock(kRate, kTicks);
+    const MovieClock clock(kRate, kNtscFields);
 
     CHECK(clock.reserve() == kRate * kMovieReserveMs / 1000);
     CHECK(clock.wanted(0) == clock.reserve());
@@ -188,22 +191,42 @@ void test_the_reserve() {
 // movie does not run faster than its pictures.
 void test_no_device() {
     // Both rates the games have.
-    for (const int ticks : {50, 60}) {
-        MovieClock clock(kRate, ticks);
+    for (const FieldRate blanks : {kPalFields, kNtscFields}) {
+        MovieClock clock(kRate, blanks);
 
-        // Two seconds of passes, each one blank.
-        for (int n = 0; n < 2 * ticks; ++n) {
+        // As many passes as come to a whole number of seconds, each one blank.
+        for (int n = 0; n < blanks.fields; ++n) {
             clock.silent_blank();
             CHECK(clock.take_blanks() == 1);
         }
 
-        CHECK(clock.heard() == 2u * kRate);
+        CHECK(clock.heard() == static_cast<std::uint64_t>(blanks.seconds * kRate));
     }
+}
+
+// NTSC's fields are 60000 in 1001 seconds, PAL's 50 in one.
+void test_the_field_rates() {
+    CHECK(kNtscFields.period().count() == 16'683'333);
+    CHECK(kPalFields.period().count() == 20'000'000);
+    CHECK(std::abs(kNtscFields.hz() - 59.94006) < 1e-5);
+
+    std::int64_t samples = 0;
+
+    // Five NTSC fields are 4004 samples at 48 kHz, each 800 or 801 of them.
+    for (int n = 0; n < 5; ++n) {
+        const std::int64_t field = kNtscFields.samples(n, kRate);
+
+        CHECK(field == 800 || field == 801);
+        samples += field;
+    }
+
+    CHECK(samples == 4004);
+    CHECK(kPalFields.samples(7, kRate) == 960);
 }
 
 // A device lost in the middle of a movie leaves the clock where it was, going on by blanks.
 void test_a_device_lost() {
-    MovieClock clock(kRate, kTicks);
+    MovieClock clock(kRate, kNtscFields);
 
     clock.played(clock.reserve(), 0);
     const std::uint64_t heard = clock.heard();
@@ -214,7 +237,7 @@ void test_a_device_lost() {
 
 // The time heard never goes back, whatever the device says it holds.
 void test_the_time_heard_never_goes_back() {
-    MovieClock clock(kRate, kTicks);
+    MovieClock clock(kRate, kNtscFields);
 
     clock.played(2000, 1000);
     CHECK(clock.heard() == 1000);
@@ -233,7 +256,9 @@ int main() {
     test_a_hitch_past_the_reserve();
     test_the_reserve();
     test_no_device();
+    test_the_field_rates();
     test_a_device_lost();
     test_the_time_heard_never_goes_back();
+
     return openrac::test::result();
 }

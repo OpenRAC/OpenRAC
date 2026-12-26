@@ -110,11 +110,12 @@ game's tick length, read from the disc's own memory
 (`D_0015EE7C` on PAL, `D_0015ED7C` on NTSC-U). It refreshes every 30 ticks
 (`openrac-mods/live-splits/src/live_splits.cpp:179-184`).
 
-Because the port runs the game at 60 Hz on both discs, game time and real time
-are the same number here — see [TIMING.md](TIMING.md) §4.
+The port ticks 59.94 times a second on both discs and the game counts each tick
+as 1/60 s, as on an NTSC console, so game time runs 0.1 % (3.6 s an hour)
+behind real time (see [TIMING.md](TIMING.md) §4).
 
-**Which timing method should LiveSplit use?** Real Time and Game Time are
-equivalent in the port. Use Game Time if you want the timer to survive a
+**Which timing method should LiveSplit use?** Real Time and Game Time
+differ by that 0.1 % only. Use Game Time if you want the timer to survive a
 pause or a reload; use Real Time if you want the simplest thing.
 
 ## 5. The LiveSplit server

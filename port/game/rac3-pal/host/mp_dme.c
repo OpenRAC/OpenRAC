@@ -2183,7 +2183,8 @@ static int dme_relay(int flags, int dest, gaddr data, int len) {
 
 /* The vblank count (0x00241704) of the network's vblank handler 0x0019BC10, which the talking flag
  * (app id 19) sends on at every 60th: the handler is installed with the voice code, which the port
- * does not start, so the count follows the host's clock at 60 a second while nothing else moves it. */
+ * does not start, so the count follows the host's clock at 59.94 a second while nothing else moves
+ * it. */
 #ifdef RAC3_PAL
 #define NET_VBLANKS 0x00241704u /* $gp - 0x68BC */
 #else
@@ -2192,11 +2193,11 @@ static int dme_relay(int flags, int dest, gaddr data, int len) {
 
 int mp_func_L39_0067CEA0(void);
 
-/* Sets the network's vblank count from the host's clock, at 60 a second, while nothing else writes
- * it. */
+/* Sets the network's vblank count from the host's clock, at 59.94 a second, while nothing else
+ * writes it. */
 static void vblank_count(void) {
     static int32_t written;
-    const int32_t now = (int32_t)((int64_t)mp_func_L39_0067CEA0() * 60 / 1000);
+    const int32_t now = (int32_t)((int64_t)mp_func_L39_0067CEA0() * 60 / 1001);
 
     /* The count is moved only if it still holds the last value written here, so a running handler
      * wins. */

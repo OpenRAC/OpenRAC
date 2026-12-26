@@ -35,6 +35,7 @@ void test_limit_from_setting_and_refresh() {
 void test_frames_between_ticks() {
     CHECK(!frames_between_ticks(60, 60));
     CHECK(!frames_between_ticks(59.94, 60));
+    CHECK(!frames_between_ticks(60, 60000.0 / 1001));
     CHECK(!frames_between_ticks(50, 50));
     CHECK(frames_between_ticks(60, 50));
     CHECK(frames_between_ticks(120, 60));

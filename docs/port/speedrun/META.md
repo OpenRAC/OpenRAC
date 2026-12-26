@@ -333,7 +333,7 @@ this game.
 | **Tricks that need 60 Hz** | The Orxon 1 Clank proxy needs it, and cannot be done at 50 Hz | Always available |
 | **Cutscene skipping** | No in-game skip. The trick is "hold L1 L2 R1 and R2 and press start" | `skip_cutscenes = 1` (default) makes Start press the game's own skip buttons; `--skip-movies` skips the movies entirely |
 | **Save states** | PCSX2 has them | **None** — see [SAVESTATES.md](SAVESTATES.md) |
-| **Frame rate** | Fixed | 60 ticks/s always; the picture is decoupled |
+| **Frame rate** | Fixed | 59.94 ticks/s, as NTSC; the picture is decoupled |
 | **Slow motion / turbo** | PCSX2: Shift-Tab and Tab | The overlay's F7/F8, down to 1/16 |
 | **Level select** | None | `--level N`, `OPENRAC_DIRECT=1`, or F1 in developer mode |
 | **Auto-splitter** | None | The `live-splits` mod |

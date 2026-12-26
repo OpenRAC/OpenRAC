@@ -113,7 +113,7 @@ Read with `std::getenv` throughout `port/`. The authoritative list is
 | Variable | Value | Meaning |
 |---|---|---|
 | **`OPENRAC_UNCAPPED`** | set | The frame loop does not wait for the next tick's time: **the game runs as fast as the machine allows.** Also forces one frame per tick and no vsync. "A measure, not a way to play." |
-| `OPENRAC_NO_BLEND` | set | One frame per tick and no vsync, whatever the frame-rate setting. The tick still waits for its 60 Hz deadline. |
+| `OPENRAC_NO_BLEND` | set | One frame per tick and no vsync, whatever the frame-rate setting. The tick still waits for its 59.94 Hz deadline. |
 | `OPENRAC_ANIM` | `0` | Draw every moby in its bind pose. |
 | `OPENRAC_SHOW_MISSING` | set | Draw textured primitives whose texture is not uploaded with a magenta placeholder. |
 | `OPENRAC_HIDE_FORMATS` | `bc`, `astc`, `astc-hdr` | Pretend the device takes none of these compressed textures. |

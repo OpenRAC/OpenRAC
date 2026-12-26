@@ -242,8 +242,11 @@ void audio_tick() {
     }
 
     // One tick's frames, two samples a frame.
-    static std::vector<std::int16_t> samples(
-        static_cast<std::size_t>(platform::kAudioRate / tick_rate()) * 2
+    static std::vector<std::int16_t> samples;
+    static std::int64_t tick = 0;
+
+    samples.resize(
+        static_cast<std::size_t>(field_rate().samples(tick++, platform::kAudioRate)) * 2
     );
     openrac_sound_render(samples.data(), samples.size() / 2);
     // OPENRAC_AUDIO_DUMP works here too: the tick's samples, as a device would have had them.

@@ -112,7 +112,7 @@ rules must be rewritten for the platform.
 | **"The run is timed from the video."** | The site's own rule. Stating it removes any argument about the timer. |
 | **"No save states, no re-recording, no frame advance."** | The site's rule, and it means the port's practice tooling is not a run tool. |
 | **"Video required; verification required."** | As on the console boards. |
-| **"The tick rate is 60 Hz; the PAL and NTSC-U discs are separate categories or a variable."** | The port runs both discs at 60 Hz, but the *discs* are different games in practice: different level scripts, different assets, different strats. The community's `Storage` variable (obsolete but still used) shows it already tracks such distinctions. |
+| **"The tick rate is 59.94 Hz; the PAL and NTSC-U discs are separate categories or a variable."** | The port runs both discs at 59.94 Hz, but the *discs* are different games in practice: different level scripts, different assets, different strats. The community's `Storage` variable (obsolete but still used) shows it already tracks such distinctions. |
 | **"The in-game timer may not be used for the hoverboard races."** | The console's races use the in-game timer, which the category rules mandate. In the port the game's tick count is exact and the mod can read it, so a race's time should be **the game's tick count**, not the game's own race timer. This needs a decision, because the in-game timer and the tick count are not the same measurement. |
 
 ### 3.3 What the port can offer a moderator that an emulator cannot
