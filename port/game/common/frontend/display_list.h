@@ -31,4 +31,8 @@ void walk_display_list(
     DecodedDisplayList& decoded
 );
 
+// Adds the strips of `recording`, a frame handed over in commands alone, and their images to
+// `decoded`, in the order of their calls.
+void take_recorded_strips(const renderer::FrameRecording& recording, DecodedDisplayList& decoded);
+
 }  // namespace openrac::frontend

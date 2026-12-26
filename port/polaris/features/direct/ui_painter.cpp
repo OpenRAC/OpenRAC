@@ -1379,7 +1379,7 @@ DirectState UiPainter::item_state(const UiItem& item, const UiImage* image) {
     s.whole = m_whole;
     s.picture = m_picture;
     s.unclipped = m_unclipped;
-    s.blend = Blend::of(BlendMode::Mix);
+    s.blend = Blend::of((item.flags & kUiItemAdd) != 0 ? BlendMode::Add : BlendMode::Mix);
     s.depth_write = false;
     s.textured = !flat;
 

@@ -51,6 +51,9 @@ public:
 
         return state;
     }
+
+    // Its meshes are strips that the host C records; it sends no list that the window reads.
+    [[nodiscard]] bool world_in_commands() const override { return true; }
 };
 
 }  // namespace

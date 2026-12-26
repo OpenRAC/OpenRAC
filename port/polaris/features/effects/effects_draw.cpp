@@ -31,6 +31,29 @@ namespace openrac::renderer {
 
 // ---- Ordered effect draws ----
 
+// The game's fog of a strip whose program applies it (EffectStrip::fogged); off for the others.
+struct EffectFog {
+    // What the shader makes F of the line by (effect.vert, fog_enable).
+    enum class Line : std::uint8_t {
+        None,
+        OverDepth,
+        OverInverseDepth
+    };
+
+    Line line = Line::None;
+    std::array<float, 4> values{};  // EffectStrip::fog
+    std::uint32_t colour = 0;       // EffectStrip::fog_colour
+
+    // The fog of `strip`.
+    static EffectFog of(const EffectStrip& strip) {
+        const Line fogged = strip.fog_inverse ? Line::OverInverseDepth : Line::OverDepth;
+
+        return {strip.fogged ? fogged : Line::None, strip.fog, strip.fog_colour};
+    }
+
+    bool operator==(const EffectFog&) const = default;
+};
+
 // A batch's state: the draws that share it are one draw.
 struct EffectRenderer::DrawState {
     EffectState material{};
@@ -38,9 +61,7 @@ struct EffectRenderer::DrawState {
     TextureHandle pair = 0;   // A pair run's second texture (texture is its first), or 0.
     std::uint32_t surface = 0;
     EffectUvMotion motion{};
-    bool fogged = false;
-    std::array<float, 4> fog{};
-    std::uint32_t fog_colour = 0;
+    EffectFog fog{};
     // The vertex colours as drawn, by m_untextured_shader.
     bool untextured = false;
     // A strip drawn with its mask (PreparedEffects::layers).
@@ -132,21 +153,24 @@ struct EffectRenderer::DrawPass {
         }
     }
 
-    // The game's fog of a strip whose program applies it (EffectStrip::fogged); none for the others.
-    void set_fog(bool fogged, const std::array<float, 4>& line, std::uint32_t colour) {
+    // Sets the fog of the draws that follow.
+    void set_fog(const EffectFog& fog) {
+        const bool fogged = fog.line != EffectFog::Line::None;
+
         // Unfogged batches need no repeated fog uniforms.
         if (!fogged && !fog_on) {
             return;
         }
 
         fog_on = fogged;
-        r.m_active_shader->set(r.m_fog_enable, fogged ? 1 : 0);
-        r.m_active_shader->set(r.m_fog_line, line[0], line[1], line[2], line[3]);
+        r.m_active_shader->set(r.m_fog_enable, static_cast<int>(fog.line));
+        r.m_active_shader
+            ->set(r.m_fog_line, fog.values[0], fog.values[1], fog.values[2], fog.values[3]);
         r.m_active_shader->set(
             r.m_fog_colour,
-            static_cast<float>(colour & 0xFF),
-            static_cast<float>((colour >> 8) & 0xFF),
-            static_cast<float>((colour >> 16) & 0xFF)
+            static_cast<float>(fog.colour & 0xFF),
+            static_cast<float>((fog.colour >> 8) & 0xFF),
+            static_cast<float>((fog.colour >> 16) & 0xFF)
         );
     }
 
@@ -338,7 +362,7 @@ struct EffectRenderer::DrawPass {
         }
 
         r.prepare_colour_reads();
-        set_fog(wanted.fogged, wanted.fog, wanted.fog_colour);
+        set_fog(wanted.fog);
     }
 
     // Adds `count` vertices from `first` to the draw, with this state; `drawable` false when the
@@ -399,7 +423,7 @@ struct EffectRenderer::DrawPass {
         r.m_draw_state.depth_write = strip.state.depth_write;
         r.m_material->bind(r.m_shader, strip.surface, input, strip.uv_motion, reads.scene);
         r.prepare_colour_reads();
-        set_fog(strip.fogged, strip.fog, strip.fog_colour);
+        set_fog(EffectFog::of(strip));
         {
             const profiling::Zone trace("Effects material draw");
             r.m_material->draw_mesh(r.m_shader, mesh, r.m_draw_state);
@@ -422,9 +446,7 @@ struct EffectRenderer::DrawPass {
         gpu::use_inputs(r.m_layer_inputs.id());
         DrawState wanted{.material = light.state, .texture = strip_texture(light)};
 
-        wanted.fogged = light.fogged;
-        wanted.fog = light.fog;
-        wanted.fog_colour = light.fog_colour;
+        wanted.fog = EffectFog::of(light);
         wanted.layers = layers;
         // The inputs start at the light's first vertex.
         add(wanted, 0, count, true);
@@ -455,7 +477,12 @@ struct EffectRenderer::DrawPass {
                                  && !strip.uv_motion.enabled && r.m_quad_shader.id()
                                  && r.m_material->plain_strips_supported()
                                  && render_opt::enabled(render_opt::Opt::EffectStripShader);
-        Shader& textured_shader = plain_strip ? r.m_quad_shader : r.m_shader;
+        // Only a test that keeps some pixels needs the shader that keeps the test.
+        const Compare compare = strip.state.alpha_test.compare;
+        const bool tested = strip.tested && !mesh && compare != Compare::Always
+                            && compare != Compare::Never && r.m_test_shader.id() != 0;
+        Shader& plain_shader = plain_strip ? r.m_quad_shader : r.m_shader;
+        Shader& textured_shader = tested ? r.m_test_shader : plain_shader;
         Shader& wanted_shader = strip.untextured ? r.m_untextured_shader : textured_shader;
 
         // Shader changes flush the current batch before switching uniforms.
@@ -464,7 +491,7 @@ struct EffectRenderer::DrawPass {
             ++strip_switches;
         }
 
-        plain_strips += plain_strip ? 1u : 0u;
+        plain_strips += plain_strip && !tested ? 1u : 0u;
 
         // Keep the original strip order around each material draw.
         if (mesh) {
@@ -479,9 +506,7 @@ struct EffectRenderer::DrawPass {
         wanted.untextured = strip.untextured;
         wanted.surface = strip.surface;
         wanted.motion = strip.uv_motion;
-        wanted.fogged = strip.fogged;
-        wanted.fog = strip.fog;
-        wanted.fog_colour = strip.fog_colour;
+        wanted.fog = EffectFog::of(strip);
         add(wanted, at, count, !strip.untextured);
         at += count;
     }

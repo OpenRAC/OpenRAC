@@ -163,16 +163,8 @@ static void draw_quad(const corner c[4], int textured, int blended) {
     item.screen_width = RAC5_SCREEN_WIDTH;
     item.screen_height = RAC5_SCREEN_HEIGHT;
     item.flags = OPENRAC_UI_SHADED | (textured ? 0u : OPENRAC_UI_FLAT)
-                 | (rac5_draw.clamp_u || rac5_draw.clamp_v ? 0u : OPENRAC_UI_REPEAT);
-
-    if (cover == COVER_ADD) {
-#ifdef OPENRAC_UI_ADD
-        item.flags |= OPENRAC_UI_ADD;
-#else
-        /* A window without it leaves these out (../../DRAWING.md). */
-        return;
-#endif
-    }
+                 | (rac5_draw.clamp_u || rac5_draw.clamp_v ? 0u : OPENRAC_UI_REPEAT)
+                 | (cover == COVER_ADD ? OPENRAC_UI_ADD : 0u);
 
     for (int i = 0; i < 4; ++i) {
         item.x[i] = c[i].x;

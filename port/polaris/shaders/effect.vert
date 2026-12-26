@@ -27,6 +27,9 @@ uniform mat4 view;
 // A fogged strip's F line (EffectStrip::fog: slope per integer unit of depth, offset, lower and
 // upper clamp), as the world programs compute F (world_common.glsl, fog_coefficient).
 uniform vec4 fog_line;
+// 2: F is fog_line's offset plus its slope over the depth, a line on the screen (EffectStrip::
+// fog_inverse). It goes out times w, as v_colour does, and direct.frag cuts it to its bounds.
+uniform int fog_enable;
 // 1: cut at the near plane (quads, as the game's quad clipper cuts). 0: cut only just in front of
 // the camera (strips): the game's strip programs keep geometry nearer than the port's near plane.
 uniform int near_cut;
@@ -74,5 +77,7 @@ void main() {
     // Between the two intensities whichever is lower: GLSL leaves clamp undefined when the lower
     // bound is above the upper one.
     float lower = min(fog_line.z, fog_line.w), upper = max(fog_line.z, fog_line.w);
-    v_fog = trunc(clamp(depth * fog_line.x + fog_line.y, lower, upper)) / 255.0;
+    v_fog = fog_enable == 2
+                ? (fog_line.y * gl_Position.w + fog_line.x) / 255.0
+                : trunc(clamp(depth * fog_line.x + fog_line.y, lower, upper)) / 255.0;
 }

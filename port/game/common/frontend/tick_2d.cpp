@@ -114,11 +114,15 @@ DecodedDisplayList decode_display_list(
             decoded.recording.serial = captured.serial;
         }
     } else if (captured.standalone) {
-        // A recording made with no anchors is drawn whole at the 2D path's start.
         // A recording made with no anchors (a frame the game hands over in commands alone): drawn
-        // in call order, at the 2D path's start.
+        // whole and in call order, at the 2D path's start.
         decoded.recording = *captured.latest;
         decoded.recording.serial = captured.serial;
+
+        // A world handed over so is its strips.
+        if (g->render.profile->world_in_commands()) {
+            take_recorded_strips(decoded.recording, decoded);
+        }
 
         // Each command splices in at offset 0, in call order.
         for (std::size_t i = 0; i < decoded.recording.commands.size(); ++i) {
@@ -382,7 +386,8 @@ void choose_repeat_frame(int level, bool debug) {
          k.length,
          k.before_world,
          g->render.frame.id() != 0,
-         level}
+         level,
+         !g->render.profile->world_in_commands()}
     );
     // A movie's tick starts from a cleared frame: the game's picture before it does not show
     // around the movie.

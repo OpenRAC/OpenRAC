@@ -55,6 +55,8 @@ typedef struct openrac_game_ui_image {
 /* The quad belongs to one view of a split screen (`view`), which may reach past the screen's sides
  * in a wider picture: it is cut to the view, and placed within it. */
 #define OPENRAC_UI_VIEW 128u
+/* The quad's colour times its alpha is added to the target, rather than mixed with it (light). */
+#define OPENRAC_UI_ADD 256u
 
 /* A quad of the 2D layer: four corners in strip order (0-1-2, 1-2-3) in the game's screen pixels,
  * from the top left of the screen the game draws its 2D in (`screen_width` x `screen_height`: 512 x

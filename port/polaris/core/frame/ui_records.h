@@ -115,5 +115,7 @@ inline constexpr std::uint32_t kUiItemMask = 64;
 // UiItem::flags: part of one view of a split screen (`view`), which may reach past the screen's
 // sides: cut to the view and placed within it.
 inline constexpr std::uint32_t kUiItemView = 128;
+// The item's colour times its alpha is added to the target.
+inline constexpr std::uint32_t kUiItemAdd = 256;
 
 }  // namespace openrac::renderer

@@ -107,9 +107,11 @@ struct StripRecord {
     bool second_layer = false;  // the second of two layers over the same vertices
     bool frame_copy = false;    // samples the picture drawn so far, no image
     bool game_cut = false;      // cut with `cut`, as the game cuts it
+    bool tested = false;        // its pixels take the material's alpha test
     std::array<float, 16> cut{};   // the matrix the game cuts with, by columns
     bool fogged = false;           // Whether `fog` applies.
     std::array<float, 4> fog{};    // slope per unit of view depth, offset, lower and upper bound
+    bool fog_inverse = false;      // `fog` is an offset and a slope over the view depth
     std::uint32_t fog_colour = 0;  // The fog colour.
 };
 

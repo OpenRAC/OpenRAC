@@ -251,6 +251,7 @@ struct ListDecoder {
     // The parent moves the strip by its position alone.
     bool previous_effect_parent_position_only = false;
     std::uint32_t surface = 0;  // The water surface the next strips draw.
+    std::uint32_t view = 0;  // The view the next strips are drawn in, plus one (EffectStrip::view).
 
     renderer::EffectUvMotion uv_motion{};  // The water surface's UV motion.
     std::array<float, 4> uv_offsets{};     // The two textures' UV offsets.
@@ -377,6 +378,8 @@ struct ListDecoder {
         strip.cut_matrix = r.cut;
         strip.frame_copy = r.frame_copy;
         strip.second_layer = r.second_layer;
+        strip.tested = r.tested;
+        strip.view = view;
         strip.surface = surface;
         strip.uv_motion = uv_motion;
         // The two layers move by offsets of their own, their waves opposite ways.
@@ -387,7 +390,13 @@ struct ListDecoder {
         // A fogged strip carries the fog as recorded.
         if (r.fogged) {
             strip.fogged = true;
-            strip.fog = {(1.0f / renderer::world::kNear) * r.fog[0], r.fog[1], r.fog[2], r.fog[3]};
+            strip.fog_inverse = r.fog_inverse;
+            // A line over the depth is per integer unit of it, as the world programs count.
+            strip.fog =
+                {(r.fog_inverse ? 1.0f : 1.0f / renderer::world::kNear) * r.fog[0],
+                 r.fog[1],
+                 r.fog[2],
+                 r.fog[3]};
             strip.fog_colour = r.fog_colour;
         }
 
@@ -643,6 +652,32 @@ struct ListDecoder {
         }
     }
 
+    // Reads the strips of the recording, and what they are drawn with, in the order of their calls.
+    // A strip recorded in a view of a split screen is that player's alone.
+    void take_strips() {
+        // The commands that place something else are the caller's.
+        for (const renderer::FrameCommand& c : recording->commands) {
+            // NOLINTNEXTLINE(clang-diagnostic-switch-enum): the other commands say nothing of a strip
+            switch (c.op) {
+                case renderer::FrameOp::ViewBegin:
+                    view = c.index + 1;
+                    break;
+                case renderer::FrameOp::ViewEnd:
+                    view = 0;
+                    break;
+                case renderer::FrameOp::EffectParent:
+                case renderer::FrameOp::WaterSurface:
+                case renderer::FrameOp::WaterMotion:
+                case renderer::FrameOp::Strip:
+                    run_command(c);
+                    break;
+                // Not a strip's.
+                default:
+                    break;
+            }
+        }
+    }
+
     // Walks the whole list into `decoded`.
     void decode() {
         place_commands();
@@ -689,6 +724,13 @@ void walk_display_list(
     ListDecoder decoder(list, recording, decoded);
 
     decoder.decode();
+}
+
+void take_recorded_strips(const renderer::FrameRecording& recording, DecodedDisplayList& decoded) {
+    const TickDisplayList none;
+    ListDecoder decoder(none, &recording, decoded);
+
+    decoder.take_strips();
 }
 
 }  // namespace openrac::frontend

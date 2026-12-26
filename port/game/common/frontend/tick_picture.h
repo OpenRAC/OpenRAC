@@ -43,6 +43,7 @@ struct TickFacts {
     std::size_t before_world = 0;  // of those, the bytes before the world
     bool has_picture = false;      // a frame has been drawn to stand or go over
     int level = -1;                // the level program loaded (-1: the boot program)
+    bool sends_lists = true;       // the game sends a 2D list with its world (world_in_commands)
 };
 
 // Decides each tick's start from it and the ticks before. A value, used by the game's thread.
@@ -59,10 +60,11 @@ public:
         // A world with no 2D list after it is a list the game has not finished: the first tick of
         // the vendor's fly-in and of a scene (no list at all), the first world tick after a fade's
         // ticks without one (the flight's take-off: only the fade's clears, before the world).
-        // Drawn, it showed the world unfaded for a frame between the fade's black.
+        // Drawn, it showed the world unfaded for a frame between the fade's black. A game that
+        // hands its world over in commands has no list to wait for.
         const bool nothing_after_world = tick.packets <= tick.before_world;
 
-        const bool unfinished = tick.has_camera && world
+        const bool unfinished = tick.sends_lists && tick.has_camera && world
                                 && (tick.packets == 0 || (nothing_after_world && !m_last_world));
 
         // Another level program loaded forgets this level's pictures: what was shown last is

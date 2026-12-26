@@ -77,6 +77,23 @@ void test_take_off_world_without_its_list_stands() {
     CHECK(pictures.choose(level_tick(kMobysOnly, 44176, kPlayBeforeWorld)) == TickPicture::Draw);
 }
 
+// A game that hands its world over in commands has no 2D list: each of its worlds is a finished
+// picture (Size Matters).
+void test_a_world_in_commands_waits_for_no_list() {
+    TickPictures pictures;
+    TickFacts tick = level_tick(kAllLayers, 0, 0);
+
+    tick.sends_lists = false;
+
+    // The first world after ticks without one, and those that follow.
+    CHECK(pictures.choose(tick) == TickPicture::Draw);
+    tick.draws = 0;
+    (void)pictures.choose(tick);
+    tick.draws = kAllLayers;
+    CHECK(pictures.choose(tick) == TickPicture::Draw);
+    CHECK(pictures.choose(tick) == TickPicture::Draw);
+}
+
 // After the pause menu closes: no world under the page menu's list stands for at most
 // kMostMenuGapTicks ticks, and a page menu's list is never drawn over the last picture.
 void test_menu_gap_stands_a_few_ticks() {
@@ -186,6 +203,7 @@ int main() {
     test_vendor_opening_keeps_the_picture();
     test_take_off_world_without_its_list_stands();
     test_menu_gap_stands_a_few_ticks();
+    test_a_world_in_commands_waits_for_no_list();
     test_outside_a_level_ticks_are_drawn();
     test_another_level_forgets_the_picture();
     test_story_card_after_a_page_menu_is_drawn();

@@ -21,14 +21,6 @@
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
 
-// A strip's fog as this game has it: base plus slope over the depth, where the window's own is a line over the depth.
-// A renderer without it draws these meshes without fog (../../DRAWING.md).
-#ifdef OPENRAC_STRIP_FOG_INVERSE
-#define RAC5_FOG_BY_DEPTH (OPENRAC_STRIP_FOG | OPENRAC_STRIP_FOG_INVERSE)
-#else
-#define RAC5_FOG_BY_DEPTH 0u
-#endif
-
 namespace {
 
 using openrac::assets::ByteView;
@@ -450,6 +442,7 @@ void hand_over(const Strip& strip) {
     out.rgba = strip.colours.data();
     out.material = strip.look.material;
     out.image = strip.look.image;
+    out.flags = OPENRAC_STRIP_ALPHA_TEST;
     out.fog_colour = strip.look.fog_colour;
     out.fog[0] = strip.look.fog_slope;
     out.fog[1] = strip.look.fog_base;
@@ -457,7 +450,9 @@ void hand_over(const Strip& strip) {
     out.fog[3] = 255.0f;
 
     if (strip.look.fog != Fog::None) {
-        out.flags |= strip.look.fog == Fog::Even ? OPENRAC_STRIP_FOG : RAC5_FOG_BY_DEPTH;
+        // This game's fog is a base plus a slope over the depth.
+        out.flags |= OPENRAC_STRIP_FOG;
+        out.flags |= strip.look.fog == Fog::Even ? 0u : OPENRAC_STRIP_FOG_INVERSE;
     }
 
     (void)openrac_frame_strip(&out);

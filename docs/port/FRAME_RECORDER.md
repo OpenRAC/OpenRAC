@@ -162,7 +162,14 @@ mobys. `EffectRenderer` draws it with the same state as a world quad
 (`OPENRAC_MATERIAL_MIPMAP` asks for a mip chain made from the image). 0 is returned (the caller draws
 the game's way) without a window, or for a count, material or image out of range.
 
-Every strip of every game is recorded where the game draws it. Each game has one or two routines that
+A frame may also come in commands alone, with no anchor and no list (Size Matters, whose profile says
+`world_in_commands`): its strips are taken in the order of their calls, and one recorded between
+`openrac_frame_view_begin` and `openrac_frame_view_end` is drawn in that view only.
+`OPENRAC_STRIP_FOG_INVERSE` is fog by an offset and a slope over the depth, worked out at every pixel.
+`OPENRAC_STRIP_ALPHA_TEST` applies a textured strip's alpha test; without it every pixel is drawn, as the
+strips of the other games are.
+
+Every strip of the first three games is recorded where the game draws it. Each game has one or two routines that
 send a strip; `rac1/host/strips.c`, `rac2/host/strips.c` and `rac3-pal/host/render.c` wrap them. What a
 strip is drawn with (texture, blend, tests, fog, view) is followed where the game sets it
 (`common/lib/strip_state.h`). `OPENRAC_STRIP_CHAIN_DEPTH` leaves the depth write to the window's

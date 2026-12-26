@@ -616,6 +616,39 @@ void test_recorded_frame() {
     }
 }
 
+// An item of light is added to what is there; the next one is mixed with it again.
+void test_added_light() {
+    TexturePool textures;
+    UiPainter painter(textures);
+    FrameRecording r;
+    UiItem light;
+
+    light.flags = kUiItemFlat | kUiItemAdd;
+    light.x[1] = light.x[3] = 64.0f;
+    light.y[2] = light.y[3] = 64.0f;
+    UiItem over = light;
+
+    over.flags = kUiItemFlat;
+    r.ui_items = {light, over};
+    FrameCommand first;
+
+    first.op = FrameOp::UiItem;
+    FrameCommand second = first;
+
+    second.index = 1;
+    r.commands = {first, second};
+    const std::vector<FrameSplice> splices{{0, 0}, {0, 1}};
+
+    painter.run(r, splices);
+    CHECK(painter.draws().size() == 2);
+
+    // The draws are read only when both are there.
+    if (painter.draws().size() == 2) {
+        CHECK(painter.draws()[0].state.blend == Blend::of(BlendMode::Add));
+        CHECK(painter.draws()[1].state.blend == Blend::of(BlendMode::Mix));
+    }
+}
+
 // A screen warp: a mask writes the target's alpha alone, then the frame kept so far goes over
 // itself by that alpha, a part of it over the whole of the target.
 void test_masked_zoom() {
@@ -1293,6 +1326,7 @@ int main() {
     test_panel_left_open();
     test_recorded_frame();
     test_masked_zoom();
+    test_added_light();
     test_recorded_screen_effect();
     test_flat_item_to_the_edges();
     test_recorded_native_hud_placement();

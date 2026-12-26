@@ -1215,16 +1215,22 @@ set_tests_properties(native_material_gpu PROPERTIES SKIP_RETURN_CODE 77 ENVIRONM
 openrac_add_test(layered_strips_gpu LIBS openrac_renderer openrac_platform)
 set_tests_properties(layered_strips_gpu PROPERTIES LABELS gpu SKIP_RETURN_CODE 77 ENVIRONMENT
   "OPENRAC_VULKAN_VALIDATION=1")
+# The strips of a game that hands its world over in commands: their fog and their alpha test.
+openrac_add_test(strip_options_gpu LIBS openrac_renderer openrac_platform)
+set_tests_properties(strip_options_gpu PROPERTIES LABELS gpu SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
 if(NOT APPLE)
   # SDL's offscreen driver needs EGL, which Windows does not have.
   set(gl_video "")
   if(WIN32)
     set(gl_video ";SDL_VIDEO_DRIVER=windows")
   endif()
-  foreach(api IN ITEMS desktop es)
-    openrac_add_test_run(layered_strips_gpu_${api} layered_strips_gpu)
-    set_tests_properties(layered_strips_gpu_${api} PROPERTIES LABELS gpu SKIP_RETURN_CODE 77
-      ENVIRONMENT "OPENRAC_GL_API=${api}${gl_video}")
+  foreach(name IN ITEMS layered_strips_gpu strip_options_gpu)
+    foreach(api IN ITEMS desktop es)
+      openrac_add_test_run(${name}_${api} ${name})
+      set_tests_properties(${name}_${api} PROPERTIES LABELS gpu SKIP_RETURN_CODE 77
+        ENVIRONMENT "OPENRAC_GL_API=${api}${gl_video}")
+    endforeach()
   endforeach()
 endif()
 # The sky's sprites drawn only by the sky's effect part (between the sky's shells).

@@ -445,6 +445,11 @@ public:
     // scenery cannot be read is something missing, not a game with no scenery yet.
     [[nodiscard]] virtual bool has_levels() const { return false; }
 
+    // Whether the game hands its world over in commands (openrac_frame_strip, openrac/frame.h) and
+    // sends no display list for the window to read: with no extracted level its strips are the
+    // whole world, and a tick with a world and no list is a finished picture (Size Matters).
+    [[nodiscard]] virtual bool world_in_commands() const { return false; }
+
     // Whether the boot program (the title and its menus) is drawn over a world of the extracted
     // levels (a title world, else level 0's), rather than as its 2D path alone: Up Your Arsenal's
     // title is a picture, and its levels have no level 0.

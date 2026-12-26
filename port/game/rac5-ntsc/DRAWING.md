@@ -1,8 +1,8 @@
 # How Size Matters draws, and how the port does
 
 As of 25 December 2026. The host C of `host/levels/` gives the levels' meshes and particles, their 2D and the
-menus', and the films, to the renderer. Pictures of it exist only from one computer,
-with changes to Polaris, the renderer, that are not here ([below](#what-the-renderer-lacks)).
+menus', and the films, to Polaris, the renderer ([below](#what-the-renderer-does-for-it)). Pictures of it exist only
+from one computer.
 
 Size Matters has an engine of its own, made for the PSP and moved to the PS2. Its levels are not the
 tfrag, tie and shrub tables of the first three games, so the renderer's level export does not fit it.
@@ -107,43 +107,44 @@ first frame (10 triangles, for a picture of another width), lines, and meshes wi
 That reader shares `rac5_mesh.h` and `rac5_shading.h` with the host C, so it checks what is drawn and with which state; the
 vertices themselves are checked [above](#what-is-ready).
 
-The pictures, drawn by Polaris (`cff10fb5a`) with the changes below: against the picture that the software model
-makes of the same view, 94.9 % of the pixels of the level are within 8 of 255 and 98.7 % within 32; characters had
+The pictures, drawn by Polaris (`cff10fb5a`) with a first form of the options below: against the picture that the
+software model makes of the same view, 94.9 % of the pixels of the level are within 8 of 255 and 98.7 % within 32; characters had
 moved between the two, and what is not drawn yet is part of the difference. Of the main menu 91.9 % and 98.2 %: the
 rest is along the edges of letters and frames, which are finer in a larger picture. Of two pictures of the title's film 92.8 % and 99.1 %: the rest is
 along edges, as the console squeezes the film's 448 lines into 320 on a 4:3 screen. Nothing was compared with a
 console, no speed was measured, and no film was looked at on a wide screen.
 
-On 24 December 2026, with Polaris merged (develop `b724f4a27`) and the same changes to it, the comparisons above gave the same
+On 24 December 2026, with Polaris merged (develop `b724f4a27`) and the same options, the comparisons above gave the same
 numbers, and 73 pictures of the level, the fight and the pause menu were byte for byte those of `cff10fb5a`. With all levels in
 the program, 72 of them still are; the other, of the flight, differs by at most 2 of 255, as no fog is asked for any more
 where the game has none.
 
 A film's picture lasts two vertical blanks, as it should: 877 pictures in the front end, 2,634 of the level's.
 
-## What the renderer lacks
+## What the renderer does for it
 
-The places where the renderer takes the first three games for granted. Each but the last was changed in a private copy
-for the pictures above:
+The first three games have an extracted level and send a display list. This one has neither: its world is the strips it
+hands over, as its profile says (`world_in_commands`, [profile.h](../common/profile.h)).
 
-| Where | What happens with Size Matters |
+| Where | What it does for Size Matters |
 |---|---|
-| `frontend/world.cpp` | without an extracted level, only the 2D renderers are added, so nothing draws strips |
-| `frontend/tick_2d.cpp`, `display_list.cpp` | a frame of commands with no display list keeps its 2D and loses its strips |
-| `frontend/tick_picture.h` | a world with no 2D list after it counts as unfinished, and the last picture is repeated |
-| `features/effects/effects_draw.cpp` | a textured strip's alpha test is not applied, only a quad's: clear parts of leaves hide what is behind |
-| the fog line of `openrac_frame_strip` | a line over the depth; this game's is `base + slope / depth`. `mesh_strips.cpp` asks for it with a flag, `OPENRAC_STRIP_FOG_INVERSE`, when [frame.h](../common/include/openrac/frame.h) has one; without it these meshes have no fog |
-| `openrac_game_ui_item` | drawn over what is there, by its alpha. This game also adds light in 2D (the flames of a ship's engines): `draw_2d.c` asks for it with a flag, `OPENRAC_UI_ADD`, when [ui_item.h](../common/include/openrac/ui_item.h) has one; without it these are left out |
-| strips and 2D | all strips are drawn under the 2D that follows the world. The models in the menus (a weapon that turns) come after the menu's own 2D, with a camera of their own; they are left out |
+| `frontend/world.cpp` | adds the renderer of the strips where a level has no scenery |
+| `frontend/tick_2d.cpp`, `display_list.cpp` | takes the strips of a frame that came in commands alone, each with the player's view it belongs to |
+| `frontend/tick_picture.h` | takes a world without a 2D list for a finished picture |
+| `OPENRAC_STRIP_ALPHA_TEST` | leaves out the clear parts of leaves, which hid what is behind them |
+| `OPENRAC_STRIP_FOG_INVERSE` | fog as `base + slope / depth` |
+| `OPENRAC_UI_ADD` | light added in 2D, for the flames of a ship's engines |
 
-One more is settled here: the game keeps its pictures in the order of the chip's memory, which
+Still missing: all strips are drawn under the 2D that follows the world. The models in the menus (a weapon that turns)
+come after the menu's own 2D, with a camera of their own; they are left out.
+
+The game keeps its pictures in the order of the chip's memory, which
 `openrac_game_ui_image` can now say (`OPENRAC_UI_SWIZZLED_PIXELS`).
 
 ## What is next
 
-1. **The renderer's changes**, as listed above.
-2. **The levels played through**, from one to the next, and a real `hostgen.json`.
-3. **Shadows and glow.**
-4. **A renderer of its own**, perhaps: a bucket that keeps the meshes on the graphics card and does the work of
+1. **The levels played through**, from one to the next, and a real `hostgen.json`.
+2. **Shadows and glow.**
+3. **A renderer of its own**, perhaps: a bucket that keeps the meshes on the graphics card and does the work of
    `rac5_shading.h` in a shader. Better for speed and for Enhanced lighting; it needs a place in the renderer's
    interface.

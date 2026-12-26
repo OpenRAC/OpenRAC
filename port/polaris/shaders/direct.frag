@@ -34,7 +34,7 @@ uniform int textured;
 uniform int tcc;              // take alpha from the texture
 uniform int tfx;              // 0 modulate, 1 decal, 2 highlight, 3 highlight2
 uniform float tex_alpha_scale;  // 1: texture alpha in the chip's units; 0.5: 0..255
-uniform int fog_enable;
+uniform int fog_enable;       // 0 off, 1 by v_fog, 2 by v_fog / v_colour_w (effect.vert)
 uniform vec3 fog_colour;      // 0..255
 uniform int alpha_test;       // 0 off, else TEST.ATST (2 LESS ... 7 NOTEQUAL)
 uniform float alpha_ref;      // TEST.AREF
@@ -195,6 +195,7 @@ vec3 layer_colour(vec3 cs) {
 
 void main() {
     vec4 c = v_colour / v_colour_w;
+    float fog = fog_enable == 2 ? clamp(v_fog / v_colour_w, 0.0, 1.0) : v_fog;
     // Active volumetric transport replaces the strip's authored fog.
     bool apply_fog = fog_enable != 0;
 #ifdef OPENRAC_EFFECT_ATMOSPHERE
@@ -280,12 +281,12 @@ void main() {
     if (apply_fog) {
 #ifdef OPENRAC_EFFECT_FOG
         if (gs_colour) {
-            // v_fog normalises the byte to 255, while the GS uses a divisor of 256.
-            c.rgb = trunc(mix(fog_colour, c.rgb, v_fog * (255.0 / 256.0)));
+            // It normalises the byte to 255, while the GS uses a divisor of 256.
+            c.rgb = trunc(mix(fog_colour, c.rgb, fog * (255.0 / 256.0)));
         } else
 #endif
         {
-            c.rgb = vec3(mix(mp_vec3(fog_colour), mp_vec3(c.rgb), mp_float(v_fog)));
+            c.rgb = vec3(mix(mp_vec3(fog_colour), mp_vec3(c.rgb), mp_float(fog)));
         }
     }
 #ifndef OPENRAC_EFFECT_FIXED

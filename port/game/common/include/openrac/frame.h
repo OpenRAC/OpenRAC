@@ -175,6 +175,11 @@ int openrac_frame_mobys(gaddr list, int count);
 #define OPENRAC_STRIP_SECOND_LAYER 16u
 /* The strip samples the picture drawn so far, its ST the place in it: `image` is not read. */
 #define OPENRAC_STRIP_FRAME_COPY 32u
+/* With OPENRAC_STRIP_FOG: F is the offset plus the slope over the view depth, both in 255ths and the
+ * depth in the game's units, cut to 0 to 255 at every pixel. The two bounds are not read. */
+#define OPENRAC_STRIP_FOG_INVERSE 64u
+/* A textured strip's pixels take its material's alpha test. Without it they are all drawn. */
+#define OPENRAC_STRIP_ALPHA_TEST 128u
 #define OPENRAC_STRIP_MOST_VERTICES 8192u
 
 /* A world effect strip (the seas, liquids and other callback meshes): `count` vertices as one
@@ -182,7 +187,8 @@ int openrac_frame_mobys(gaddr list, int count);
  * native material and the image as the game keeps it (openrac/ui_item.h; not read with
  * OPENRAC_MATERIAL_UNTEXTURED, which a fogged strip may not be). With OPENRAC_STRIP_FOG the F of
  * each vertex is the game's fog line over the view depth: slope per unit, offset, lower and upper
- * bound, towards `fog_colour` (0x00BBGGRR). No GS word anywhere; the arrays are copied by the call. */
+ * bound (another with OPENRAC_STRIP_FOG_INVERSE), towards `fog_colour` (0x00BBGGRR). No GS word
+ * anywhere; the arrays are copied by the call. */
 typedef struct openrac_frame_strip_desc {
     uint32_t count;
     const float* position; /* 3 floats per vertex */

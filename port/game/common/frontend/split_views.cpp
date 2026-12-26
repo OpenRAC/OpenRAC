@@ -13,6 +13,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -131,12 +132,28 @@ std::vector<std::pair<renderer::BucketRenderer*, bool>> switch_view_buckets(
     return kept;
 }
 
+// Returns the strips of `strips` that view `v` draws: its own and those of no view.
+std::vector<renderer::EffectStrip> strips_of_view(
+    std::span<const renderer::EffectStrip> strips, const renderer::FrameView& v
+) {
+    std::vector<renderer::EffectStrip> own;
+
+    std::ranges::copy_if(strips, std::back_inserter(own), [&v](const renderer::EffectStrip& strip) {
+        return strip.view == 0 || strip.view == v.view + 1;
+    });
+
+    return own;
+}
+
 // Draws the world of view `v` into `picture` (`size` pixels) with its camera.
 void render_view(SceneFrame& frame, const renderer::FrameView& v, renderer::FrameBuffer& picture) {
     SceneRenderState& owner = frame.owner;
     const float aspect = static_cast<float>(picture.width()) / static_cast<float>(picture.height());
     const std::vector<renderer::ScreenEffect>& effects = frame.scene.recording.screen_effects;
     renderer::FrameInput input = view_input(frame, v, aspect);
+    const std::vector<renderer::EffectStrip> strips = strips_of_view(input.strips, v);
+
+    input.strips = strips;
 
     // The view's effects run after its render: one weighed by distance reads the world's depth.
     input.keep_depth = std::any_of(

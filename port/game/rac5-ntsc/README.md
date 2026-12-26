@@ -3,14 +3,14 @@
 Size Matters' NTSC-U disc (`SCUS_976.15`), translated by [hostgen](../../tools/hostgen/README.md) from
 [games/rac5](../../../games/rac5/decomp): the boot program, the front end and the 20 levels. **Being tried, not
 finished, and built only when named**: its configuration is called `hostgen.trial.json`, so CI, the launcher and a
-build of all games do not see it. It becomes `hostgen.json` when the port's renderer draws the game.
+build of all games do not see it. It becomes `hostgen.json` when the game can be played through.
 
 | Part | State |
 |---|---|
 | boot program | every body translates, compiles and links |
 | front end, first level | run: menu, new game, Pokitaru, where the hero follows the pad |
 | the other 19 levels | run: each was started from the menu with `--level N` and played by a script for about a minute (the hero walks, jumps and strikes). None was played through, and the way from one level to the next was not tried |
-| pictures | the levels' meshes and particles, the menus, the text, the HUD and the films go to the renderer (`host/levels/`), drawn so far only with changes to the renderer that are not here. No shadows or glow. [DRAWING.md](DRAWING.md) says how, and what is missing |
+| pictures | the levels' meshes and particles, the menus, the text, the HUD and the films go to the renderer (`host/levels/`). No shadows or glow. [DRAWING.md](DRAWING.md) says how, and what is missing |
 | sound | effects play; the films are silent |
 | memory card | not tried |
 | Windows, macOS, Android | not tried: only built and run on Linux |

@@ -157,6 +157,8 @@ struct EffectStrip {
     bool fogged = false;
     std::array<float, 4> fog{};    // Slope, offset, lower and upper clamp.
     std::uint32_t fog_colour = 0;  // Display bytes, red low.
+    // F is the offset plus the slope over the depth in world units, cut to 0 to 255 at each pixel.
+    bool fog_inverse = false;
     // Drawn with the liquids, before the shrubs and the mobys: a liquid, or a strip the game sent
     // before those. Writes the depth where `state` says.
     bool before_mobys = false;
@@ -164,6 +166,10 @@ struct EffectStrip {
     bool chain_depth = false;
     bool second_layer = false;  // The second of two layers over the same vertices.
     bool untextured = false;    // No texture is sampled.
+    // The one view of a split screen it is drawn in, plus one; 0 for every view.
+    std::uint32_t view = 0;
+    // A textured strip's pixels take the alpha test of `state`; without it they are all drawn.
+    bool tested = false;
     // The strip samples a snapshot of the target taken before the pass's first such strip, its ST
     // the place in the game's picture (Up Your Arsenal's heat haze).
     bool frame_copy = false;
