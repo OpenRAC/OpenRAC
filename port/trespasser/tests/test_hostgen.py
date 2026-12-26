@@ -3196,8 +3196,8 @@ class Places(unittest.TestCase):
                 text = (out / "a.c").read_text()
                 self.assertIn("openrac_guest_call_regs(", text)
                 self.assertIn("openrac_call_in_copy(13, 0x0040DE50u, 228u, openrac_self_, 0x0040DFC0u)", text)
-                self.assertIn("(const uint64_t[8]){a0_, a1_, a3_, a4_, a7_, a8_,", text)
-                self.assertIn("(const float[8]){a2_, a5_, a6_,", text)
+                self.assertIn("(const uint64_t[8]){openrac_a0_, openrac_a1_, openrac_a3_, openrac_a4_, openrac_a7_, openrac_a8_,", text)
+                self.assertIn("(const float[8]){openrac_a2_, openrac_a5_, openrac_a6_,", text)
                 if executable:
                     self.assertIn("openrac_guest_overlay() == OPENRAC_OVERLAY_EXE ? (gaddr)0x00200000u", text)
 
@@ -4482,10 +4482,10 @@ class Places(unittest.TestCase):
                 {"relocate": [0x15F000, 0x500000]})
             text = (out / "a.c").read_text()
             self.assertIn("openrac_guest_call_regs(openrac_folded_call(", text)
-            self.assertIn("float a0_ = (float)(t); uint64_t a1_ = (uint64_t)(2130706432); "
-                          "uint64_t a2_ = (uint64_t)(2132287536);", text)
-            self.assertIn("(const uint64_t[8]){a1_, a2_, 0,", text)
-            self.assertIn("(const float[8]){a0_, 0.0f,", text)
+            self.assertIn("float openrac_a0_ = (float)(t); uint64_t openrac_a1_ = (uint64_t)(2130706432); "
+                          "uint64_t openrac_a2_ = (uint64_t)(2132287536);", text)
+            self.assertIn("(const uint64_t[8]){openrac_a1_, openrac_a2_, 0,", text)
+            self.assertIn("(const float[8]){openrac_a0_, 0.0f,", text)
             # Integers alone keep the call site's type.
             self.assertRegex(text, r"GFN\(void \(\*\)\(int\), openrac_folded_call\(")
 
@@ -4603,9 +4603,26 @@ class Places(unittest.TestCase):
                 "func_L08_002DC9A8\tlevel\t64\tfp2\t1\t08:002DC9A8\n",
                 {"relocate": [0x15F000, 0x500000]})
             text = (out / "a.c").read_text()
-            self.assertIn("return (int)(({ float fr_; float a0_ = (float)(t);", text)
+            self.assertIn("return (int)(({ float fr_; float openrac_a0_ = (float)(t);", text)
             self.assertIn("(int)openrac_guest_call_regs(openrac_folded_call(", text)
             self.assertNotIn("(void)openrac_guest_call_regs(", text)
+
+    def test_a_call_by_kind_keeps_the_games_local_of_the_same_name(self):
+        # Up Your Arsenal's func_L39_00617430 (NTSC-U) keeps a text's address in its own local a1_.
+        # The call's local for its second argument had that name too and was set from itself, so
+        # the multiplayer menu printed a text at a random address and crashed.
+        with tempfile.TemporaryDirectory() as tmp:
+            out = self.generate(Path(tmp),
+                "void func_L00_00237B70(void) {}\n"
+                "extern int tween(int, int, float) __asm__(\"func_L08_00264930\");\n"
+                "int func_L08_002DC9A8(int *p, float t) { int a1_ = p[1]; return tween(p[0], a1_, t); }\n",
+                "func_L00_00237B70\tshared\t28\tfp\t3\t00:00237B70,08:00264378,08:00264930\n"
+                "func_L08_002DC9A8\tlevel\t64\tfp2\t1\t08:002DC9A8\n",
+                {"relocate": [0x15F000, 0x500000]})
+            text = (out / "a.c").read_text()
+            self.assertIn("openrac_guest_call_regs(openrac_folded_call(", text)
+            self.assertIn("(uint64_t)(a1_);", text)
+            self.assertNotIn("uint64_t a1_ =", text)
 
     def test_the_address_of_a_folded_wrapper_is_the_one_the_code_forms(self):
         # rac1's Umbris sea classes register func_00216270 as their draw callback: the catalogue

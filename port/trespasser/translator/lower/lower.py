@@ -4141,18 +4141,19 @@ class Unit:
         if classes.count("i") > 8 or classes.count("f") > 8:
             return None
         # Each argument into a local first, in the call's order, so that calls among them (the
-        # game's random numbers) run in the order they did through the call site's type.
+        # game's random numbers) run in the order they did through the call site's type. Their names
+        # are no name of the game's C: `uint64_t a1_ = (uint64_t)(a1_);` reads itself, not its a1_.
         locals_, ints, floats = [], [], []
         for k, (a, c) in enumerate(zip(args, classes)):
             if c == "i":
                 # Pass a hook's integers as for a known doubleword parameter. In particular,
                 # lw sign-extends a 32-bit load even when the source calls it a pointer.
                 value = self._as_param(a, ctype.Base("unsigned long long")) if level_hook else self.rv(a)
-                locals_.append(f"uint64_t a{k}_ = (uint64_t)({value});")
-                ints.append(f"a{k}_")
+                locals_.append(f"uint64_t openrac_a{k}_ = (uint64_t)({value});")
+                ints.append(f"openrac_a{k}_")
             else:
-                locals_.append(f"float a{k}_ = (float)({self.rv(a)});")
-                floats.append(f"a{k}_")
+                locals_.append(f"float openrac_a{k}_ = (float)({self.rv(a)});")
+                floats.append(f"openrac_a{k}_")
         # A register the call does not set still held the caller's own argument on the console, as
         # a direct call passes it (_match_args); else 0.
         own_i = ["0" if r in self.fn.record_params else f"(uint64_t){r}" for r in self.fn.int_params]
