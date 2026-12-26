@@ -70,9 +70,7 @@ def used_names(source: Path, cfg: dict) -> set[str]:
     out: set[str] = set()
     for d in sorted(set(cfg.get("sources", ["src"]) + cfg.get("includes", ["include", "src"]))):
         root = source / d
-        if not root.is_dir():
-            continue
-        for p in root.rglob("*"):
+        for p in [root] if root.is_file() else root.rglob("*"):
             if p.suffix in (".c", ".h") and p.is_file():
                 out.update(DERIVED_NAME.findall(p.read_text(encoding="utf-8", errors="replace")))
     return out

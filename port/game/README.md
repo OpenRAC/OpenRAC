@@ -16,6 +16,10 @@ share. The build makes a program for every folder whose decompilation is present
 | [rac3-pal](rac3-pal/README.md) | Up Your Arsenal, PAL (SCES-52456); its host C and profile are both discs' | `games/rac3/decomp` | `func_0013ADA8` (the port's loader and crt0) |
 | [rac4-ntsc](rac4-ntsc/README.md) | Deadlocked, NTSC-U | `games/rac4/decomp` | not known yet |
 
+A port that is only being tried has a `hostgen.trial.json` in place of `hostgen.json`: CI, the launcher and a
+build of all games leave it out, and `python3 tools/build_port.py <id>` (CMake's `OPENRAC_TRIAL_GAMES`) builds it.
+[rac5-ntsc](rac5-ntsc/README.md) (Size Matters, NTSC-U, `games/rac5/decomp`) is one.
+
 A *release view* builds a disc from another disc's C: the same functions at the release's
 addresses, plus the release's own C where its code differs. Its tables are generated, never
 edited by hand. [rac1](rac1/README.md) and [rac2](rac2/README.md) hold what a game's discs share:
@@ -66,6 +70,7 @@ Shared code never compares a game id.
 | `symbols` | splat symbol files with named globals and functions |
 | `derived` | names the decompilation's own build derives, read from that build or the port's copy ([derived.py](../tools/hostgen/derived.py)) |
 | `places` | where each level function sits in each level |
+| `modules` | levels that are relocatable modules: where the game loads each, and the tables of their names ([hostgen](../tools/hostgen/README.md#levels-that-are-relocatable-modules-modules)) |
 | `groups` | parts of the tree that are separate programs over the same addresses (rac3's menu) |
 | `overlay_hook` | true if `host/` provides `openrac_game_loaded_overlay` |
 | `hand`, `drafts`, `overrides` | the port's C for assembly-only functions, the decompilation's own drafts, and the port's C in place of matched C ([hostgen](../tools/hostgen/README.md#a-games-configuration)) |

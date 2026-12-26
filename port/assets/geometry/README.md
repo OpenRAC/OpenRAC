@@ -33,6 +33,7 @@ module returns into GPU data.
 | `moby_animation.h` | sequences and keyframes; playback (advance, hard cut), the evaluator that builds the joint palette (with pose layers and joint modifiers the caller supplies) and the blend snapshot |
 | `moby_lighting.h` | instance rotation rows and vertex lighting as the game computes them |
 | `moby_collision.h`, `moby_shadow.h` | a class's collision primitives and mesh; its shadow proxy shapes |
+| `rac5_mesh.h`, `rac5_shading.h` | Size Matters' meshes, in `openrac::assets::rac5`: the four forms of packet as vertices; where a vertex lands and in which colour |
 | `gadget.h` | Ratchet's hand-held gadget classes (WAD streams in the core data), class textures, joint lists |
 | `lighting.h` | what the lighting passes share: the light bank, point lights, the normal table (read from the player's boot executable), the instance light registers |
 
@@ -83,6 +84,7 @@ extracted disc are not converted yet.
 | `geometry_scenery` | `tie_lighting.h`, `sky.h`, `moby.h` |
 | `geometry_moby_parts` | `moby_collision.h`, `moby_shadow.h`, `moby_lighting.h` |
 | `geometry_moby_animation` | `moby_animation.h` |
+| `geometry_rac5_mesh` | `rac5_mesh.h`, `rac5_shading.h` |
 
 ## Further reading
 

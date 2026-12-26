@@ -284,6 +284,94 @@ class Translate(unittest.TestCase):
         self.assertNotIn("int func_00100100(", self.last_generated)
         self.assertIn("int func_00100240(", self.last_generated)
 
+    def test_a_member_of_a_record_a_call_returns(self):
+        # `IsReady(p).on`: the record is a value, and so is its member (Size Matters returns a flag
+        # in a one-byte struct from helpers the compiler inlined).
+        out = self.run_program({"a.c": """
+            typedef struct { unsigned char on; } Flag;
+            static __inline__ Flag is_ready(int *p) { Flag f; f.on = *p > 3; return f; }
+            int test_main(void) {
+                int a = 4, b = 2;
+                test_print(is_ready(&a).on + 10 * is_ready(&b).on);
+                return 0;
+            }
+        """})
+        self.assertEqual(out, ["1"])
+
+    def test_a_static_helper_that_calls_a_record_by_value_function(self):
+        # The call is in a static helper of a.c: its caller is left to its assembly as well, and the
+        # helper, which game_protos.h gives no callee, is a stub nothing calls.
+        out = self.run_program({"a.c": """
+            typedef struct { int a; int b; } Pair;
+            Pair func_00100040(int x);
+            static __inline__ int larger(int x) { Pair p = func_00100040(x); return p.a > p.b ? p.a : p.b; }
+            int func_00100100(int x) { return larger(x) + 1; }
+            int test_main(void) { test_print(func_00100240(4)); return 0; }
+        """, "b.c": """
+            typedef struct { int a; int b; } Pair;
+            Pair func_00100040(int x) { Pair p; p.a = x; p.b = x + 1; return p; }
+            int func_00100240(int x) { Pair p = func_00100040(x); return p.b; }
+        """}, stubs=1)
+        self.assertEqual(out, ["5"])
+        self.assertEqual(self.last_report["unprototyped_callers"], ["func_00100100"])
+
+    def test_inline_assembly_that_loads_a_constant(self):
+        # Size Matters' directory reader marks an empty link with `li %0, -1`.
+        out = self.run_program({"a.c": """
+            int func_00100000(int x) { int r; __asm__("li %0, -1" : "=r"(r)); return r + x; }
+            int func_00100040(void) { int r; __asm__ __volatile__("li %0, 0x20" : "=r"(r)); return r; }
+            int test_main(void) { test_print(func_00100000(5)); test_print(func_00100040()); return 0; }
+        """})
+        self.assertEqual(out, ["4", "32"])
+
+    def test_a_static_with_the_name_of_a_program_function(self):
+        # Size Matters' soft-float units each hold a static isnan, and the program has the C library's.
+        out = self.run_program({"a.c": """
+            static int isnan(int *p) { return *p == 7; }
+            int func_00100000(int x) { return isnan(&x); }
+            int test_main(void) { test_print(func_00100000(7)); test_print(func_00100040(7)); return 0; }
+        """, "b.c": """
+            int isnan(int x) { return x + 100; }
+            int func_00100040(int x) { return isnan(x); }
+        """})
+        self.assertEqual(out, ["1", "107"])
+
+    def test_a_source_that_is_one_file(self):
+        # "sources" may name one file: Size Matters keeps 22 C bodies of its boot program among its levels'.
+        out = self.run_program({"boot/a.c": """
+            int func_00100000(int x);
+            int test_main(void) { test_print(func_00100000(3)); return 0; }
+        """, "levels/shared/b.c": "int func_00100000(int x) { return x * 2; }",
+            "levels/shared/c.c": "int func_00200000(int x) { return x; }"},
+            config={"sources": ["src/boot", "src/levels/shared/b.c"]})
+        self.assertEqual(out, ["6"])
+        self.assertNotIn("func_00200000", self.last_generated)
+
+    def test_a_static_helper_that_passes_a_record_under_another_name(self):
+        # Up Your Arsenal's menu frames (func_003EEA98): their static helper declares the fill routine under a
+        # name of its own, with the colours as the record they are, where the definition takes their address.
+        # That call is lowered as the definition takes it, so the caller keeps its C.
+        out = self.run_program({"a.c": """
+            typedef struct { int a, b, c, d; } Four;
+            extern void func_00100040_00100100(int x, Four colours);
+            static __inline__ void fill(Four colours, int x) { func_00100040_00100100(x, colours); }
+            void func_00100100(int x) { fill((Four){ x, x + 1, x + 2, x + 3 }, 7); }
+            int test_main(void) { func_00100100(1); return 0; }
+        """, "b.c": """
+            void func_00100040(int x, int colours) { int *p = (int *)colours; test_print(x * 100 + p[0] * 10 + p[3]); }
+        """})
+        self.assertEqual(out, ["714"])
+        self.assertEqual(self.last_report["unprototyped_callers"], [])
+
+    def test_an_initializer_of_a_union_whose_first_member_has_no_name(self):
+        out = self.run_program({"a.c": """
+            typedef union { struct { float x, y, z; }; float v[3]; } Vec3;
+            static float sum(Vec3 *p) { return p->v[0] * 100.0f + p->y * 10.0f + p->v[2]; }
+            int func_00100000(float a) { Vec3 p = {{a, 2.0f, 3.0f}}; return (int)sum(&p); }
+            int test_main(void) { test_print(func_00100000(1.0f)); return 0; }
+        """})
+        self.assertEqual(out, ["123"])
+
     def test_params_from_declarations_listed_hand_floats_on(self):
         # hostgen.json "params_from_declarations" as a list: only the functions named. Up Your
         # Arsenal's random_vector (func_L01_00443B88) is matched as (out) and calls rand_range
@@ -868,6 +956,60 @@ class Translate(unittest.TestCase):
         self.assertRegex(self.last_generated, r"int func_00100100\(gaddr a, int n, gaddr b\)")
         self.assertRegex(self.last_generated, r"int func_00100200\(Two t\)")
 
+    def test_a_small_record_is_in_a_register(self):
+        # hostgen.json "records_in_registers": Size Matters' levels pass colours and flags in a register, and return
+        # them in one. The other unit's record has the same bytes under other names; a call through an address, one
+        # that reads the bits as a number and one with a number in the record's place all reach the same function. A
+        # result of up to sixteen bytes is in two registers. The callers' unit is read before the definitions'.
+        files = {
+            "the_callee.c": """
+                typedef struct { unsigned char r, g, b, a; } Colour;
+                typedef struct { int low; short high; } Flags;
+                typedef struct { float x; } Alone;
+                Flags func_00100100(int n, Colour c) {
+                    Flags f = {0, 0};
+                    unsigned char *second = &c.g;
+                    *second += 1;
+                    f.low = c.r + c.g * 10 + n;
+                    f.high = c.a;
+                    return f;
+                }
+                int func_00100200(Alone one) { return (int)one.x; }
+                typedef struct { float now, most; } Health;
+                Health func_00100300(void) { Health h = {2.5f, 80.0f}; return h; }
+                typedef struct { int x, y, w, h; } Rect;
+                Rect func_00100400(int n) { Rect r = {1, 2, 3, 4}; r.w += n; return r; }
+            """,
+            "caller.c": """
+                typedef struct { unsigned char byte[4]; } Bytes;
+                typedef struct { int a; short b; } Two;
+                typedef struct { int bits, more; } Pair;
+                typedef struct { int a, b, c, d; } Four;
+                extern Two func_00100100(int, Bytes);
+                extern Pair func_00100300(void);
+                extern Four func_00100400(int);
+                extern long long as_number(int, unsigned int) __asm__("func_00100100");
+                int test_main(void) {
+                    Bytes c = {{1, 2, 3, 200}};
+                    Two (*through)(int, Bytes) = func_00100100;
+                    Two t = func_00100100(100, c);
+                    test_print(t.a); test_print(t.b);
+                    test_print(c.byte[1]);
+                    test_print(through(0, c).a);
+                    test_print((int)as_number(0, 0x05000102u));
+                    test_print((int)(as_number(0, 0x05000102u) >> 32));
+                    test_print(func_00100300().more == 0x42A00000);
+                    Four (*rect)(int) = func_00100400;
+                    test_print(func_00100400(10).c); test_print(rect(20).c); test_print(rect(0).d);
+                    return 0;
+                }
+            """,
+        }
+        out = self.run_program(files, config={"records_in_registers": True})
+        self.assertEqual(out, ["131", "200", "2", "31", "22", "5", "1", "13", "23", "4"])
+        self.assertRegex(self.last_generated, r"unsigned long long func_00100100\(int n, unsigned long long c_bits_\)")
+        self.assertRegex(self.last_generated, r"int func_00100200\(Alone one\)")
+
     def test_the_ports_own_c_for_functions_no_file_has(self):
         # hostgen.json "own_units": rac3's func_L03_003FFC60 is a name tables/split_places.tsv gives, and
         # func_0012FE98 one its callers only declare.
@@ -1061,6 +1203,20 @@ class Translate(unittest.TestCase):
         """}, stubs=1)
         self.assertIn("a va_list passed as a game pointer, or the other way round",
                       self.last_report["stubbed"].values())
+
+    def test_a_va_list_written_as_a_void_pointer_is_a_game_pointer(self):
+        # Newlib's print functions in Size Matters: `typedef void *va_list;`, and vsprintf declared with no label.
+        out = self.run_program({"a.c": """
+            typedef void *va_list;
+            int vsprintf(char *to, const char *format, va_list ap) { return ((int *)ap)[0] + ((int *)ap)[2]; }
+            extern long D_00200000[2];
+            int test_main(void) {
+                D_00200000[0] = 4; D_00200000[1] = 5;
+                test_print(vsprintf((char *)0, (const char *)0, (void *)D_00200000));
+                return 0;
+            }
+        """})
+        self.assertEqual(out, ["9"])
 
     def test_a_files_own_va_list_is_a_game_pointer(self):
         # rac1's vfprintf.c declares typedef char *va_list itself and walks the console's
@@ -4878,6 +5034,13 @@ class Places(unittest.TestCase):
             self.assertIn("(OPENRAC_DATA(0x00355FBFu) - 0x00003FFFu)", (out / "a.c").read_text())
 
 
+class HostNames(unittest.TestCase):
+    def test_a_symbol_with_characters_c_has_no_use_for(self):
+        # GCC 2.95's static constructors, named after their source file.
+        self.assertRegex(program_module.cname("_GLOBAL_$I$CORE_camera.cppyGcaaa"), r"^\w+$")
+        self.assertEqual(program_module.cname("_GLOBAL_$I$CORE_camera.cppyGcaaa"), program_module.cname("_GLOBAL__I_CORE_camera_cppyGcaaa"))
+
+
 class TypeStrings(unittest.TestCase):
     def test_declarators(self):
         cases = {
@@ -5461,6 +5624,22 @@ class FromAssembly(unittest.TestCase):
         config = {"asm": {**ASM_CONFIG["asm"], "result_flow": True}}
         out = self.run_asm(c, functions, symbols={"func_00100100": 0x100100}, config=config)
         self.assertEqual(out, ["3", "2"])
+
+    def test_a_root_that_only_another_programs_c_declares(self):
+        # Size Matters' level C calls LookAt, whose only form is assembly in the executable, at a place that no
+        # label of its own marks: "roots" names it, and the level's declaration must not make it a stub.
+        functions = {"func_00100100": (0x100100, """
+            addiu $4, $4, 100
+            jr $31
+            addiu $2, $4, 5
+        """)}
+        c = """
+            extern int func_00100104(int x);
+            int test_main(void) { test_print(func_00100104(4)); return 0; }
+        """
+        out = self.run_asm(c, functions, symbols={"func_00100104": 0x100104},
+                           config={**ASM_CONFIG, "roots": ["func_00100104"]})
+        self.assertEqual(out, ["9"])
 
     def test_relay_results_a_relay_of_a_float_returns_it(self):
         # asm.relay_results: a function declared nowhere that only calls another, writing neither
@@ -7649,15 +7828,15 @@ class PortHeaders(unittest.TestCase):
     """hostgen.json "headers": the port's own copy of a decompilation header, found first (Up Your
     Arsenal's include/vu0.h, whose "=j" asm Clang refuses)."""
 
-    def run_hostgen(self, headers: bool) -> tuple[int, str]:
+    def run_hostgen(self, headers: bool, folder: str = "include") -> tuple[int, str]:
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             src = tmp / "game"
             (src / "include").mkdir(parents=True)
             (src / "include" / "common.h").write_text(COMMON_H)
-            (src / "include" / "vu0.h").write_text(
-                'static __inline__ float fabs_asm(float x) { float r; __asm__("abs.s %0, %1" : "=j"(r) : "j"(x)); return r; }\n')
             (src / "src").mkdir()
+            (src / folder / "vu0.h").write_text(
+                'static __inline__ float fabs_asm(float x) { float r; __asm__("abs.s %0, %1" : "=j"(r) : "j"(x)); return r; }\n')
             (src / "src" / "a.c").write_text('#include "common.h"\n#include "vu0.h"\n'
                                               'float func_A(float x) { return fabs_asm(x); }\n')
             cfg = {"name": "test", "sources": ["src"], "includes": ["include", "src"],
@@ -7679,6 +7858,12 @@ class PortHeaders(unittest.TestCase):
         rc, text = self.run_hostgen(True)
         self.assertEqual(rc, 0)
         self.assertIn("func_A", text)
+        self.assertNotIn("openrac_hostgen_asm", text)
+
+    def test_a_header_beside_the_source_is_replaced_too(self):
+        # A quoted #include looks there before any -I folder (Size Matters' ee_boot_helpers.h).
+        rc, text = self.run_hostgen(True, "src")
+        self.assertEqual(rc, 0)
         self.assertNotIn("openrac_hostgen_asm", text)
 
     def test_without_it_the_unit_cannot_be_read(self):

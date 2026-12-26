@@ -101,9 +101,9 @@ These come on top of [CONTRIBUTING.md](../../CONTRIBUTING.md).
 |---|---|
 | [README.md](../../games/rac5/decomp/README.md), [CONTRIBUTING.md](../../games/rac5/decomp/CONTRIBUTING.md), [AGENTS.md](../../games/rac5/decomp/AGENTS.md) | The project, what is established, how to contribute and check work |
 | [LEGAL.md](../../games/rac5/decomp/LEGAL.md) | What may be committed, allowed sources |
-| [docs/ROADMAP.md](../../games/rac5/decomp/docs/ROADMAP.md) | The gates still open |
-| [docs/REL-FORMAT.md](../../games/rac5/decomp/docs/REL-FORMAT.md), [docs/BOOT-SYMBOLS.md](../../games/rac5/decomp/docs/BOOT-SYMBOLS.md) | The SNR2 level modules; the boot's named symbols |
-| [docs/BOOT-TRIAL-GATE.md](../../games/rac5/decomp/docs/BOOT-TRIAL-GATE.md), [docs/BOOT-MATCH-SCOPE.md](../../games/rac5/decomp/docs/BOOT-MATCH-SCOPE.md) | How a function is accepted, and what a boot match covers |
+| [docs/README.md](../../games/rac5/decomp/docs/README.md), [roadmap.md](../../games/rac5/decomp/docs/contributing/roadmap.md) | All its documents; what is still open |
+| [rel-format.md](../../games/rac5/decomp/docs/build/rel-format.md), [relocated-image.md](../../games/rac5/decomp/docs/build/relocated-image.md), [boot-symbols.md](../../games/rac5/decomp/docs/build/boot-symbols.md) | The SNR2 level modules and how they are loaded; the boot's named symbols |
+| [boot-trial-gate.md](../../games/rac5/decomp/docs/gates/boot-trial-gate.md), [boot-match-scope.md](../../games/rac5/decomp/docs/gates/boot-match-scope.md), [level-c-witness.md](../../games/rac5/decomp/docs/gates/level-c-witness.md) | How a function is accepted, and what a match covers |
 
 ### Ratchet & Clank: Secret Agent Clank ([games/rac6/decomp](../../games/rac6/decomp))
 

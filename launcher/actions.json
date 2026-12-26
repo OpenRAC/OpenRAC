@@ -5063,7 +5063,7 @@
         "area": "port",
         "state": "planned",
         "docs": "port/game/README.md",
-        "todo": "There is no qualified compiler or game-wide decompilation yet (games/rac5/README.md); the port comes after."
+        "todo": "The port is being tried and is not playable yet (port/game/rac5-ntsc/README.md)."
       }
     ],
     "rac5/pal": [
@@ -5128,7 +5128,7 @@
         "area": "port",
         "state": "planned",
         "docs": "port/game/README.md",
-        "todo": "There is no qualified compiler or game-wide decompilation yet (games/rac5/README.md); the port comes after."
+        "todo": "The port is being tried with the NTSC-U disc and is not playable yet (port/game/rac5-ntsc/README.md)."
       }
     ],
     "rac6/ntsc": [

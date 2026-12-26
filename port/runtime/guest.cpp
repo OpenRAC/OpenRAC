@@ -320,6 +320,43 @@ struct FunctionTable {
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): guest.h's C API
 FunctionTable g_functions;
 
+// Where what the functions of several relocatable modules use is in each (openrac_guest_set_module_places). Set when the
+// functions are registered and only read after that, by the game's thread.
+struct ModulePlaces {
+    // Each module's row of the table, by its overlay number; the places are the generated code's.
+    std::unordered_map<int, openrac_module_places> rows;
+    // Each place's entry in its module's row, for OPENRAC_LDATA and OPENRAC_LCODE.
+    std::unordered_map<std::uint64_t, std::uint32_t> entries;
+};
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): guest.h's C API
+ModulePlaces g_modules;
+
+// Returns the key of `address` in module `overlay` in ModulePlaces::entries.
+std::uint64_t place_key(int overlay, gaddr address) {
+    return static_cast<std::uint64_t>(static_cast<std::uint32_t>(overlay)) << 32 | address;
+}
+
+// Returns where module `loaded` has what is at `address` in module `from`.
+gaddr module_place(int from, gaddr address, int loaded) {
+    const auto row = g_modules.rows.find(loaded);
+
+    // In its own module, and with none loaded, an address is the place itself.
+    if (loaded == from || row == g_modules.rows.end()) {
+        return address;
+    }
+
+    const auto entry = g_modules.entries.find(place_key(from, address));
+    const gaddr place = entry != g_modules.entries.end() ? row->second.places[entry->second] : 0;
+
+    // The port's own C asks only for what every module that runs it has.
+    if (place == 0) {
+        fatalf("module {} has nothing for {:#010x} of module {}", loaded, address, from);
+    }
+
+    return place;
+}
+
 // Returns true when OPENRAC_STRICT asks for an unknown code address to stop the port.
 bool strict() {
     return openrac::env::flag(openrac::env::Var::Strict);
@@ -1187,8 +1224,38 @@ void openrac_guest_register(int overlay, const openrac_fn_entry* entries, size_t
     }
 }
 
+void openrac_guest_set_module_places(
+    const openrac_module_places* rows, size_t modules, size_t count
+) {
+    g_modules = {};
+
+    // Each module's row, and where each of its places is in it.
+    for (size_t m = 0; m < modules; m++) {
+        g_modules.rows[rows[m].overlay] = rows[m];
+
+        for (size_t i = 0; i < count; i++) {
+            // 0: the module does not have it. Of two entries for one place, the first.
+            if (rows[m].places[i] != 0) {
+                g_modules.entries.emplace(
+                    place_key(rows[m].overlay, rows[m].places[i]), static_cast<std::uint32_t>(i)
+                );
+            }
+        }
+    }
+
+    // A row to read before the first module is loaded.
+    openrac_module_row = modules != 0 ? rows[0].places : nullptr;
+}
+
+gaddr openrac_guest_module_base(int overlay) {
+    const auto row = g_modules.rows.find(overlay);
+
+    return row != g_modules.rows.end() ? row->second.base : 0;
+}
+
 void openrac_guest_unregister_all(void) {
     forget_answers();
+    g_modules = {};
     g_functions.exe.clear();
     g_functions.overlays.clear();
     g_functions.ambiguous.clear();
@@ -1268,6 +1335,12 @@ uint64_t openrac_guest_call_regs(
 
 void openrac_guest_set_overlay(int overlay) {
     g_functions.overlay = overlay;
+
+    // What the functions that several modules have look up is this module's from here on. The executable's own code
+    // looks nothing up, so with no module loaded the last row stays.
+    if (const auto row = g_modules.rows.find(overlay); row != g_modules.rows.end()) {
+        openrac_module_row = row->second.places;
+    }
 }
 
 int openrac_guest_overlay(void) {
@@ -3675,6 +3748,11 @@ void openrac_guest_add_level_program(int level, gaddr base, const uint8_t* bytes
 gaddr openrac_relocate_level_data(int from, gaddr address) {
     const int overlay = current_overlay();
 
+    // Relocatable modules: the table has the place.
+    if (!g_modules.rows.empty()) {
+        return module_place(from, address, overlay);
+    }
+
     // A level's own data, or an address outside the level programs' range, stays as it is.
     if (overlay == from
         || address - g_relocation.level_low >= g_relocation.level_high - g_relocation.level_low) {
@@ -3689,6 +3767,7 @@ gaddr openrac_relocate_level_data(int from, gaddr address) {
     });
 }
 
+const gaddr* openrac_module_row = nullptr;
 gaddr openrac_guest_last_entry = 0;
 uint64_t openrac_guest_hi_args[4] = {0, 0, 0, 0};
 int openrac_guest_hi_pending = 0;
@@ -4411,6 +4490,11 @@ gaddr openrac_relocate_code(gaddr address) {
 }
 
 gaddr openrac_relocate_level_code(int from, gaddr address) {
+    // Relocatable modules: the table has the place.
+    if (!g_modules.rows.empty()) {
+        return module_place(from, address, current_overlay());
+    }
+
     thread_local AnswerCache<int, int, gaddr> answers;
 
     return answers.remember({current_overlay(), from, address}, [&] {

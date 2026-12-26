@@ -11,6 +11,8 @@
 # C of its own in host/. Every such game whose decompilation is present is
 # built; OPENRAC_<ID>_SOURCE (OPENRAC_RAC1_PAL_SOURCE, ...) points one at
 # another copy of its decompilation (your own checkout, further along).
+# A port that is only being tried has a hostgen.trial.json instead: nothing
+# builds it but a folder that names it in OPENRAC_TRIAL_GAMES.
 #
 # The decompilations are only read: hostgen works on copies in the build tree.
 
@@ -43,6 +45,8 @@ set(OPENRAC_HOSTGEN  "${CMAKE_CURRENT_LIST_DIR}/../tools/hostgen/hostgen.py")
 set(OPENRAC_PARITY   "${CMAKE_CURRENT_LIST_DIR}/../tools/versionmap/parity.py")
 set(OPENRAC_GAME_DIR "${CMAKE_CURRENT_LIST_DIR}/../game")
 set(OPENRAC_REPO_DIR "${CMAKE_CURRENT_LIST_DIR}/../..")
+
+set(OPENRAC_TRIAL_GAMES "" CACHE STRING "Games to build as well whose port is being tried (port/game/<id>/hostgen.trial.json)")
 
 # How the games' C is compiled: as the console's C expects (wrapping integers,
 # signed char, no type-based aliasing, no fused multiply-add).
@@ -263,6 +267,14 @@ function(openrac_add_game config)
         list(APPEND inputs "${game_source}/${alias_table}")
       endif()
     endforeach()
+  endif()
+  # The bodies of relocatable modules ("modules", hostgen's modules.py): the decompilation's tables of them, its
+  # C++ sources, and the port's tables of their names.
+  string(JSON module_names ERROR_VARIABLE no_modules GET "${json}" modules names)
+  if(NOT no_modules)
+    file(GLOB_RECURSE module_inputs CONFIGURE_DEPENDS "${game_source}/src/*.cc" "${config_dir}/${module_names}/*.tsv")
+    list(APPEND inputs ${module_inputs} "${game_source}/config/levels/bodies.tsv"
+         "${game_source}/config/levels/code_intervals.tsv" "${game_source}/config/boot/symbols.tsv")
   endif()
   string(JSON places ERROR_VARIABLE no_places GET "${json}" places)
   if(NOT no_places AND EXISTS "${game_source}/${places}")
@@ -496,6 +508,14 @@ function(openrac_add_game config)
 
   # The game: generated C, and the game's own host C if it has any.
   file(GLOB host CONFIGURE_DEPENDS "${config_dir}/host/*.c")
+  # Host C over functions of the program's modules (hostgen.json "modules": Size Matters' drawing), and the
+  # C++ that it calls.
+  set(level_host_cpp "")
+  if(NOT no_modules)
+    file(GLOB level_host CONFIGURE_DEPENDS "${config_dir}/host/levels/*.c")
+    file(GLOB level_host_cpp CONFIGURE_DEPENDS "${config_dir}/host/levels/*.cpp")
+    list(APPEND host ${level_host})
+  endif()
   # The host C as written, for the check that each fix it reads is listed for this disc.
   set(fix_readers ${host})
   # Host C one game shares between its versions ("host_shared": directories relative to the game's,
@@ -546,6 +566,11 @@ function(openrac_add_game config)
   target_include_directories(openrac_${target_id}_game PRIVATE "${config_dir}/host" ${shared_includes}
                              "${PROJECT_SOURCE_DIR}/../sdk/include")
   target_link_libraries(openrac_${target_id}_game PUBLIC openrac_game_common)
+  if(level_host_cpp)
+    add_library(openrac_${target_id}_host_cpp STATIC ${level_host_cpp})
+    target_link_libraries(openrac_${target_id}_host_cpp PRIVATE openrac_game_common openrac_assets_geometry)
+    target_link_libraries(openrac_${target_id}_game PUBLIC openrac_${target_id}_host_cpp)
+  endif()
   # The PAL host and the NTSC release generated from it both carry the server wire.
   if(host MATCHES "(^|/|;)mp_net[.]c(;|$)")
     target_link_libraries(openrac_${target_id}_game PUBLIC openrac_transport)
@@ -897,9 +922,12 @@ function(openrac_touch_files out)
   set(${out} "${c}" PARENT_SCOPE)
 endfunction()
 
-# Every game in port/game/ (the directories with a hostgen.json).
+# Every game in port/game/ (the directories with a hostgen.json), and the ones OPENRAC_TRIAL_GAMES names.
 function(openrac_add_games)
   file(GLOB configs CONFIGURE_DEPENDS "${OPENRAC_GAME_DIR}/*/hostgen.json")
+  foreach(game IN LISTS OPENRAC_TRIAL_GAMES)
+    list(APPEND configs "${OPENRAC_GAME_DIR}/${game}/hostgen.trial.json")
+  endforeach()
   foreach(config IN LISTS configs)
     if(OPENRAC_IOS AND NOT config MATCHES "/${OPENRAC_IOS_GAME}/hostgen.json$")
       continue()

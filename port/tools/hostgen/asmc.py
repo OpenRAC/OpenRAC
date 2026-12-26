@@ -65,6 +65,7 @@ import asmext
 import ctype
 import resident
 import level_variants
+import modules
 import retail
 from lower import FnReport, Unit, UnitReport, Unsupported, _Fn, hexaddr, LEVEL_NAME
 from program import Function, Program, Signature, call_copy as program_call_copy, call_copy_expr, canon, cname, inherit_results, prototype
@@ -2747,6 +2748,10 @@ def retail_source(a: dict, program: Program, base: Path) -> "retail.Retail | Non
         found = retail.Retail.from_image(image, low)
     elif exe is not None and exe.is_file():
         found = retail.Retail.from_files(exe, dump if dump is not None and dump.is_dir() else None, low)
+    # The program's relocatable modules (modules.py), at the addresses the game gives them.
+    if found is not None and a.get("modules"):
+        found.levels.update(modules.retail_parts(a["modules"], image=image if image is not None and image.is_file() else None,
+                                                 folder=exe.parent if exe is not None else None))
     # "programs": {NAME: OVERLAY}, the disc's other programs read as hostgen's overlays (Up Your
     # Arsenal's frontbin, the "groups" overlay its src/frontbin is).
     if found is not None:

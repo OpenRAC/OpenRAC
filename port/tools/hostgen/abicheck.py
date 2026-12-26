@@ -410,7 +410,7 @@ def check_host(host: Path, protos: dict[str, tuple[str, list[str]]]) -> list[str
     func_0027F640 as (float, float, float, int, ...) for (float, float, u64, gaddr, int, float, ...):
     the title's menus read their text through the colour, 0.10.1)."""
     problems = []
-    for path in sorted(host.glob("*.c")):
+    for path in sorted(host.rglob("*.c")):
         text = re.sub(r"/\*.*?\*/|//[^\n]*", lambda c: "\n" * c.group(0).count("\n"),
                       path.read_text(errors="replace"), flags=re.S)
         for m in HOST_DECL.finditer(text):

@@ -331,7 +331,8 @@ def elf_parts(b: bytes) -> list[Part]:
             name = b[stro + nm:b.index(b"\0", stro + nm)].decode(errors="replace")
             # Loaded (SHF_ALLOC), with contents (not NOBITS); the VU microcode is not EE code.
             if ad and sz and ty != 8 and fl & 2 and name != ".vutext":
-                out.append(Part(name, ad, b[of:of + sz], bool(fl & 4)))
+                # SN's linker marks .data executable as well: a name of its own says it is data.
+                out.append(Part(name, ad, b[of:of + sz], bool(fl & 4) and name != ".data"))
     if not out:
         phoff, = struct.unpack_from("<I", b, 0x1C)
         for i in range(struct.unpack_from("<H", b, 0x2C)[0]):

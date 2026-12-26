@@ -64,7 +64,9 @@ def set_name_prefix(prefix: str) -> None:
 def cname(symbol: str) -> str:
     """The host C name of a game function. Names the game shares with the C
     library or the host's own program (memcpy, sprintf, main, _start) get a
-    prefix; func_ names stay as they are (after hostgen.json's "prefix", if any)."""
+    prefix; func_ names stay as they are (after hostgen.json's "prefix", if any).
+    A C++ symbol's "$" and "." (`_GLOBAL_$I$CORE_camera.cppyGcaaa`) become "_"."""
+    symbol = re.sub(r"[^0-9A-Za-z_]", "_", symbol)
     if symbol.startswith("func_"):
         return NAME_PREFIX + symbol
     return f"{NAME_PREFIX}game_{symbol}"
@@ -121,6 +123,7 @@ class Function:
     # the EE's save area of argument doublewords, which its callers fill on the host (lower.py)
     arg_area: bool = False
     calls: tuple = ()           # the functions its definition calls by name (direct_calls)
+    helper_calls: tuple = ()    # those that only its unit's static helpers call for it (calls_with_helpers)
     # the names its definition uses that only the decompilation's build values (derived.DERIVED_NAME: a matched
     # function's `ref_L00_003ABEC0_00`), called, taken or read, its unit's static helpers' included (derived_uses)
     derived: tuple = ()
@@ -131,6 +134,9 @@ class Function:
     vu0_via: tuple = ()
     # the parameters that are records its callers pass by address (records_by_address): sig has them as pointers
     by_address: frozenset = frozenset()
+    # the ones that are records in a register (records_in_registers), RESULT for its result: sig has the register, a
+    # 64-bit number
+    in_register: frozenset = frozenset()
 
 
 # The primary's C under the release's name for a place (release.py: FUN_<place>, F<hash>_FUN_<place>).
@@ -144,6 +150,10 @@ class Program:
     statics: dict[tuple[str, str], Function] = field(default_factory=dict)
     places: dict[str, list[tuple[int, int]]] = field(default_factory=dict)  # symbol -> (overlay, addr)
     sizes: dict[str, int] = field(default_factory=dict)  # catalogued symbol -> bytes
+    # Relocatable modules (hostgen.json "modules", modules.py): what the functions that several of them have look up in
+    # the one that is loaded, name -> {overlay: address}, in the order of the table that functions.c has of it.
+    looked_up: dict[str, dict[int, int]] = field(default_factory=dict)
+    modules: list = field(default_factory=list)  # [overlay, where the game loads it] of each module
     # Executable copies of level functions (release catalogue boot: places): symbol -> [address].
     boot_places: dict[str, list[int]] = field(default_factory=dict)
     # The units of hostgen.json "frontbin_copies": a copy with C of the decompilation's too runs the port's own.
@@ -315,6 +325,20 @@ class Program:
             # A place in a level this executable does not load (hostgen.json "place_levels"): none here.
             return []
         return named
+
+    def looked_up_name(self, symbol: str) -> str | None:
+        """The name of `looked_up` that SYMBOL says, itself or without the number of a second declaration; else None."""
+        if not self.looked_up or symbol in self.looked_up:
+            return symbol if self.looked_up else None
+        base = _SECOND_NAME.sub("", symbol)
+        return base if base in self.looked_up else None
+
+    def looked_up_number(self, name: str) -> int:
+        """Where NAME is in the table of looked-up places."""
+        numbers = getattr(self, "_looked_up_numbers", None)
+        if numbers is None:
+            numbers = self._looked_up_numbers = {n: i for i, n in enumerate(self.looked_up)}
+        return numbers[name]
 
     def run_places(self, symbol: str) -> list[tuple[int, int]]:
         """Where a function's C runs: its places, and those of the levels' copies split from it that run its C
@@ -641,6 +665,20 @@ class Program:
         """Functions called or declared but defined nowhere in C, nor by the host."""
         return sorted((f for f in self.functions.values() if f.unit is None and f.symbol not in self.host),
                       key=lambda f: f.symbol)
+
+
+# What is not one function or datum in all the relocatable modules that have the function naming it (modules.py) has a
+# name that starts with this.
+VARIES = "varies"
+
+
+def is_varying(name: str) -> bool:
+    """Whether NAME is one of those."""
+    return name.startswith(f"{VARIES}_L")
+
+
+# The number of a second declaration of one thing (modules.py, Writer.new_names).
+_SECOND_NAME = re.compile(r"_\d{1,3}\Z")
 
 
 def parse_type(node: dict, desugared: bool = True) -> ctype.Type:
@@ -992,7 +1030,14 @@ def returned_calls(decl: dict, by_id: dict) -> tuple:
 
 def direct_calls(decl: dict, by_id: dict) -> tuple:
     """The functions (symbols) a definition calls by name, in the order first called."""
+    return calls_with_helpers(decl, by_id, {})
+
+
+def calls_with_helpers(decl: dict, by_id: dict, statics: dict) -> tuple:
+    """direct_calls, and what the unit's static helpers it calls (STATICS: name -> definition) call in turn."""
     body = next((c for c in decl.get("inner", ()) if c.get("kind") == "CompoundStmt"), None)
+    helpers = dict(statics)
+    helpers.pop(decl.get("name", ""), None)
     out = []
     stack = [body] if body is not None else []
     while stack:
@@ -1005,6 +1050,9 @@ def direct_calls(decl: dict, by_id: dict) -> tuple:
             d = by_id.get(ref.get("id")) if callee.get("kind") == "DeclRefExpr" and ref.get("kind") == "FunctionDecl" else None
             if d is not None and d.get("storageClass") != "static" and symbol_of(d) not in out:
                 out.append(symbol_of(d))
+            helper = helpers.pop(d.get("name", ""), None) if d is not None and d.get("storageClass") == "static" else None
+            if helper is not None:
+                stack.append(next(c for c in helper["inner"] if c.get("kind") == "CompoundStmt"))
         stack.extend(reversed(n.get("inner", ())))
     return tuple(out)
 
@@ -1215,9 +1263,13 @@ def callers_of_unprototyped(program: Program, wide_registers: bool = False) -> l
         for sym, f in sorted(program.functions.items()):
             if f.unit is None or f.static or sym in program.host or sym in program.wrap:
                 continue
-            for c in f.calls:
+            for c in (*f.calls, *f.helper_calls):
                 g = program.functions.get(c)
                 if g is None or g is f or g.unit == f.unit or c in program.host:
+                    continue
+                # A static helper's own declaration of a function under another name (Up Your Arsenal's
+                # func_0038C638_003EEBF8) is lowered as the function it names.
+                if c not in f.calls and g.unit is None:
                     continue
                 if prototype(g, program.typedefs) is None:
                     program.functions[sym] = Function(sym, f.sig, None, asm=True, declared=f.declared)
@@ -1385,7 +1437,7 @@ _SIZES = {"char": 1, "signed char": 1, "unsigned char": 1, "short": 2, "unsigned
 def record_sizes(ast: dict):
     """A function from a type of this unit to the least it can take in memory, for records_by_address: the fields'
     sizes without padding, a type it does not know (a vector mode, a bit-field) counting nothing. Too little, never
-    too much."""
+    too much. With FLOATS, the least that its floating-point fields take."""
     records: dict[str, dict] = {}
     types: dict[str, str] = {}
     unsure: set[str] = set()   # typedefs whose attributes change what their type says
@@ -1405,33 +1457,35 @@ def record_sizes(ast: dict):
                 if c.get("kind") == "ModeAttr":
                     unsure.add(d["name"])
 
-    def least(t: ctype.Type, depth: int = 0) -> int:
+    def least(t: ctype.Type, depth: int = 0, floats: bool = False) -> int:
         if depth > 16:
             return 0
         if isinstance(t, ctype.Ptr):
-            return 4
+            return 0 if floats else 4
         if isinstance(t, ctype.Arr):
-            return (int(t.size) if isinstance(t.size, int) or str(t.size or "").isdigit() else 0) * least(t.of, depth + 1)
+            count = int(t.size) if isinstance(t.size, int) or str(t.size or "").isdigit() else 0
+            return count * least(t.of, depth + 1, floats)
         if not isinstance(t, ctype.Base):
             return 0
         if t.name in _SIZES:
-            return _SIZES[t.name]
+            return _SIZES[t.name] if not floats or t.name in ("float", "double") else 0
         if t.name.startswith("enum "):
-            return 4
+            return 0 if floats else 4
         d = records.get(t.name)
         if d is None:
             text = types.get(t.name)
             if text is None or t.name in unsure or text == t.name:
                 return 0
             try:
-                return least(ctype.parse(text), depth + 1)
+                return least(ctype.parse(text), depth + 1, floats)
             except ctype.TypeError_:
                 return 0
         sizes = []
         for f in d.get("inner", ()):
             if f.get("kind") == "FieldDecl" and not f.get("isBitfield"):
                 try:
-                    sizes.append(least(ctype.parse(f["type"].get("desugaredQualType", f["type"]["qualType"])), depth + 1))
+                    sizes.append(least(ctype.parse(f["type"].get("desugaredQualType", f["type"]["qualType"])), depth + 1,
+                                       floats))
                 except ctype.TypeError_:
                     sizes.append(0)
         return max(sizes, default=0) if d.get("tagUsed") == "union" else sum(sizes)
@@ -1453,6 +1507,51 @@ def by_address(program: Program, sig: Signature, least) -> tuple[Signature, froz
                                      for i, p in enumerate(sig.params))), which
 
 
+IN_REGISTER = "unsigned long long"  # a register's bits
+IN_TWO_REGISTERS = "unsigned __int128"  # the two of a result: $v0, then $v1
+RESULT = -1  # of Function.in_register
+
+
+def register_of(t: ctype.Type, least, result: bool = False) -> str | None:
+    """The type of the register that the EE's ABI has T in, a record of a size that LEAST gives (record_sizes): up to
+    eight bytes in one, and a RESULT of up to sixteen in two. None for a bigger one, one whose size is not known, and
+    one that is a float and nothing else, which the compiler may have had in a float register."""
+    size = least(t)
+    if size == 4 and least(t, floats=True) == 4:
+        return None
+    return IN_REGISTER if 0 < size <= 8 else IN_TWO_REGISTERS if result and 8 < size <= 16 else None
+
+
+def in_registers(program: Program, sig: Signature, least) -> tuple[Signature, frozenset]:
+    """hostgen.json "records_in_registers": SIG with each record that the EE's ABI has in a register (register_of) as
+    that register, a parameter's or the result's, and which those are (RESULT for the result). The host's ABI may
+    split one or pass it otherwise, and one unit's idea of a record is not another's."""
+    if not getattr(program, "records_in_registers", False) or not sig.prototyped:
+        return sig, frozenset()
+
+    def register(t: ctype.Type, result: bool = False) -> ctype.Type | None:
+        if not isinstance(t, ctype.Base) or t.name == "void" or canon(t, program.typedefs) is not None:
+            return None
+        name = register_of(t, least, result)
+        return ctype.Base(name) if name else None
+    ret, params = register(sig.ret, True), [register(p) for p in sig.params]
+    which = frozenset([i for i, p in enumerate(params) if p] + ([RESULT] if ret else []))
+    if not which:
+        return sig, which
+    return replace(sig, ret=ret or sig.ret, params=tuple(new or p for new, p in zip(params, sig.params))), which
+
+
+def shared_without_c(program: Program, stubbed: set[str]) -> list[str]:
+    """The functions of several relocatable modules (modules.py) that have no C here, STUBBED the ones whose C could
+    not be translated. Their instructions are those of one module: each must be left to them in every module
+    (hostgen.json "from_assembly", "skip")."""
+    if not program.looked_up:
+        return []
+    return sorted(sym for sym, f in program.functions.items()
+                  if sym not in program.host and (f.unit in (None, "<asm>") or sym in stubbed)
+                  and len({o for o, _ in program.places.get(sym, ()) if o >= 0}) > 1)
+
+
 def index_unit(program: Program, unit: str, ast: dict) -> list[str]:
     """Adds one unit's definitions and declarations. Returns problems found."""
     problems = []
@@ -1470,7 +1569,8 @@ def index_unit(program: Program, unit: str, ast: dict) -> list[str]:
         except ctype.TypeError_:
             return t
 
-    least = record_sizes(ast) if getattr(program, "records_by_address", False) else None
+    least = (record_sizes(ast) if getattr(program, "records_by_address", False)
+             or getattr(program, "records_in_registers", False) else None)
     # The unit's static definitions by name: a definition's derived names include theirs (derived_uses).
     statics = {d.get("name", ""): d for d in by_id.values() if d.get("storageClass") == "static" and has_body(d)}
     for decl in ast.get("inner", ()):
@@ -1517,8 +1617,10 @@ def index_unit(program: Program, unit: str, ast: dict) -> list[str]:
         sig = replace(sig, ret=own_type(sig.ret), params=tuple(own_type(p) for p in sig.params))
         static = decl.get("storageClass") == "static"
         addressed: frozenset = frozenset()
+        registers: frozenset = frozenset()
         if not static:
             sig, addressed = by_address(program, sig, least)
+            sig, registers = in_registers(program, sig, least)
         if has_body(decl) and not static:
             sym = program.grouped(unit, sym)
         if has_body(decl):
@@ -1541,9 +1643,11 @@ def index_unit(program: Program, unit: str, ast: dict) -> list[str]:
                                               returns=returned_calls(decl, by_id),
                                               arg_area=sig.variadic and uses_arg_area(decl),
                                               calls=direct_calls(decl, by_id),
+                                              helper_calls=calls_with_helpers(decl, by_id, statics),
                                               derived=derived_uses(decl, statics),
                                               vu0_asm=vu0_assembly(decl, statics),
-                                              vu0_via=vu0_helpers(decl, statics), by_address=addressed)
+                                              vu0_via=vu0_helpers(decl, statics), by_address=addressed,
+                                              in_register=registers)
         else:
             f = program.functions.get(sym)
             if f is None:
@@ -1905,7 +2009,8 @@ def merge(into: Program, part: Program) -> list[str]:
             into.functions[sym] = Function(sym, f.sig, f.unit, asm=have.asm, declared=declared, tail=f.tail,
                                            forwards=f.forwards, returns=f.returns, arg_area=f.arg_area,
                                            calls=f.calls, derived=f.derived, vu0_asm=f.vu0_asm,
-                                           vu0_via=f.vu0_via, by_address=f.by_address)
+                                           vu0_via=f.vu0_via, by_address=f.by_address,
+                                           in_register=f.in_register)
         else:
             have.declared.extend(f.declared)
             if have.unit is None and have.declared:

@@ -42,6 +42,10 @@ RELAXED = [
 ]
 
 
+# The C library's functions that take a va_list (prep.py _VA_BUILTINS).
+VA_FUNCTIONS = ("vfprintf", "vprintf", "vsprintf", "vsnprintf", "vfscanf", "vscanf", "vsscanf")
+
+
 def clang_binary() -> str:
     """The Clang to run: OPENRAC_CLANG, else the first clang on PATH (exits when there is none)."""
     if os.environ.get("OPENRAC_CLANG"):
@@ -81,6 +85,9 @@ def base_flags(includes: list[Path], defines: list[str]) -> list[str]:
     for inc in includes:
         flags += ["-I", str(inc)]
     flags += ["-include", "openrac_hostgen.h"]
+    # A game function of one of these names takes the console's va_list, a game pointer: Clang must not
+    # give it the C library's own type (prep.rename_va_builtins does it for the labelled ones).
+    flags += [f"-fno-builtin-{name}" for name in VA_FUNCTIONS]
     for d in defines:
         flags.append(f"-D{d}")
     return flags

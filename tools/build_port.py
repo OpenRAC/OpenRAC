@@ -6,7 +6,8 @@ that nobody has to put a compiler's environment together by hand.
   python3 tools/build_port.py [GAME ...] [--source DIR] [--preset NAME] [--target NAME ...]
 
 GAME is one of the port's games (port/game/<id>/hostgen.json: rac1-pal,
-rac1-ntsc, ...), rac1-pal when none is named. The build makes openrac-GAME
+rac1-ntsc, ...), rac1-pal when none is named, or one whose port is only being
+tried (hostgen.trial.json: rac5-ntsc). The build makes openrac-GAME
 for each, and the C++ extractor (openrac-extractor), in port/build/PRESET
 (a CMake preset, "release" by default). The first run configures that
 folder; later runs rebuild only what changed, hostgen included when the
@@ -169,6 +170,11 @@ def games() -> list[str]:
     return sorted(p.parent.name for p in (PORT / "game").glob("*/hostgen.json"))
 
 
+def trials() -> list[str]:
+    """The games whose port is only being tried (hostgen.trial.json): built when named, and by nothing else."""
+    return sorted(p.parent.name for p in (PORT / "game").glob("*/hostgen.trial.json"))
+
+
 def source_variable(game: str) -> str:
     """The cache variable naming GAME's decompilation (Games.cmake): rac1-pal is OPENRAC_RAC1_PAL_SOURCE."""
     return f"OPENRAC_{game.upper().replace('-', '_')}_SOURCE"
@@ -181,7 +187,8 @@ def retail_variable(game: str) -> str:
 
 def default_source(game: str) -> Path:
     """The decompilation in this checkout that GAME is built from unless told otherwise (hostgen.json)."""
-    config = json.loads((PORT / "game" / game / "hostgen.json").read_text(encoding="utf-8"))
+    name = "hostgen.trial.json" if game in trials() else "hostgen.json"
+    config = json.loads((PORT / "game" / game / name).read_text(encoding="utf-8"))
     return ROOT / config["source"]
 
 
@@ -645,7 +652,7 @@ def main(argv: list[str] | None = None) -> int:
     background.lower_priority()
 
     names = args.games or [DEFAULT_GAME]
-    unknown = [name for name in names if name not in known]
+    unknown = [name for name in names if name not in known + trials()]
     if unknown:
         parser.error(f"no such game in port/game: {', '.join(unknown)} (the games: {', '.join(known)})")
     source = None
@@ -699,6 +706,8 @@ def main(argv: list[str] | None = None) -> int:
         "OPENRAC_TRACY_SYSTEM": "ON" if args.tracy_system or args.tracy_sampling else "OFF",
         "OPENRAC_TRACY_SAMPLING": "ON" if args.tracy_sampling else "OFF",
     })
+    if any(name in trials() for name in names):
+        defines["OPENRAC_TRIAL_GAMES"] = ";".join(name for name in names if name in trials())
     for command in commands(str(cmake), args.preset, build, names, source, cache, compilers, python, more,
                             disc, kept, defines):
         say("> " + " ".join(f'"{part}"' if " " in part else part for part in command))

@@ -969,6 +969,41 @@ void test_relocation_gp_as_work_register() {
     openrac_guest_set_relocation(0, 0, 0, exe.data(), 0, 0);
 }
 
+// Relocatable modules: what a shared function uses is where the table says in the module that is loaded, and an
+// address of one module is found in another.
+void test_module_places() {
+    constexpr int kMenu = 0;
+    constexpr int kFirst = 1;
+    constexpr int kOther = 2;
+    constexpr int kUnknown = 9;
+    static constexpr gaddr kInFirst[] = {0x00D18010u, 0x00D000A0u, 0x00D20000u};
+    static constexpr gaddr kInOther[] = {0x00C80140u, 0x00C80080u, 0u};
+    static constexpr gaddr kInMenu[] = {0u, 0x00F000A0u, 0u};
+    constexpr openrac_module_places kModules[] =
+        {{kFirst, 0x00D00000u, kInFirst},
+         {kOther, 0x00C80000u, kInOther},
+         {kMenu, 0x00F00000u, kInMenu}};
+
+    openrac_guest_set_module_places(kModules, std::size(kModules), std::size(kInFirst));
+    CHECK(OPENRAC_PLACE(0) == 0x00D18010u);  // a row to read before a module is loaded
+    CHECK(openrac_guest_module_base(kOther) == 0x00C80000u);
+    CHECK(openrac_guest_module_base(kUnknown) == 0);
+
+    openrac_guest_set_overlay(kOther);
+    CHECK(OPENRAC_PLACE(0) == 0x00C80140u);
+    CHECK(OPENRAC_PLACE(1) == 0x00C80080u);
+    CHECK(OPENRAC_LDATA(kFirst, 0x00D18010u) == 0x00C80140u);
+    CHECK(OPENRAC_LCODE(kMenu, 0x00F000A0u) == 0x00C80080u);
+    CHECK(OPENRAC_LDATA(kOther, 0x00C81234u) == 0x00C81234u);  // the loaded module's own
+
+    // The executable's code looks nothing up: the row stays the last module's.
+    openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
+    CHECK(OPENRAC_PLACE(1) == 0x00C80080u);
+
+    openrac_guest_set_module_places(nullptr, 0, 0);
+    CHECK(openrac_guest_module_base(kOther) == 0);
+}
+
 int main() {
     Memory::create();
     test_ee_float_mode();
@@ -989,6 +1024,7 @@ int main() {
     test_relocation_between_pairs();
     test_relocation_gp_as_work_register();
     test_level_data_in_the_executable();
+    test_module_places();
     test_elf();
     test_reach_report_updates();
     test_host_stack();

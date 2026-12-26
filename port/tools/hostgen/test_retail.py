@@ -311,6 +311,19 @@ class Pairs(unittest.TestCase):
         plain = retail.Retail(elf([(0x00800000, struct.pack("<2I", 0x03E00008, 0) + b"WAD!")]), {}, 0x00200000)
         self.assertEqual((plain.entry, [p.base for p in plain.exe]), (0x00800000, [0x00800000]))
 
+    def test_a_data_section_marked_executable_is_data(self):
+        # SN's linker marks the .data of Size Matters' executable (SCUS_976.15) executable as well.
+        names = b"\0.text\0.data\0.shstrtab\0"
+        body = struct.pack("<4I", 0x03E00008, 0, 1, 2) + names
+        head = struct.pack("<4s5B7x2H5I6H", b"\x7fELF", 1, 1, 1, 0, 0, 2, 8, 1, 0x00100000, 0, 52 + len(body), 0, 52, 32, 0, 40, 4, 3)
+        section = struct.Struct("<10I")
+        table = section.pack(*[0] * 10)
+        table += section.pack(names.index(b".text"), 1, 6, 0x00100000, 52, 8, 0, 0, 8, 0)
+        table += section.pack(names.index(b".data"), 1, 7, 0x00100008, 60, 8, 0, 0, 8, 0)
+        table += section.pack(names.index(b".shstrtab"), 3, 0, 0, 68, len(names), 0, 0, 1, 0)
+        parts = retail.Retail(head + body + table, {}, 0x00200000).exe
+        self.assertEqual([(p.name, p.base, p.code) for p in parts], [(".text", 0x00100000, True), (".data", 0x00100008, False)])
+
     def test_deadlocked_packed_sections(self):
         # Synthetic records in the 17-section boot layout, including metadata, VU code and BSS.
         payload = b"".join(struct.pack("<I", index) for index in range(17))

@@ -117,7 +117,8 @@ typedef uint64_t openrac_guest_hi_args_type[4];
     X(gaddr, guest_last_entry) \
     X(openrac_guest_hi_args_type, guest_hi_args) \
     X(int, guest_hi_pending) \
-    X(openrac_host_fn, guest_last_fn)
+    X(openrac_host_fn, guest_last_fn) \
+    X(const gaddr*, module_row)
 /* clang-format on */
 /* A game's part on Android reads each of those globals through the pointer the game gave it. */
 #if defined(__ANDROID__) && defined(OPENRAC_ASM_PART)
@@ -130,6 +131,7 @@ typedef uint64_t openrac_guest_hi_args_type[4];
 #define openrac_guest_hi_args (*openrac_part_guest_hi_args)
 #define openrac_guest_hi_pending (*openrac_part_guest_hi_pending)
 #define openrac_guest_last_fn (*openrac_part_guest_last_fn)
+#define openrac_module_row (*openrac_part_module_row)
 #endif
 
 /* Where game memory starts in the host's address space. Set once by the
@@ -534,6 +536,28 @@ gaddr openrac_relocate_level_code(int from, gaddr address);
 /* The two above, as hostgen's C writes them. */
 #define OPENRAC_LDATA(from, a) openrac_relocate_level_data((from), (a))
 #define OPENRAC_LCODE(from, a) openrac_relocate_level_code((from), (a))
+
+/* Levels that are relocatable modules: a function that several modules have is one C function, and what it uses is
+ * somewhere else in each. hostgen knows every place from the modules' own relocation records, so nothing is paired
+ * here: the places are a table with a row for each module, and OPENRAC_PLACE(n) is entry `n` of the row of the
+ * module that is loaded (openrac_guest_set_overlay). */
+typedef struct openrac_module_places {
+    int32_t overlay;
+    gaddr base; /* where the console loads the module, which every place is by */
+    const gaddr* places;
+} openrac_module_places;
+
+extern OPENRAC_GUEST_GLOBAL const gaddr* openrac_module_row;
+#define OPENRAC_PLACE(n) (openrac_module_row[n])
+
+/* Sets the table: `modules` rows of `count` places, 0 for what a module does not have. OPENRAC_LDATA and OPENRAC_LCODE
+ * look in it from then on: the address that is another module's `address` in the one that is loaded. The rows stay
+ * the caller's. */
+void openrac_guest_set_module_places(
+    const openrac_module_places* rows, size_t modules, size_t count
+);
+/* Where the console loads module `overlay`; 0 when the port has no such module. */
+gaddr openrac_guest_module_base(int overlay);
 
 /* One C function for copies of the same code at several places, each copy taking the address of
  * its own neighbour (rac1: a moby's update, the same code in each class, passing that class's

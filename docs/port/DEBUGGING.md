@@ -522,6 +522,7 @@ These variables are read by `openrac-<game>` at run time. Unless said otherwise,
 | `OPENRAC_TRACE_MISSING` | any (set) | On the first call to each function that has no C, also prints a host stack trace. Without it only the warning is logged. | `port/runtime/guest.cpp` |
 | `OPENRAC_TRACE_RELOCATION` | any (set) | Reports level-code relocation: level addresses with no paired address nearby, searches of the executable's code in a level, and calls and hooks resolved inside level copies. | `port/runtime/guest.cpp` |
 | `OPENRAC_TRACE_SIF` | any value but the empty string | Prints the first 32 SIF RPC binds and the first 32 SIF RPC calls on stderr, with their clients and servers. | `port/game/common/lib/kernel.c` |
+| `OPENRAC_TRACE_THREADS` | any (set) | Prints every start, end and change of a game's thread on stderr (Size Matters, the only game with threads). | `port/game/rac5-ntsc/host/threads.c` |
 | `OPENRAC_SOUND_LOG` | any (set) | Prints each command the game sends its sound driver, with its first four words and the reply, on stderr. | `port/game/rac1/host/hand.c` |
 | `OPENRAC_HIT_LOG` | any (set) | Prints each hit sphere with a template, and the mobys it listed, on stderr. | `port/game/rac1/host/collision.c` |
 | `OPENRAC_ITEMS_DEBUG` | `1` (not `0`) | Prints what the hero and each co-op figure hold, the pieces made, the classes decoded and the shots fired or kept from hitting, on stderr. | `port/game/rac1/host/figure_items.c`, `figure_shots.c` |

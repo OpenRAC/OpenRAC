@@ -1,0 +1,331 @@
+# The library entry points Size Matters (NTSC-U) calls, and what the port does with each: the same
+# columns and port values as port/game/rac1-pal/libraries.tsv.
+#
+# The executable's own symbol table names every entry point (rac5-sm-decomp, config/boot/symbols.tsv),
+# so a row whose shared replacement (port/game/common/libraries.tsv) has the same name needs no other
+# evidence. A `todo` row is a call that main or a level module makes and that only the console's second
+# processor answers; until it has a host version its C runs and its request gets an empty reply.
+#
+# symbol	library	name	port	notes	signature (optional)
+# The start.
+_start	boot	rac5NativeEntry	host	the ELF entry 0x01E62508, original assembly: malloc's semaphores, the static constructors, main (host/entry.c)	int (void)
+__main	libgcc	__main	game	runs the 46 static constructors once; the shared replacement does nothing, as the other games have none
+# Calls with a shared replacement of the same name.
+memcmp	libc	memcmp	host	name from the executable
+memcpy	libc	memcpy	host	name from the executable
+memset	libc	memset	host	name from the executable
+memchr	libc	memchr	host	name from the executable
+strchr	libc	strchr	host	name from the executable
+strcmp	libc	strcmp	host	name from the executable
+strcpy	libc	strcpy	host	name from the executable
+strlen	libc	strlen	host	name from the executable
+strncmp	libc	strncmp	host	name from the executable
+strncpy	libc	strncpy	host	name from the executable
+AddIntcHandler	kernel	AddIntcHandler	host	name from the executable
+RemoveIntcHandler	kernel	RemoveIntcHandler	host	name from the executable
+AddDmacHandler	kernel	AddDmacHandler	host	name from the executable
+RemoveDmacHandler	kernel	RemoveDmacHandler	host	name from the executable
+FlushCache	kernel	FlushCache	host	name from the executable
+SyncDCache	kernel	SyncDCache	host	name from the executable
+InvalidDCache	kernel	InvalidDCache	host	name from the executable
+sceSifDmaStat	kernel	sceSifDmaStat	host	name from the executable
+sceSifSetDma	kernel	sceSifSetDma	host	name from the executable
+EnableIntc	kernel	EnableIntc	host	name from the executable
+DisableDmac	kernel	DisableDmac	host	name from the executable
+EnableDmac	kernel	EnableDmac	host	name from the executable
+sceSifInitRpc	sif	sceSifInitRpc	host	name from the executable
+sceSifBindRpc	sif	sceSifBindRpc	host	name from the executable
+sceSifCallRpc	sif	sceSifCallRpc	host	name from the executable
+sceSifCheckStatRpc	sif	sceSifCheckStatRpc	host	name from the executable
+sceOpen	fileio	sceOpen	host	name from the executable
+sceClose	fileio	sceClose	host	name from the executable
+sceLseek	fileio	sceLseek	host	name from the executable
+sceRead	fileio	sceRead	host	name from the executable
+sceWrite	fileio	sceWrite	host	name from the executable
+sceSifInitIopHeap	sif	sceSifInitIopHeap	host	name from the executable
+sceSifAllocIopHeap	sif	sceSifAllocIopHeap	host	name from the executable
+sceSifLoadModuleBuffer	sif	sceSifLoadModuleBuffer	host	name from the executable
+sceSifSyncIop	sif	sceSifSyncIop	host	name from the executable
+sceSifRebootIop	sif	sceSifRebootIop	host	name from the executable
+DIntr	kernel	DIntr	host	name from the executable
+EIntr	kernel	EIntr	host	name from the executable
+sceGsResetPath	vu	sceGsResetPath	host	name from the executable
+sceGsSyncPath	vu	sceGsSyncPath	host	name from the executable
+__muldi3	libgcc	__muldi3	host	name from the executable
+__udivdi3	libgcc	__udivdi3	host	name from the executable
+__umoddi3	libgcc	__umoddi3	host	name from the executable
+__fixunsdfdi	libgcc	__fixunsdfdi	host	name from the executable
+sceCdSync	cdvd	sceCdSync	host	name from the executable
+sceCdInit	cdvd	sceCdInit	host	name from the executable
+sceCdDiskReady	cdvd	sceCdDiskReady	host	name from the executable
+sceCdMmode	cdvd	sceCdMmode	host	name from the executable
+sceCdRead	cdvd	sceCdRead	host	name from the executable
+sceCdGetError	cdvd	sceCdGetError	host	name from the executable
+sceCdReadClock	cdvd	sceCdReadClock	host	name from the executable
+sceGsResetGraph	graph	sceGsResetGraph	host	name from the executable
+sceGsSetDefDispEnv	graph	sceGsSetDefDispEnv	host	name from the executable
+sceGsPutDrawEnv	graph	sceGsPutDrawEnv	host	name from the executable
+sceDmaReset	dma	sceDmaReset	host	name from the executable
+sceDmaSend	dma	sceDmaSend	host	name from the executable
+sceMcInit	mc	sceMcInit	host	name from the executable
+sceMcOpen	mc	sceMcOpen	host	name from the executable
+sceMcMkdir	mc	sceMcMkdir	host	name from the executable
+sceMcClose	mc	sceMcClose	host	name from the executable
+sceMcSeek	mc	sceMcSeek	host	name from the executable
+sceMcRead	mc	sceMcRead	host	name from the executable
+sceMcWrite	mc	sceMcWrite	host	name from the executable
+sceMcSync	mc	sceMcSync	host	name from the executable
+sceMcGetInfo	mc	sceMcGetInfo	host	name from the executable
+sceMcGetDir	mc	sceMcGetDir	host	name from the executable
+sceMcFormat	mc	sceMcFormat	host	name from the executable
+sceMcDelete	mc	sceMcDelete	host	name from the executable
+sceMcUnformat	mc	sceMcUnformat	host	name from the executable
+sceScfGetLocalTimefromRTC	scf	sceScfGetLocalTimefromRTC	host	name from the executable
+snd_FlushSoundCommands	989snd	snd_Pump	host	runs the callbacks of the commands taken before, as the library's own does
+snd_BankLoadFromEE_CB	989snd	snd_BankLoadFromEE_CB	host	name from the executable
+snd_ResolveBankXREFS	989snd	snd_ResolveBankXREFS	host	name from the executable
+snd_UnloadBank	989snd	snd_UnloadBank	host	name from the executable
+snd_SetMasterVolume	989snd	snd_SetMasterVolume	host	name from the executable
+snd_SetPlaybackMode	989snd	snd_SetPlaybackMode	host	name from the executable
+snd_StopAllSounds	989snd	snd_StopAllSounds	host	name from the executable
+snd_StopSound	989snd	snd_StopSound	host	name from the executable
+snd_PauseAllSoundsInGroup	989snd	snd_PauseAllSoundsInGroup	host	name from the executable
+snd_SoundIsStillPlaying_CB	989snd	snd_SoundIsStillPlaying_CB	host	name from the executable
+snd_InitVAGStreamingEx	989snd	snd_InitVAGStreamingEx	host	name from the executable
+snd_StreamSafeCheckCDIdle	989snd	snd_StreamSafeCheckCDIdle	host	name from the executable
+snd_StreamSafeCdSync	989snd	snd_StreamSafeCdSync	host	name from the executable
+snd_PreAllocReverbWorkArea	989snd	snd_PreAllocReverbWorkArea	host	name from the executable
+snd_PlaySoundVolPanPMPB_CB	989snd	snd_PlaySoundVolPanPMPB_CB	host	name from the executable
+snd_SetSoundParams_CB	989snd	snd_SetSoundParams_CB	host	name from the executable
+SetGsCrt	kernel	SetGsCrt	host	name from the executable
+GsPutIMR	kernel	GsPutIMR	host	name from the executable
+Exit	kernel	Exit	host	name from the executable
+AddIntcHandler2	kernel	AddIntcHandler2	host	name from the executable
+SetOsdConfigParam	kernel	SetOsdConfigParam	host	name from the executable
+GetOsdConfigParam	kernel	GetOsdConfigParam	host	name from the executable
+GetOsdConfigParam2	kernel	GetOsdConfigParam2	host	name from the executable
+sceSifStopDma	kernel	sceSifStopDma	host	name from the executable
+SetVSyncFlag	kernel	SetVSyncFlag	host	name from the executable
+sceSifSetDChain	kernel	sceSifSetDChain	host	name from the executable
+sceSifSetReg	kernel	sceSifSetReg	host	name from the executable
+sceSifGetReg	kernel	sceSifGetReg	host	name from the executable
+Deci2Call	kernel	Deci2Call	host	name from the executable
+GetMemorySize	kernel	GetMemorySize	host	name from the executable
+_InitTLB	kernel	_InitTLB	host	name from the executable
+# Calls whose shared replacement has another name: the forms for interrupt handlers, and the system calls behind a wrapper.
+_Exit	kernel	Exit	host	name from the executable
+isceSifSetDma	kernel	sceSifSetDma	host	name from the executable
+_sceSifSetDma	kernel	sceSifSetDma	host	name from the executable
+_isceSifSetDma	kernel	sceSifSetDma	host	name from the executable
+isceSifSetDChain	kernel	sceSifSetDChain	host	name from the executable
+# Doubles in software: Sony's names for libgcc's routines.
+dpadd	libgcc	__adddf3	host	the matching C returns a float through an int, which the host does not
+dpsub	libgcc	__subdf3	host	the matching C returns a float through an int, which the host does not
+dpmul	libgcc	__muldf3	host	the matching C returns a float through an int, which the host does not
+dpdiv	libgcc	__divdf3	host	the matching C returns a float through an int, which the host does not
+dpcmp	libgcc	__cmpdf2	host	the matching C returns a float through an int, which the host does not
+litodp	libgcc	__floatsidf	host	the matching C returns a float through an int, which the host does not
+dptoli	libgcc	__fixdfsi	host	the matching C returns a float through an int, which the host does not
+dptoul	libgcc	__fixunsdfsi	host	the matching C returns a float through an int, which the host does not
+fptodp	libgcc	__extendsfdf2	host	the matching C returns a float through an int, which the host does not
+dptofp	libgcc	__truncdfsf2	host	the matching C returns a float through an int, which the host does not
+# The modules carry copies of the same routines. Some matching C declares a result it returns as void.
+func_L01_00F35C08	libgcc	__adddf3	host	LEVEL_01's copy of dpadd	double (double, double)
+func_L01_00F35C60	libgcc	__subdf3	host	LEVEL_01's copy of dpsub	double (double, double)
+func_L01_00F35CC8	libgcc	__muldf3	host	LEVEL_01's copy of dpmul	double (double, double)
+func_L01_00F35F70	libgcc	__divdf3	host	LEVEL_01's copy of dpdiv	double (double, double)
+func_L01_00F361F0	libgcc	__cmpdf2	host	LEVEL_01's copy of dpcmp	int (double, double)
+func_L01_00F36240	libgcc	__floatsidf	host	LEVEL_01's copy of litodp	double (int)
+func_L01_00F36300	libgcc	__fixunsdfsi	host	LEVEL_01's copy of dptoul	unsigned int (double)
+func_L01_00F366C0	libgcc	__extendsfdf2	host	LEVEL_01's copy of fptodp	double (float)
+func_L01_00F363D0	libgcc	__truncdfsf2	host	LEVEL_01's copy of dptofp	float (double)
+# Threads and semaphores (host/threads.c): the shared replacements run no threads.
+CreateThread	kernel	rac5CreateThread	host	name from the executable	int (void *)
+DeleteThread	kernel	rac5DeleteThread	host	name from the executable	int (int)
+StartThread	kernel	rac5StartThread	host	name from the executable	int (int, void *)
+TerminateThread	kernel	rac5TerminateThread	host	name from the executable	int (int)
+ChangeThreadPriority	kernel	rac5ChangeThreadPriority	host	name from the executable	int (int, int)
+RotateThreadReadyQueue	kernel	rac5RotateThreadReadyQueue	host	name from the executable	int (int)
+GetThreadId	kernel	rac5GetThreadId	host	name from the executable	int (void)
+CreateSema	kernel	rac5CreateSema	host	name from the executable	int (void *)
+DeleteSema	kernel	rac5DeleteSema	host	name from the executable	int (int)
+SignalSema	kernel	rac5SignalSema	host	name from the executable	int (int)
+WaitSema	kernel	rac5WaitSema	host	name from the executable	int (int)
+sceGsSyncV	graph	rac5SceGsSyncV	host	waits for the vertical blank while the other threads run	int (int)
+ReferThreadStatus	kernel	rac5ReferThreadStatus	host	name from the executable	int (int, void *)
+SleepThread	kernel	rac5SleepThread	host	name from the executable	int (void)
+WakeupThread	kernel	rac5WakeupThread	host	name from the executable	int (int)
+SuspendThread	kernel	rac5SuspendThread	host	name from the executable	int (int)
+PollSema	kernel	rac5PollSema	host	name from the executable	int (int)
+iSignalSema	kernel	rac5ISignalSema	host	the form for interrupt handlers	int (int)
+iWakeupThread	kernel	rac5IWakeupThread	host	the form for interrupt handlers	int (int)
+_StartThread	kernel	rac5StartThreadCall	host	the system call behind StartThread	int (int, void *)
+ExitDeleteThread	kernel	rac5ExitDeleteThread	host	name from the executable	void (void)
+DelayThread	kernel	rac5DelayThread	host	original assembly (COP0, an alarm and SleepThread)	int (int)
+sceDisplayWaitVblankStart__Fv	graph	rac5SceDisplayWaitVblankStart	host	the game's wait for the next picture: retail polls its counter of vertical blanks	void (void)
+# The game's own host C (host/kernel.c).
+customGsSyncPath__FiUs	graph	rac5GsSyncPath	host	original assembly (VU0 control registers); the game's sceGsSyncPath with a time limit	int (int, unsigned short)
+sbrk	libc	rac5Sbrk	host	original assembly (COP0); the heap is the 0x8000 bytes the entry gives SetupHeap	void *(int)
+GetTimerSystemTime	kernel	rac5SystemTime	host	reads timer 2, which the port does not run: the scheduler's clock in bus ticks	unsigned long long (void)
+iGetTimerSystemTime	kernel	rac5SystemTime	host	the same for interrupt handlers	unsigned long long (void)
+# Requests to the second processor at the start (host/iop.c).
+sceSifLoadModule	sif	rac5LoadModule	host	loads a driver by file name: its work is the port's	int (char *, int, char *)
+sceSifLoadStartModule	sif	rac5LoadStartModule	host	the same, with the driver's answer	int (char *, int, char *, int *)
+sceSdRemoteInit	sdr	rac5SdRemoteInit	host	the sound hardware's driver	int (void)
+sceSdRemote	sdr	rac5SdRemote	host	sets output volumes and effects at the start	int (int, ...)
+RAD_IOPStartUp	rad	rac5RadStartUp	host	answers that the driver did not start: Bink's sound and its reads ahead are still to be written	int (unsigned int, int, unsigned int, unsigned int)
+snd_StartSoundSystemEx	989snd	snd_StartSoundSystem	host	the older name's job, with a mode the port does not need
+# Sound (989snd) that the shared set lacks or has under another name.
+snd_PlayVAGStreamByLocEx_CB	989snd	snd_PlayVAGStreamTwoParts_CB	host	this game gives two places on the disc, the right and the left channel
+snd_PauseSound	989snd	rac5SndPauseSound	host	host/sound.c	void (int)
+snd_ContinueSound	989snd	rac5SndContinueSound	host	host/sound.c	void (int)
+snd_SetSoundVolPan	989snd	rac5SndSetSoundVolPan	host	host/sound.c	void (int, int, int)
+snd_SetSoundParams_A	989snd	snd_SetSoundParams_A	game	through snd_SetSoundParams_CB, which is shared
+snd_GetLastLoadError	989snd	rac5SndGetLastLoadError	host	host/sound.c	int (void)
+# RAD's side of the second processor: the films' files, and (still to be written) their sound.
+RAD_IOPHardwareVolumes	rad	RAD_IOPHardwareVolumes	todo	
+RAD_IOPRegisterSoundCallback	rad	RAD_IOPRegisterSoundCallback	todo	
+RAD_IOPStartSound	rad	RAD_IOPStartSound	todo	
+RAD_IOPQueueAsyncOpenFile	rad	rac5RadQueueAsyncOpenFile	host	the films' files, through the game's own file calls (host/rad.c)	int (void *)
+RAD_IOPQueueAsyncReadAtTop	rad	rac5RadQueueAsyncReadAtTop	host	the films' files, through the game's own file calls (host/rad.c)	int (void *)
+RAD_IOPGetIOStatus	rad	rac5RadGetIOStatus	host	the films' files, through the game's own file calls (host/rad.c)	int (void)
+RAD_IOPCancelFileAsyncs	rad	rac5RadCancelFileAsyncs	host	the films' files, through the game's own file calls (host/rad.c)	int (int)
+RAD_IOPCloseFile	rad	rac5RadCloseFile	host	the films' files, through the game's own file calls (host/rad.c)	int (int)
+RADTimerRead	rad	rac5RadTimerRead	host	the films' clock is the scheduler's (host/rad.c)	unsigned int (void)
+BinkWait	rad	rac5BinkWait	wrap	the vertical blanks go on while a film's next picture is not due (host/rad.c)	int (void *)
+# I/O processor modules, by file name (the shared set has only sceSifLoadModuleBuffer).
+sceSifStopModule	sif	sceSifStopModule	todo	
+sceSifUnloadModule	sif	sceSifUnloadModule	todo	
+sceSifSearchModuleByName	sif	sceSifSearchModuleByName	todo	
+# Disc drive.
+sceCdGetDiskType	cdvd	sceCdGetDiskType	todo	
+sceCdTrayReq	cdvd	sceCdTrayReq	todo	
+sceCdPowerOff	cdvd	sceCdPowerOff	todo	
+# Memory card: the calls the shared set lacks.
+sceMcEnd	mc	sceMcEnd	todo	
+sceMcFlush	mc	sceMcFlush	todo	
+sceMcRename	mc	sceMcRename	todo	
+sceMcGetEntSpace	mc	sceMcGetEntSpace	todo	
+sceMcGetSlotMax	mc	sceMcGetSlotMax	todo	
+# Hard disk (and the host drive of the development kit): fileio calls only their drivers make.
+sceIoctl2	fileio	sceIoctl2	todo	
+sceDevctl	fileio	sceDevctl	todo	
+sceMount	fileio	sceMount	todo	
+sceUmount	fileio	sceUmount	todo	
+sceFormat	fileio	sceFormat	todo	
+sceSync	fileio	sceSync	todo	
+sceLseek64	fileio	sceLseek64	todo	
+sceRemove	fileio	sceRemove	todo	
+sceMkdir	fileio	sceMkdir	todo	
+sceRmdir	fileio	sceRmdir	todo	
+sceRename	fileio	sceRename	todo	
+sceDopen	fileio	sceDopen	todo	
+sceDclose	fileio	sceDclose	todo	
+sceDread	fileio	sceDread	todo	
+sceGetstat	fileio	sceGetstat	todo	
+sceChstat	fileio	sceChstat	todo	
+scePowerOffHandler	cdvd	scePowerOffHandler	todo	the power button, for the hard disk
+# Pads: only the level modules call these, through the names the executable exports. It is the older libpad;
+# the shared set has libpad2.
+scePadInit	pad	rac5PadInit	host	name from the executable (host/pad.c)	int (int)
+scePadEnd	pad	rac5PadEnd	host	name from the executable (host/pad.c)	int (void)
+scePadPortOpen	pad	rac5PadPortOpen	host	name from the executable (host/pad.c)	int (int, int, void *)
+scePadPortClose	pad	rac5PadPortClose	host	name from the executable (host/pad.c)	int (int, int)
+scePadRead	pad	rac5PadRead	host	name from the executable (host/pad.c)	int (int, int, void *)
+scePadGetState	pad	rac5PadGetState	host	name from the executable (host/pad.c)	int (int, int)
+scePadSetMainMode	pad	rac5PadSetMainMode	host	name from the executable (host/pad.c)	int (int, int, int, int)
+scePadSetActDirect	pad	rac5PadSetActDirect	host	name from the executable (host/pad.c)	int (int, int, void *)
+scePadSetActAlign	pad	rac5PadSetActAlign	host	name from the executable (host/pad.c)	int (int, int, void *)
+scePadSetDmaCallback	pad	scePadSetDmaCallback	todo	
+# The level modules (host/modules.c).
+MODULE_LoadModule__FPCc	module	rac5LoadLevelModule	wrap	says which module's functions a code address means, checks its place, and finds its main function, whose address retail's linker writes into this function's instructions	int (const char *)
+func_01E67040	module	rac5GoToLevel	wrap	a new game starts in the level of --level N
+MODULE_UnloadModule__Fi	module	rac5UnloadLevelModule	wrap	from then on, code addresses are the executable's	int (int)
+# Printing (host/print.c).
+sprintf	libc	rac5Sprintf	host	newlib's: it walks the saved argument registers, which only the console's compiler keeps	int (void *, const char *, ...)
+snprintf	libc	rac5Snprintf	host	the same	int (void *, unsigned int, const char *, ...)
+printf	libc	rac5Printf	host	to the log	int (const char *, ...)
+scePrintf	kernel	rac5ScePrintf	host	to the log	void (const char *, ...)
+kprintf	kernel	rac5Kprintf	host	to the log	void (const char *, ...)
+# The level modules' own copies of calls above.
+func_L00_00F9E2C8	graph	rac5GsSyncPathMenu	host	the menu's copy of customGsSyncPath	int (int, unsigned short)
+func_L01_00DEC3A8	graph	rac5GsSyncPath	host	LEVEL_01's copy of customGsSyncPath	int (int, unsigned short)
+func_L01_00DEC350	graph	rac5WaitDrawn	host	LEVEL_01's wait for the graphics chip's FINISH event	void (void)
+# The sound library's own ways to its driver, and calls the shared set lacks (host/sound.c).
+snd_SendIOPCommandAndWait	989snd	rac5SndSendAndWait	host	answers 0 at once; says once which command	int (unsigned int, int, const void *)
+snd_SendIOPCommandNoWait	989snd	rac5SndSend	host	its callback gets 0 at once	void (int, int, const void *, void *, long long)
+snd_BankLoadFromIOP_CB	989snd	rac5SndBankLoadFromIop	host	the bank the game sent with sceSifSetDma	void (int, int, long long)
+snd_SetSFXGlobalReg	989snd	rac5SndSetGlobalReg	host	for the driver's sound scripts	void (int, signed char)
+snd_StreamSafeCheckCDIdle_CB	989snd	rac5SndCheckCdIdle	host	the drive is always idle	void (int, int, long long)
+# The functions through which the game draws (host/levels). The front end's module has copies of its own of them
+# (FRONTEND.REL, overlay 0) and so has each level's (LEVEL_01.REL, overlay 1); the executable draws the flights.
+dlib_displist_send_dma__FP13DLIB_DISPLISTi	draw	rac5SendList	wrap	the frame's list is complete: its meshes go to the window (host/levels/draw_state.c)
+dlib_displist_clear__FP13DLIB_DISPLIST	draw	rac5ClearList	wrap	the list starts again: a frame that was not sent is dropped
+dlib_displist_qw__FP13DLIB_DISPLISTiP6QWdatai	draw	rac5SetConstants	wrap	the vertex programs' constants: lights, scales, fog
+dlib_displist_set_blend_state__FP13DLIB_DISPLISTUl	draw	rac5SetBlend	wrap	the blend of what is drawn next
+dlib_displist_set_tex_clamp__FP13DLIB_DISPLISTbT1	draw	rac5SetClamp	wrap	whether the texture repeats
+dlib_displist_set_texture_state__FP13DLIB_DISPLISTiUlUlUlUl	draw	rac5SetTextureState	wrap	the two at once
+dlib_displist_add_ref__FP13DLIB_DISPLISTP6QWdatai	draw	rac5DrawMesh	wrap	a mesh's data, taken where the game's list refers to it (host/levels/draw_meshes.c)
+dlib_displist_add_call__FP13DLIB_DISPLISTP6QWdata	draw	rac5CallPacket	wrap	a crate's matrix, which the game prepares once
+SYSTEM_UploadMatrix__F15PS2_MATRIX_SLOTP7MATRIX4	draw	rac5UploadMatrix	wrap	the matrix stacks' matrices
+FOG_Update__FUi	draw	rac5UpdateFog	wrap	the fog's colour
+SYSTEM_ActivateMicrocode__F13PS2_MICROCODE	draw	rac5ActivateProgramFrame	wrap	the kind of mesh that comes next
+SYSTEM_SetAlphaTestMode__FbUcUi	draw	rac5SetAlphaTestFrame	wrap	the alpha test
+SYSTEM_SetDepthTestMode__FbUi	draw	rac5SetDepthTestFrame	wrap	the depth test
+SYSTEM_SetDepthWrite__Fb	draw	rac5SetDepthWriteFrame	wrap	whether the depth is written
+TexScale__Q34scee3Psp2Guff	draw	rac5TexScaleFrame	wrap	the texture coordinates' scale
+TexOffset__Q34scee3Psp2Guff	draw	rac5TexOffsetFrame	wrap	and their offset
+FlushTexTransform__Q34scee3Psp2Guv	draw	rac5FlushTexTransform	wrap	the two take effect
+image_upload__FP13DLIB_DISPLISTP10PS2Textureii	draw	rac5SendTextureFrame	wrap	the texture that is drawn with
+TEXMGR_SetActiveTextureFromRenderTarget__FP12RenderTargetb	draw	rac5TargetAsTextureFrame	wrap	a picture that the game drew is the texture
+MATERIAL_Activate__FPC12Material_PS2UiUib	draw	rac5ActivateMaterialFrame	wrap	a material's two colours
+LIGHT_SetupLightsNearPoint__FPC4VEC314LIGHTING_MODELUiPC9NodeLightUiPC16DirectionalLightUiPC10PointLight	draw	rac5SetLightsFrame	wrap	the lights near a place
+GDEMESH_RenderStaticMeshSimple__FP7MATRIX4UiUiUi	draw	rac5DrawTintedMeshFrame	wrap	a fixed mesh in one colour
+GDEMESH_RenderTieMeshImmediate__FP7MATRIX4PC14GDE_Header_PS2UcUibN24	draw	rac5DrawPropFrame	wrap	one prop
+SKIN_DrawMesh__FP14GDE_Header_PS2PUiUiibUiffT4fT4	draw	rac5DrawCharacterFrame	wrap	a character, from its mesh's commands
+UTIL_DrawTexturedRect__FssssffffUiUi	draw	rac5DrawTexturedRect	wrap	a rectangle of the texture: every letter is one (host/levels/draw_2d.c)
+UTIL_DrawFlatShadedRect__FssssUiUi	draw	rac5DrawFlatRect	wrap	a rectangle in one colour
+UTIL_Draw2DLine__FP4VEC3UiUi	draw	rac5DrawLine	wrap	a line
+Draw2DLineStrip__FP4VEC3UiUi	draw	rac5DrawLineStrip	wrap	a line through several points
+UTIL_Draw3DTexturedQuad__FP4VEC3P4VEC2T0T1T0T1T0T1Ui	draw	rac5DrawSeenQuad	wrap	a textured quad in the world
+func_01E79380	draw	rac5BeginParticlesFrame	wrap	what a layer of particles starts with
+func_1E79510	draw	rac5DrawParticlesFrame	wrap	a layer's particles (host/levels/draw_particles.c), by the name that their caller has for 0x01E79510
+func_L00_00F9ED60	draw	rac5ActivateProgramMenu	wrap	the menu's module's copy of SYSTEM_ActivateMicrocode
+func_L01_00DECAC8	draw	rac5UploadMatrixLevel	wrap	LEVEL_01's copy of SYSTEM_UploadMatrix
+func_L01_00DED088	draw	rac5ActivateProgram	wrap	LEVEL_01's copy of SYSTEM_ActivateMicrocode
+func_L01_00DED370	draw	rac5SetAlphaTest	wrap	LEVEL_01's copy of SYSTEM_SetAlphaTestMode
+func_L01_00DED490	draw	rac5SetDepthTest	wrap	LEVEL_01's copy of SYSTEM_SetDepthTestMode
+func_L01_00DED7E8	draw	rac5SetDepthWrite	wrap	LEVEL_01's copy of SYSTEM_SetDepthWrite
+func_L01_00DEBE20	draw	rac5TexScale	wrap	LEVEL_01's copy of TexScale
+func_L01_00DEBEF8	draw	rac5TexOffset	wrap	LEVEL_01's copy of TexOffset
+func_L01_00DEBE40	draw	rac5SendTexTransform	wrap	LEVEL_01's copy of FlushTexTransform
+func_L01_00DEF0D0	draw	rac5SendTexture	wrap	LEVEL_01's copy of image_upload
+func_L01_00DEDFD8	draw	rac5TargetAsTexture	wrap	LEVEL_01's copy of TEXMGR_SetActiveTextureFromRenderTarget
+func_L01_00DDF530	draw	rac5ActivateMaterial	wrap	LEVEL_01's copy of MATERIAL_Activate
+func_L01_00DD9B38	draw	rac5SetLights	wrap	LEVEL_01's copy of LIGHT_SetupLightsNearPoint
+VRAM_RenderTo__FP12RenderTargetUi	draw	rac5RenderToFrame	wrap	the picture that is drawn to: each frame starts with it
+func_L01_00DF0DD0	draw	rac5RenderTo	wrap	LEVEL_01's copy of VRAM_RenderTo
+func_L01_00DD1288	draw	rac5DrawTintedMesh	wrap	LEVEL_01's copy of GDEMESH_RenderStaticMeshSimple
+func_L01_00DD0E70	draw	rac5DrawProp	wrap	LEVEL_01's copy of GDEMESH_RenderTieMeshImmediate
+func_L01_00DCA640	draw	rac5DrawInOneColour	wrap	a character all in one colour
+func_L01_00DD7CE0	draw	rac5SetMenuLights	wrap	the lights and the colours of what stands in a menu
+func_L01_00F11A10	draw	rac5DrawField	wrap	a field of copies of one model
+func_L16_01009130	draw	rac5DrawWaves	wrap	the sea of LEVEL_16, a field of its waves
+func_L01_00F17B90	draw	rac5DrawCrates	wrap	the crates
+func_L01_00DD36D0	draw	rac5DrawCharacter	wrap	LEVEL_01's copy of SKIN_DrawMesh
+func_L08_00D2F4E0	draw	rac5BeginInstances	wrap	the lights and colours of the next
+func_L08_00D2F728	draw	rac5DrawInstances	wrap	many copies of one model, in LEVEL_08, LEVEL_15 and LEVEL_21
+func_L01_00D7FD98	draw	rac5DrawModelQueue	wrap	the queue of light models
+func_L01_00DDB8E8	draw	rac5DrawPropQueue	wrap	the queue of props
+func_L01_00DE4B90	draw	rac5BeginParticles	wrap	what a layer of particles starts with
+func_L01_00DE4D30	draw	rac5DrawParticles	wrap	a layer's particles (host/levels/draw_particles.c)
+func_L01_00DDA818	draw	rac5DrawSprites	wrap	the sorted transparent sprites
+func_L01_00DEF400	draw	rac5DrawTexturedRectLevel	wrap	LEVEL_01's copy of UTIL_DrawTexturedRect
+func_L01_00DEF930	draw	rac5DrawTurnedRectLevel	wrap	a turned rectangle of the texture
+func_L01_00DF0740	draw	rac5DrawFlatRectLevel	wrap	LEVEL_01's copy of UTIL_DrawFlatShadedRect
+func_L01_00DEFEB0	draw	rac5DrawColouredRunLevel	wrap	a strip of points with colours
+func_L01_00DF0318	draw	rac5DrawFlatRunLevel	wrap	a strip of points in one colour
+func_L01_00DED9B0	draw	rac5DrawSeenQuadLevel	wrap	LEVEL_01's copy of UTIL_Draw3DTexturedQuad
+func_L00_00F9E6E8	draw	rac5ShowFilmFrameMenu	wrap	a film's frame is shown, as bright as the colour says
+func_L01_00D70930	draw	rac5SendFilmBandLevel	wrap	LEVEL_01's copy of the first
+func_L01_00DEC7C8	draw	rac5ShowFilmFrameLevel	wrap	LEVEL_01's copy of the second

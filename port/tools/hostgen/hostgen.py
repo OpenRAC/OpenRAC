@@ -51,13 +51,14 @@ import release  # noqa: E402
 import retail  # noqa: E402
 import variant_check  # noqa: E402
 import level_variants  # noqa: E402
+import modules as module_view  # noqa: E402
 import ctype  # noqa: E402
 import patched_c  # noqa: E402
 import wide_c  # noqa: E402
 import prep  # noqa: E402
 from release_hand import Shared  # noqa: E402
 from lower import FnReport, LEVEL_SHORT_MISS, OTHER_LEVEL, STALE_JUMP_TABLE, Unit, UnitReport  # noqa: E402
-from program import Function, Program, Signature, callers_of_unprototyped, foreign_level, keep_place_levels, named_level, users_of_unresolved_derived, users_of_vu0_assembly, vu0_moves, _vu0_op, canon, cname, index_unit, prototype, inherit_results, uninherit_void_results, unbacked_results, merge, read_call_copies, read_level_twins, read_places, read_split_places, read_symbols, read_catalogue, params_from_declarations, widen_forwarded, widen_returns  # noqa: E402
+from program import Function, Program, Signature, callers_of_unprototyped, foreign_level, is_varying, keep_place_levels, named_level, shared_without_c, users_of_unresolved_derived, users_of_vu0_assembly, vu0_moves, _vu0_op, canon, cname, index_unit, prototype, inherit_results, uninherit_void_results, unbacked_results, merge, read_call_copies, read_level_twins, read_places, read_split_places, read_symbols, read_catalogue, params_from_declarations, widen_forwarded, widen_returns  # noqa: E402
 import program as program_module  # noqa: E402  (its NAME_PREFIX)
 
 HERE = Path(__file__).resolve().parent
@@ -129,6 +130,7 @@ def _index_one(rel: str):
     part.set_names(s["names"].get("code"), s["names"].get("data"))
     part.groups = s["groups"]
     part.records_by_address = s.get("records_by_address", False)
+    part.records_in_registers = s.get("records_in_registers", False)
     problems = index_unit(part, rel, unit.ast)
     for fix in unit.fixes:
         if fix.startswith("alias "):
@@ -311,7 +313,7 @@ def read_long_long_128(source: Path, cfg: dict) -> dict[str, tuple[str, ...]]:
             others.add(Path(*Path(row[0]).parts[1:]).with_suffix(".c").as_posix())
     units = set()
     for src in cfg["sources"]:
-        for p in (source / src).rglob("*.c"):
+        for p in c_files(source / src):
             rel = p.relative_to(source).as_posix()
             if any(rel == s or rel.startswith(s.rstrip("/") + "/") for s in cfg["skip"]) or other_levels_unit(rel, cfg):
                 continue
@@ -649,18 +651,26 @@ def other_levels_unit(rel: str, cfg: dict) -> bool:
     return level is not None and level not in levels
 
 
+def c_files(entry: Path) -> list[Path]:
+    """The C files of a "sources" entry: the file itself when it names one (a body a decompilation
+    keeps in another program's folder), else every one below the folder."""
+    return [entry] if entry.is_file() else sorted(entry.rglob("*.c"))
+
+
 def units_of(root: Path, cfg: dict) -> list[str]:
     """The decompilation's C files to translate: those under the sources, less the skipped ones."""
     units = []
     # A checkout whose files have names is listed by their addresses, as the build names its own.
     moved = decomp_view.address_paths(root) if cfg.get("game") in decomp_view.GAMES else {}
     for src in cfg["sources"]:
-        found = (p.relative_to(root).as_posix() for p in (root / src).rglob("*.c"))
+        found = (p.relative_to(root).as_posix() for p in c_files(root / src))
         # In the same order on Windows, whose own paths sort without regard to case.
         for rel in sorted((moved.get(rel, rel) for rel in found), key=PurePosixPath):
             if any(rel == s or rel.startswith(s.rstrip("/") + "/") for s in cfg["skip"]) or other_levels_unit(rel, cfg):
                 continue
             units.append(rel)
+    # The bodies of relocatable modules (modules.py), which the prepared copy has with names of their own.
+    units += cfg["module_view"].units() if cfg.get("module_view") else []
     # The levels' copies that run the front end's C (frontbin_copy_units): the prepared copy has
     # them, the decompilation does not.
     units += [u for u in (frontbin_copy_unit(r[0]) for r in cfg.get("frontbin_copy_units", [])) if u not in units]
@@ -778,6 +788,17 @@ def write_program_files(program: Program, out: Path, game: str) -> dict:
         fn += [f"    {{(openrac_host_fn){cname(sym)}, thunk_{k}}}," for k, (sym, _t) in enumerate(thunks)
                if k not in kept]
         fn += ["};", "#endif", ""]
+    if program.looked_up:
+        # What the functions that several relocatable modules have look up in the one that is loaded (OPENRAC_PLACE):
+        # a row for each module, 0 for what it does not have.
+        for overlay, _base in program.modules:
+            fn.append(f"static const gaddr k_places_{overlay:02d}[] = {{")
+            row = [f"0x{places.get(overlay, 0):08X}u," for places in program.looked_up.values()]
+            fn += ["    " + " ".join(row[i:i + 8]) for i in range(0, len(row), 8)]
+            fn += ["};", ""]
+        fn.append("static const openrac_module_places k_module_places[] = {")
+        fn += [f"    {{{overlay}, 0x{base:08X}u, k_places_{overlay:02d}}}," for overlay, base in program.modules]
+        fn += ["};", ""]
     copies = getattr(program, "level_copies", [])
     if copies:
         fn.append("static const openrac_level_copy k_level_copies[] = {")
@@ -792,6 +813,8 @@ def write_program_files(program: Program, out: Path, game: str) -> dict:
     if thunks:
         fn += ["#if OPENRAC_REGS_THUNKS", "    openrac_guest_register_thunks(k_thunks, sizeof k_thunks / sizeof k_thunks[0]);",
                "#endif"]
+    if program.looked_up:
+        fn.append(f"    openrac_guest_set_module_places(k_module_places, {len(program.modules)}, {len(program.looked_up)});")
     if copies:
         fn.append("    openrac_guest_add_level_copies(k_level_copies, sizeof k_level_copies / sizeof k_level_copies[0]);")
     fn.append("}")
@@ -1347,6 +1370,8 @@ def inputs_digest(source: Path, config: Path, cfg: dict, options: list[str], cac
         paths += sorted(source.glob("tests/mp_*.c"))
         paths += [source / "tools" / name for name in
                   ("rename.py", "symbols.py", "names.py", "srcfiles.py", "targets.py", "gp.py")]
+    if cfg.get("module_view"):
+        paths += cfg["module_view"].inputs()
     # Aliases and catalogues outside the include directories count too.
     paths += [source / t for t in cfg.get("aliases", []) + cfg.get("catalogues", [])]
     for key in ("places", "candidates", "executable_functions"):
@@ -1421,6 +1446,7 @@ def inputs_digest(source: Path, config: Path, cfg: dict, options: list[str], cac
         # as asmc.retail_source reads them; relative to the build's own folder they were never
         # found, so a disc set up after the first build left the stub-only C in place.
         stat_roots += [base / v for v in (a.get("retail") or {}).values() if v and isinstance(v, str)]
+        stat_roots += module_view.beside_the_executable(a, base)
         for root in stat_roots:
             for f in sorted(_files(root)):
                 st = f.stat()
@@ -1535,6 +1561,22 @@ def add_derived_names(cfg: dict, args: argparse.Namespace, source: Path) -> Path
         cfg["aliases"] = cfg.get("aliases", []) + [str(derived_table)]
         cfg["symbols"] = cfg["symbols"] + [str(derived_table)]
     return derived_table
+
+
+def add_modules(cfg: dict, args: argparse.Namespace, source: Path) -> None:
+    """The program's relocatable modules (hostgen.json "modules", modules.py): their units, and where the
+    assembly stage finds what has no C on the disc."""
+    view = module_view.configured(source, args.game.resolve().parent, cfg)
+    cfg["module_view"] = view
+    if view is None:
+        return
+    # A function that is translated from its instructions is one of its own in each module that has it: what
+    # hostgen.json says of it, by its place in the first, is said of them all.
+    for key in ("from_assembly", "returns_64"):
+        cfg[key] = [copy for name in cfg.get(key, []) for copy in view.copies(name)]
+    if cfg.get("asm"):
+        signatures = {copy: text for name, text in cfg["asm"].get("signatures", {}).items() for copy in view.copies(name)}
+        cfg["asm"] = {**cfg["asm"], "modules": view.retail_programs(), "signatures": signatures}
 
 
 def print_outputs(source: Path, cfg: dict) -> None:
@@ -1709,7 +1751,7 @@ def prepare_sources(args: argparse.Namespace, cfg: dict, source: Path, root: Pat
     overridden: set[str] = set()
     drafts = read_drafts(args.game.parent, cfg)
     for d in sorted(set(cfg["sources"] + cfg["includes"])):
-        if (source / d).is_dir():
+        if (source / d).exists():
             candidates = scoped_candidates(replacements["candidates"], replacements.get("candidate_scopes", {}), d)
             hand, own = read_hand(args.game.parent, cfg, d), read_overrides(args.game.parent, cfg, d)
             if replacements["aliases"]:
@@ -1721,6 +1763,20 @@ def prepare_sources(args: argparse.Namespace, cfg: dict, source: Path, root: Pat
                            overridden=overridden, release=RELEASE,
                            jobs=args.jobs, set_aside=cfg.get("set_aside_c"), doubles=cfg.get("doubles_as_integers"),
                            second_w=cfg.get("second_w"))
+    if cfg.get("module_view"):
+        view = args.out.resolve() / "view"
+        cfg["module_view"].write(view, args.jobs)
+        prep.copy_tree(view / module_view.UNITS, root / module_view.UNITS, prefix=module_view.UNITS,
+                       overrides=replacements["overrides"], overridden=overridden, jobs=args.jobs)
+    if cfg.get("headers"):
+        # A quoted #include finds a header beside the source before any -I folder: there too the
+        # port's copy takes the decompilation's place.
+        folder = args.game.parent / cfg["headers"]
+        for header in sorted(folder.rglob("*.h")):
+            for d in cfg["sources"]:
+                beside = root / d / header.relative_to(folder)
+                if beside.is_file():
+                    shutil.copyfile(header, beside)
     return used, overridden
 
 
@@ -2261,6 +2317,11 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
             program.places = {in_release(k): v for k, v in program.places.items()}
             program.boot_places = {in_release(k): v for k, v in program.boot_places.items()}
             program.sizes = {in_release(k): v for k, v in program.sizes.items()}
+    if cfg.get("module_view"):
+        found = cfg["module_view"].places(args.out.resolve() / "view")
+        program.places.update({name: [tuple(place) for place in places] for name, places in found["functions"].items()})
+        program.looked_up = {name: dict(map(tuple, places)) for name, places in found["looked_up"].items()}
+        program.modules = found["modules"]
     if cfg.get("split_places"):
         read_split_places(args.game.parent / cfg["split_places"], program)
     # hostgen.json "level_copies": {"places": <catalogue>, "from": N, "levels": [...],
@@ -2462,6 +2523,7 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
     program.ps2_float = set(cfg.get("ps2_float", [])) | program.literals_apart
     program.ps2_float_helpers = bool(cfg.get("ps2_float_helpers"))
     program.records_by_address = bool(cfg.get("records_by_address"))
+    program.records_in_registers = bool(cfg.get("records_in_registers"))
     program.map_wrappers = split_named_copies(program, cfg, port_host_text(args, cfg))
     # hostgen.json "same_c": {name: function}, an address the disc's code calls that is not the start of FUNCTION
     # but whose instructions do what its C does (a nop comes first): NAME runs that C.
@@ -2575,8 +2637,11 @@ def settle_signatures(program: Program, cfg: dict, source: Path, host_sigs: dict
     # A verified indirect entry can be absent even from the catalogue.
     # Keeping roots as declarations lets retail-backed translation find it.
     for sym in cfg.get("roots", []):
-        program.functions.setdefault(sym, Function(
+        f = program.functions.setdefault(sym, Function(
             sym, Signature(ctype.Base("int"), (), False, False), asm=True))
+        # Another program's C may declare it (a level that calls it): still no C of its own.
+        if f.unit is None and not f.asm and sym not in program.host:
+            program.functions[sym] = Function(sym, f.sig, None, asm=True, declared=f.declared)
     # The levels' copies of another program's functions (place_kinds_as_levels) have no C or
     # assembly file of their own: they are functions of the levels all the same, translated from
     # the levels' instructions.
@@ -3209,7 +3274,8 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
     out = args.out.resolve()
     try:
         derived_table = add_derived_names(cfg, args, source)
-    except derived.Missing as e:
+        add_modules(cfg, args, source)
+    except (derived.Missing, module_view.ModuleError, FileNotFoundError) as e:
         print(f"hostgen: error: {e}", file=sys.stderr)
         return 1
     if args.list:
@@ -3253,19 +3319,27 @@ def translate(args: argparse.Namespace, cfg: dict, source: Path, address_view: b
         used, overridden, units = first["used"], first["overridden"], first["units"]
     else:
         replacements = read_replacements(args, cfg, source)
-        used, overridden = prepare_sources(args, cfg, source, root, replacements)
+        try:
+            used, overridden = prepare_sources(args, cfg, source, root, replacements)
+        except module_view.ModuleError as e:
+            print(f"hostgen: error: {e}", file=sys.stderr)
+            return 1
         frontbin_copy_units(cfg, root, first_sources(args, cfg, source, out))
         own_units(cfg, root)
         units = units_of(root, cfg)
         if args.only:
             units = [u for u in units if u in args.only]
+    if cfg.get("module_view"):
+        for key, added in cfg["module_view"].tables(out / "view").items():
+            cfg[key] = cfg.get(key, []) + added
     program = new_program(cfg, source, address_view)
     # hostgen.json "headers": the port's own copies of headers of the decompilation, found first.
     headers = [(args.game.parent / cfg["headers"]).resolve()] if cfg.get("headers") else []
     flags = clangast.base_flags(headers + [Path(i) for i in cfg["includes"]] + [HERE / "include"], cfg["defines"])
     state = {"clang": clangast.clang_binary(), "root": root, "flags": flags, "out": out,
              "names": cfg["names"], "groups": cfg["groups"], "prefix": cfg.get("prefix", ""),
-             "records_by_address": bool(cfg.get("records_by_address"))}
+             "records_by_address": bool(cfg.get("records_by_address")),
+             "records_in_registers": bool(cfg.get("records_in_registers"))}
 
     if (cfg.get("asm") or {}).get("resident_predicates"):
         program.resident_excluded = set(used) | set(overridden)
@@ -3301,6 +3375,9 @@ def translate(args: argparse.Namespace, cfg: dict, source: Path, address_view: b
               file=sys.stderr)
     if strays:
         return 1
+    # What is another function in each module has no body to look for (lower.py calls it through its address).
+    for sym in [s for s in program.functions if is_varying(s)]:
+        del program.functions[sym]
     host_sigs = {sym: sig for sym, (_name, sig) in host_rows.items()}
     if cfg.get("params_from_declarations"):
         # What the port's own C calls keeps the signature it calls it by (params_from_declarations leaves it).
@@ -3377,6 +3454,13 @@ def translate(args: argparse.Namespace, cfg: dict, source: Path, address_view: b
     summary = write_outputs(out, args, cfg, program, units, reports, problems, host_rows, used, overridden,
                             inherited, asm_stage, asm_results)
     if summary is None:
+        return 1
+    without_c = shared_without_c(program, {f.name: f.reason for r in reports for f in r.functions if f.status == "stub"})
+    for name in without_c:
+        why = next((f.reason for r in reports for f in r.functions if f.name == name and f.status == "stub"), "no C")
+        print(f"hostgen: error: {name} is in several modules and has no C that could be translated ({why}): list it in "
+              "hostgen.json \"from_assembly\" (or its unit in \"skip\")", file=sys.stderr)
+    if without_c:
         return 1
     strays = [(r.unit, p) for r in reports for p in r.problems if p.startswith(OTHER_LEVEL)]
     for unit, problem in strays:

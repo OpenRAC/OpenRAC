@@ -17,10 +17,17 @@
 extern "C" {
 #endif
 
+/* openrac_game_ui_image::swizzled, what the game keeps in the order of the console's chip: the entries
+ * of a 256-colour palette; the pixels of a 4 or 8 bit image (Size Matters sends its pictures so, 8
+ * bits as 32-bit pixels and 4 bits as 16-bit ones), with which an 8 bit image has its palette so too. */
+#define OPENRAC_UI_SWIZZLED_PALETTE 1u
+#define OPENRAC_UI_SWIZZLED_PIXELS 2u
+
 /* An image of the 2D layer in game memory: `pixels` and `palette` are game addresses (palette 0
  * for 32-bit pixels), `bits` 4, 8 or 32 per pixel in rows top first (4: the low nibble first), the
  * palette 16 or 256 32-bit colours (RGBA, alpha 0x80 opaque); `swizzled`: a 256-colour palette in
- * the game's stored order, whose entries 8 to 15 and 16 to 23 of each 32 trade places.
+ * the game's stored order, whose entries 8 to 15 and 16 to 23 of each 32 trade places (1), and
+ * pixels that are not in rows (OPENRAC_UI_SWIZZLED_PIXELS).
  * For a glyph only, zero bits names a host picture set by openrac_frame_picture_set in pixels. */
 typedef struct openrac_game_ui_image {
     uint32_t pixels;

@@ -65,6 +65,11 @@ class Reading(unittest.TestCase):
         self.assertIn("rac1-pal", build_port.games())
         self.assertEqual(build_port.default_source("rac1-pal"), build_port.ROOT / "games" / "rac1" / "decomp")
 
+    def test_a_port_that_is_being_tried_is_built_by_name_only(self):
+        self.assertIn("rac5-ntsc", build_port.trials())
+        self.assertNotIn("rac5-ntsc", build_port.games())
+        self.assertEqual(build_port.default_source("rac5-ntsc"), build_port.ROOT / "games" / "rac5" / "decomp")
+
     def test_clang_is_looked_for_in_order(self):
         env = {"OPENRAC_CLANG": "X:/mine/clang.exe", "PROGRAMFILES": "X:/PF", "USERPROFILE": "X:/me", "PATH": ""}
         found = build_tools.clang_candidates(env, Path("X:/VS"))

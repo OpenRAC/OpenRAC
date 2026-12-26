@@ -2,7 +2,8 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // The 2D layer's game images (game/common/frontend/ui_images.h): 4-bit, 8-bit and 32-bit decodes,
-// the 256-colour palette's stored order, the content hash and the cache's reuse.
+// the 256-colour palette's stored order, pixels in the chip's order, the content hash and the cache's
+// reuse.
 #include <array>
 #include <cstdint>
 #include <vector>
@@ -72,6 +73,62 @@ void test_eight_bits_stored_palette() {
 
     CHECK(out.rgba.size() == 16);
     CHECK(out.rgba[0] == 3 && out.rgba[4] == 9 && out.rgba[8] == 17 && out.rgba[12] == 40);
+}
+
+// Pixels in the order of the console's chip, 8 bits and 4: rows come out.
+void test_pixels_in_blocks() {
+    openrac_game_ui_image image{};
+
+    image.width = 16;
+    image.height = 16;
+    image.bits = 8;
+    image.palette = 1;
+    image.swizzled = OPENRAC_UI_SWIZZLED_PALETTE | OPENRAC_UI_SWIZZLED_PIXELS;
+    std::vector<std::uint8_t> pixels(256);
+
+    // Each byte is its own place in the data.
+    for (std::size_t i = 0; i < pixels.size(); ++i) {
+        pixels[i] = static_cast<std::uint8_t>(i);
+    }
+
+    const auto palette = grey_palette<256>([](std::uint32_t i) {
+        return ((i >> 3) & 1) != ((i >> 4) & 1) ? i ^ 0x18 : i;
+    });
+    const auto out = decode_ui_image(image, pixels, palette);
+
+    // The first row begins with the first bytes of the first two 32-bit pixels, and its ninth texel is the
+    // third byte of the first; the first pixel's second byte is two rows below.
+    CHECK(out.rgba.size() == 1024);
+    CHECK(out.rgba[0] == 0 && out.rgba[4] == 4 && out.rgba[32] == 2);
+    CHECK(out.rgba[(2 * 16 + 4) * 4] == 1);
+
+    // As rows, the same bytes are another picture, under another hash.
+    openrac_game_ui_image rows = image;
+    rows.swizzled = OPENRAC_UI_SWIZZLED_PALETTE;
+    CHECK(decode_ui_image(rows, pixels, palette).rgba[32] == 8);
+    CHECK(
+        openrac::frontend::ui_image_hash(image, pixels, palette)
+        != openrac::frontend::ui_image_hash(rows, pixels, palette)
+    );
+
+    // 4 bits: every texel is one of the data's, and each of the 32 by 32 comes once.
+    image.width = 32;
+    image.height = 32;
+    image.bits = 4;
+    std::vector<std::uint8_t> pairs(512, 0);
+    pairs[0] = 0x21;
+    const auto small =
+        decode_ui_image(image, pairs, grey_palette<16>([](std::uint32_t i) { return i; }));
+    int ones = 0;
+    int twos = 0;
+
+    // Only the first byte's two texels have a colour.
+    for (std::size_t i = 0; i < small.rgba.size(); i += 4) {
+        ones += small.rgba[i] == 1 ? 1 : 0;
+        twos += small.rgba[i] == 2 ? 1 : 0;
+    }
+
+    CHECK(small.rgba.size() == 4096 && small.rgba[0] == 1 && ones == 1 && twos == 1);
 }
 
 // 32 bits a pixel: copied as they are; a short buffer decodes to nothing.
@@ -181,6 +238,7 @@ void test_kept_sources() {
 int main() {
     test_four_bits_low_nibble_first();
     test_eight_bits_stored_palette();
+    test_pixels_in_blocks();
     test_thirty_two_bits_and_short_input();
     test_cache_by_content();
     test_kept_sources();

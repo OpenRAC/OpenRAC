@@ -99,6 +99,44 @@ std::uint64_t tick_key(
     return key;
 }
 
+// The pixel formats of the console's chip that a picture not in rows has: what it is sent as, and what
+// it is read as.
+enum : std::uint8_t {
+    kPixels32 = 0x00,
+    kPixels16 = 0x02,
+    kIndices8 = 0x13,
+    kIndices4 = 0x14
+};
+
+// Whether the pixels of `image` are in the chip's order.
+bool pixels_swizzled(const openrac_game_ui_image& image) {
+    return (image.swizzled & OPENRAC_UI_SWIZZLED_PIXELS) != 0 && image.bits != 32;
+}
+
+// The indices of `image`, whose `pixels` are in the chip's order, in rows. The game sends half of each
+// side: a 32-bit pixel is two texels of 8 bits each way, and a 16-bit one, with the sides exchanged,
+// two of 4 bits.
+std::vector<std::uint8_t> pixels_in_rows(
+    const openrac_game_ui_image& image, std::span<const std::uint8_t> pixels
+) {
+    const bool bytes = image.bits == 8;
+    const int across = (bytes ? image.width : image.height) / 2;
+    const int down = (bytes ? image.height : image.width) / 2;
+
+    // Buffers are counted in 64 pixels, one at least.
+    return renderer::reinterpret(
+        pixels.first(ui_image_pixel_bytes(image)),
+        bytes ? kPixels32 : kPixels16,
+        across,
+        down,
+        static_cast<std::uint32_t>(std::max(1, (across + 63) / 64)),
+        bytes ? kIndices8 : kIndices4,
+        image.width,
+        image.height,
+        static_cast<std::uint32_t>(std::max(1, image.width / 64))
+    );
+}
+
 // Returns the indices of a 256-colour `image` and its palette in index order, undoing the stored
 // order, for a PCSX2-format pack's names.
 std::shared_ptr<renderer::UiIndexed> indices_of(
@@ -154,6 +192,14 @@ UiPixels decode_ui_image(
     if (pixels.size() < ui_image_pixel_bytes(image) || pixels.empty()
         || palette.size() < ui_image_palette_bytes(image)) {
         return out;
+    }
+
+    std::vector<std::uint8_t> rows;
+
+    // What follows reads rows.
+    if (pixels_swizzled(image)) {
+        rows = pixels_in_rows(image, pixels);
+        pixels = rows;
     }
 
     out.width = image.width;
@@ -233,15 +279,16 @@ bool UiImageCache::keep_decoded(
     std::shared_ptr<renderer::UiIndexed> indexed;
 
     // Only a 256-colour image keeps its indices, and only while such a pack is loaded.
-    if (m_keep_indexed && image.bits == 8 && palette.size() == std::size_t{256} * 4) {
+    if (m_keep_indexed && !pixels_swizzled(image) && image.bits == 8
+        && palette.size() == std::size_t{256} * 4) {
         indexed = indices_of(image, pixels, palette);
     }
 
     // An interface texture run (polaris/assets/textures/interface_run.h) notes a 256-colour image whose
     // palette is in the stored (CSM1) order: rebuilt from those bytes as an effect's texture is, it
     // is this picture, so the export can make it from the disc.
-    if (renderer::interface_run::recording() && image.bits == 8 && image.swizzled != 0
-        && palette.size() == std::size_t{256} * 4) {
+    if (renderer::interface_run::recording() && !pixels_swizzled(image) && image.bits == 8
+        && image.swizzled != 0 && palette.size() == std::size_t{256} * 4) {
         renderer::interface_run::note_indexed8(
             *rgba,
             pixels,
