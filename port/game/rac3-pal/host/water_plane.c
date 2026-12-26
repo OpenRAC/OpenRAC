@@ -53,7 +53,12 @@
  * player's Field of View. Read as they are, the corner ray and the side plane were the 4:3 view's,
  * so every row stopped at the 4:3 sides and the water ended in two straight lines there, with the
  * world drawn on past them. They are opened as the draw callback lists' view tests are (wide_view.c,
- * game fix fix_wide_liquids); the grid keeps its 65 points a row, a little further apart.
+ * game fix fix_wide_liquids); a row keeps its 65 points across the view, a little further apart.
+ *
+ * The console's row ends at the sides of the view. The window draws a list one tick after it was
+ * built, from the camera of the tick it draws, so while the camera turned the row ended short of the
+ * side it turned to: by 7.4 degrees with the stick held over in multiplayer. Each row goes on for 12
+ * points past either side, about 9 degrees.
  *
  * The program's mipmapped surface texture (TEX1 with MIPTBP1/2) is not passed on: its levels are
  * made by the window from the picture (TEX1 asks for them, the effect renderer builds the chain).
@@ -141,7 +146,8 @@ static float row_step_units(void) {
 enum {
     WAVES = 8,
     WAVE_SIZE = 0x1C,
-    SIDE = 32, /* points either side of a row's centre */
+    IN_VIEW = 32,        /* points from a row's centre to the side of the view */
+    SIDE = IN_VIEW + 12, /* points either side of a row's centre (see the top) */
     COLUMNS = 2 * SIDE + 1,
     STRIP = 2 * COLUMNS, /* a strip joins two rows */
     ROWS = 50 + 50 + 5,
@@ -532,7 +538,7 @@ static int frame_grid(
     }
 
     *centre = middle;
-    *column_step = scale(across, d * 0.015625f);
+    *column_step = scale(across, d / (2 * IN_VIEW));
 
     /* the rows' direction: the view's horizontal forward, from the axis the roll leaves level */
     Vec3 f;
