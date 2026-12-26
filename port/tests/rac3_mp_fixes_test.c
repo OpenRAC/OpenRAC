@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *
- * Multiplayer map fixes on guest memory, with stand-ins for the wrapped game functions. Compile
- * this translation unit with the PAL game include paths and dead stripping (-Wl,-dead_strip on
- * macOS, -ffunction-sections -fdata-sections -Wl,--gc-sections on Linux). No game or disc needed. */
+ * Multiplayer map fixes on guest memory, with stand-ins for the wrapped game functions
+ * (rac3_host/mp_fixes). Dead stripping drops the wraps, whose game code is not here. No game or
+ * disc needed. */
 #include <stdarg.h>
 #include <stdlib.h>
 
@@ -171,6 +171,39 @@ static void check_input(void) {
     GREF(float, DATA + NET_DATA_HIT_POINTS) = 1;
     CHECK(fix_player_update(40, HERO, read_timer) == 0);
     GREF(uint8_t, HERO + PLAYER_IS_LOCAL) = 0;
+}
+
+/* func_L39_0065F1A8 with the hero running, little stick tilt and the mine's tag (zero).
+ * Only the firing flag is left to test. The direct attack has already failed on an empty hand. */
+static int pending_shot(int player) {
+    return GREF(uint8_t, player + 0x1A07) ? 0x22 : 0;
+}
+
+static void check_put_away(void) {
+    for (int local = 0; local <= 1; local++) {
+        GREF(uint8_t, HERO + PLAYER_IS_LOCAL) = local;
+        GREF(gaddr, HERO + 0x748) = 0x9000;
+        GREF(int32_t, HERO + 0x2448) = 0x32;
+        GREF(uint8_t, HERO + 0x1A07) = 1;
+        GREF(int32_t, HERO + 0x754) = 0;
+        GREF(int32_t, HERO + 0x474) = 2;
+        GREF(int32_t, HERO + 0x478) = 6;
+        CHECK(fix_player_update(40, HERO, pending_shot) == 0x22);
+        CHECK(GREF(int32_t, HERO + 0x754) == 0);
+
+        /* Leaving (id still present), then removed. The layer can outlive the hand. */
+        for (int leaving = 1; leaving >= 0; leaving--) {
+            GREF(int32_t, HERO + 0x474) = leaving ? 3 : 0;
+            GREF(int32_t, HERO + 0x478) = leaving ? 6 : 0;
+            GREF(uint8_t, HERO + 0x1A07) = 1;
+            GREF(int32_t, HERO + 0x754) = 0;
+            CHECK(fix_player_update(40, HERO, pending_shot) == 0);
+            CHECK(GREF(int32_t, HERO + 0x754) == 1);
+            CHECK(GREF(gaddr, HERO + 0x748) == 0x9000);
+        }
+    }
+    GREF(uint8_t, HERO + PLAYER_IS_LOCAL) = 0;
+    GREF(gaddr, HERO + 0x748) = 0;
 }
 
 /* The server and the game can report departure in different frames. */
@@ -963,6 +996,7 @@ int main(void) {
     check_equip();
     check_hit();
     check_input();
+    check_put_away();
     check_membership();
     check_events();
     check_units();

@@ -72,6 +72,12 @@
  * func_L39_00656F28, and the gadget equip, func_L39_0063FDA8). Offsets from its address. */
 #define PLAYER_Z 0xA8u            /* its position's height (a float) */
 #define PLAYER_NO_INPUT 0x320u    /* frames left with no input (a short) */
+#define PLAYER_HAND_STATE 0x474u  /* 2 equipped, 3 leaving, 0 empty */
+#define PLAYER_FIRE_LAYER 0x748u  /* the upper-body firing animation */
+#define PLAYER_LAYER_FADE 0x754u
+#define PLAYER_FIRE_LOOP 0x1A05u
+#define PLAYER_FIRING 0x1A07u
+#define PLAYER_FIRE_SEQUENCE 0x2448u
 #define PLAYER_IS_LOCAL 0x1A14u   /* a byte: this console's player */
 #define PLAYER_IN_BASE 0x1A15u    /* a byte: below the death height but in a base, not dying */
 #define PLAYER_ATTACKER 0x24CCu   /* last damaging player's id */
@@ -515,7 +521,19 @@ static int fix_player_update(int map, int player, int (*game)(int)) {
         touch_player_update(p);
     }
 
-    /* Both fixes act on this console's own player only. */
+    /* On a switch, 00640738 calls 00622288 to stop the shot. It leaves sequence 0x32
+     * running while its layer exists, even after the hand leaves. When the stick eases
+     * off, 0065F1A8 can then start state 0x22 with no item. Finish the ordinary stop
+     * before that test, leaving the layer to fade in 0062C6A0. */
+    if (fixes_on() && p != 0 && GREF(uint8_t, p + PLAYER_FIRING)
+        && GREF(int32_t, p + PLAYER_HAND_STATE) != 2
+        && GREF(int32_t, p + PLAYER_FIRE_SEQUENCE) == 0x32 && GREF(gaddr, p + PLAYER_FIRE_LAYER)) {
+        GREF(uint8_t, p + PLAYER_FIRING) = 0;
+        GREF(uint8_t, p + PLAYER_FIRE_LOOP) = 0;
+        GREF(int32_t, p + PLAYER_LAYER_FADE) = 1;
+    }
+
+    /* The dead player's input lock and the base fix act on this console's own player only. */
     if (fixes_on() && p != 0 && GREF(uint8_t, p + PLAYER_IS_LOCAL) != 0) {
         /* The jump and crouch tests read this as a boolean. Do not extend a real timer. */
         if (is_dead(p) && GREF(int16_t, p + PLAYER_NO_INPUT) == 0) {
@@ -607,7 +625,7 @@ static int player_present(int map, gaddr player, gaddr net, int (*in_session)(in
         return 0;
     }
 
-    const int room = rac3_room_player_of(client) != NULL;
+    const int in_room = rac3_room_player_of(client) != NULL;
     const int session = in_session(client) != 0;
 
     /* A turret can ask many times per tick. Log the first observation and each membership
@@ -619,24 +637,24 @@ static int player_present(int map, gaddr player, gaddr net, int (*in_session)(in
             int session;
         } last[RAC3_ROOM_MAX];
 
-        if (last[client].map != map || last[client].room != room
+        if (last[client].map != map || last[client].room != in_room
             || last[client].session != session) {
             last[client].map = map;
-            last[client].room = room;
+            last[client].room = in_room;
             last[client].session = session;
             rac3_mp_log(
                 "[info] rac3: hero_membership map=%d client=%d slot=%d room=%d session=%d now=%d\n",
                 map,
                 client,
                 GREF(int32_t, player + PLAYER_SLOT),
-                room,
+                in_room,
                 session,
                 GREF(int32_t, NET_TIME)
             );
         }
     }
 
-    return room && session;
+    return in_room && session;
 }
 
 /* func_L39_006481F8 (L39_00647A20.c) filters turret, homing and lock-on targets. An empty seat
