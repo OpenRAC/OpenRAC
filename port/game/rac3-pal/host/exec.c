@@ -135,14 +135,23 @@ void rac3_exec_write_arguments(gaddr block) {
  * memory gives "". */
 static void copy_string(char* out, size_t size, gaddr at) {
     size_t k = 0;
+    gaddr end = 0;
+
+    /* The console's memory, or the port's own: an argument the game writes in a function's frame is on
+     * the game stack, above main memory. */
+    if (at < GUEST_RAM_SIZE) {
+        end = GUEST_RAM_SIZE;
+    } else if (at - GUEST_PORT < GUEST_PORT_SIZE) {
+        end = GUEST_PORT + GUEST_PORT_SIZE;
+    }
 
     /* A null or out-of-memory pointer gives an empty string rather than a read outside the game's
      * memory. */
-    if (at != 0 && at < 0x02000000u) {
+    if (at != 0 && end != 0) {
         const char* s = (const char*)G(at);
 
-        /* The copy stops at the end of `out`, the end of main memory or the string's end. */
-        while (k + 1 < size && at + k < 0x02000000u && s[k] != '\0') {
+        /* The copy stops at the end of `out`, the end of that memory or the string's end. */
+        while (k + 1 < size && k < end - at && s[k] != '\0') {
             out[k] = s[k];
             ++k;
         }
