@@ -1,7 +1,7 @@
 # The libraries Ratchet & Clank (NTSC-U) calls, by entry point, and what the port does with
 # each: the same columns and port values as port/game/rac1-pal/libraries.tsv, whose rows
 # these are, carried to this version's addresses through the version map
-# (port/tools/versionmap; README.md). The symbol is what the NTSC decomp calls the function
+# (port/trespasser/translator/match; README.md). The symbol is what the NTSC decomp calls the function
 # at that address (its names are not always the library's); the notes keep PAL's symbol.
 # A row of rac1-pal's whose host C this game does not have yet is not here.
 #
@@ -290,7 +290,7 @@ func_L08_002DA0D0	game	func_L08_002DA0D0	host	a place the catalogue folds into a
 func_L14_00303350	game	func_L14_00303350	host	a place the catalogue folds into another function although its code differs (split_places.tsv, rac1/host/variants.c); PAL func_L14_003047D8	void (void)
 func_L18_002FAD08	game	func_L18_002FAD08	host	a place the catalogue folds into another function although its code differs (split_places.tsv, rac1/host/variants.c); PAL func_L18_002FC168	void (void)
 func_L00_001FEEE8	game	func_L00_001FEEE8	host	a place the catalogue folds into another function although its code differs (split_places.tsv, rac1/host/variants.c); PAL func_L00_001FEE98	int (int)
-func_L00_001FEF20	game	func_L00_001FEF20	host	a place the catalogue folds into another function although its code differs (split_places.tsv, rac1/host/variants.c); PAL func_L00_001FEED0	int (int)
+func_L00_001FEEB0	game	func_L00_001FEEB0	host	a place the catalogue folds into FUN_001f96f8 although it reads another factor (split_places.tsv, host/catalogue.c)	int (int)
 func_L00_001FEEA0	game	func_L00_001FEEA0	host	a place the catalogue folds into another function although its code differs (split_places.tsv, rac1/host/variants.c); PAL func_L00_001FEE50	float (float)
 func_L00_001FEF10	game	func_L00_001FEF10	host	a place the catalogue folds into another function although its code differs (split_places.tsv, rac1/host/variants.c); PAL func_L00_001FEEC0	float (float)
 func_L00_001FEF48	game	func_L00_001FEF48	host	a place the catalogue folds into another function although its code differs (split_places.tsv, rac1/host/variants.c); PAL func_L00_001FEEF8	float (float)

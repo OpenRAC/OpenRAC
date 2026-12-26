@@ -5,7 +5,7 @@
 Run unittest's tests in several processes at once, for test suites that spend their time in
 Clang and other child programs (hostgen's). The same discovery as `python -m unittest discover`.
 
-  python3 tools/parallel_unittest.py -s port/tools/hostgen [-p 'test*.py'] [-j N]
+  python3 tools/parallel_unittest.py -s port/trespasser/tests [-p 'test*.py'] [-j N]
 
 Each test runs on its own in a worker; a class's setUpClass runs again in each worker that takes
 one of its tests. Prints one line per test, then every failure, and exits 1 when one failed.

@@ -1,4 +1,4 @@
-# copy	name	file	renames	as -- port/tools/hostgen/game_copies_rac3.py
+# copy	name	file	renames	as -- port/trespasser/translator/match/game_copies_rac3.py
 func_L40_003C5180	func_L01_002F7800	src/levels/shared/L01_002F7800.c	func_L01_002F7800=func_L40_003C5180
 func_L40_003D61D0	func_L01_002F8F10	src/levels/shared/L01_002F7800.c	func_L01_002F8F10=func_L40_003D61D0
 func_L39_0051A458	func_L01_002F9578	src/levels/shared/L01_002F7800.c	func_003824E0=func_L39_005B4410,func_003C24B0_002F9578=func_L39_005AA140,func_003C7C38=func_L39_005AD2B0,func_L01_002F9578=func_L39_0051A458,func_L01_0043B9E8=func_L39_005AC528

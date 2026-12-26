@@ -1176,7 +1176,7 @@ generator's other input, and experimental (section 4). From it:
   ----` that nothing else edits (hand-written rows stay above it). The other
   disc's symbol comes from `catalogue_symbols`
   ([rac1.ntsc.tsv](../../sdk/bindings/rac1.ntsc.tsv), made once with
-  `port/tools/versionmap/carry.py names` from the two discs' map: 585 the
+  `port/trespasser/translator/match/carry.py names` from the two discs' map: 585 the
   same instructions, 60 changed at the same place); committed, so the
   generator needs no disc;
 - **ids**: `rac1.moby.<name>.update`, `<name>` the function's own name less

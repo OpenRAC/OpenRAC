@@ -1,5 +1,5 @@
 # What the port's C for NTSC-U (hand.tsv's rows) does otherwise than the US code on purpose, for
-# port/tools/versionmap/xcheck.py (README.md, "Checking the hand C against the US code"). A row of
+# port/trespasser/translator/match/xcheck.py (README.md, "Checking the hand C against the US code"). A row of
 # this table that matches nothing any more fails the check too: drop it with the change that ends it.
 # row	kind	item	reason
 FUN_001fa820	code-call	FUN_001fa728	the sphere test is the static helper FUN_001fa728 is made of: the alpha needs the test's far value, which retail keeps in a VU0 register across its call

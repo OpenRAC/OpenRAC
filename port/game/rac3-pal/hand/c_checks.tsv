@@ -1,6 +1,6 @@
 # The decompilation's functions the port runs as C that it took from the disc before, and the overrides
 # of functions with C (overrides.tsv): how each is checked against the disc's instructions, as the
-# whole game's translation has it (port/tools/hostgen/discdiff.py --gen, which says what the columns are).
+# whole game's translation has it (port/trespasser/translator/proof/discdiff.py --gen, which says what the columns are).
 # Six functions have no row: with random data the check differs where the game does not. A register
 # nobody reads (func_L16_003CB420, func_L01_003FEA68, func_L01_00506E30), a stack buffer not written yet
 # (func_L20_003E84B0), a table the test leaves empty (func_L01_004241F0), a float too small to be a time

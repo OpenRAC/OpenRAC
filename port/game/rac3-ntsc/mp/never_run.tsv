@@ -1,4 +1,4 @@
-# Functions without C that nothing this program runs can reach (port/tools/hostgen/never_run.py; never by
+# Functions without C that nothing this program runs can reach (port/trespasser/translator/checks/never_run.py; never by
 # hand, but for the rows that say so): hostgen leaves each as its stub, which says so if it is called, instead of translating it from the
 # disc (hostgen.json "asm" "never_run"). callers: the functions with C that call it and never run themselves.
 # name	why	callers

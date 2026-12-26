@@ -3,9 +3,8 @@
 //! A checkout builds each game from source (tools/build_port.py: CMake and a C compiler, Visual
 //! Studio on Windows), which takes long. When the launcher installed on the same computer
 //! (tools/bundle_standalone.py's copy) carries a game built from what the checkout has now, the
-//! checkout's launcher plays that game instead, as the installed launcher would: Up Your Arsenal
-//! then builds only its part from the disc (tools/asm_part.py, with the copy's Python and Zig),
-//! a few minutes and no compiler to install.
+//! checkout's launcher plays that game instead, as the installed launcher would, with no compiler to
+//! install.
 //!
 //! "What the checkout has now": the game's decompilation and everything else it is built from
 //! (port_build::BUILT_FROM, and the extractor, which writes the levels the game reads) are the same
@@ -17,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use crate::actions::{Action, ActionFile, Need, Requirement};
+use crate::actions::{Action, ActionFile};
 use crate::port_build;
 
 /// The installed launcher's copy of OpenRAC on this computer, if there is one: the folder its
@@ -120,7 +119,7 @@ pub fn apply(file: &mut ActionFile, root: &Path, copy: &Path) {
         if !same_inputs(root, &game, &commit) {
             continue;
         }
-        play_from(list, theirs, copy);
+        play_from(list, copy);
     }
 }
 
@@ -140,65 +139,18 @@ fn carried(dir: &Path, artifact: &str) -> Option<PathBuf> {
 }
 
 /// `list` (one version's actions) playing the copy's programs: each action whose artifact is a
-/// program the copy carries names that one; Play and Play with your edits take the part the copy
-/// builds from the disc, and the copy's step that builds it comes before Play.
-fn play_from(list: &mut Vec<Action>, theirs: &[Action], copy: &Path) {
-    let plain = |p: PathBuf| crate::detect::plain(&p).display().to_string();
-    // Validate the disc step before changing any paths. An incomplete installation
-    // must leave Play, its dependencies and the checkout's own build together.
-    let disc = if let Some(step) = theirs.iter().find(|a| a.id == "port-part") {
-        let (Some(made), Some(python), [script, command, game, ..]) =
-            (step.makes.clone(), crate::detect::bundled_python(copy), step.args.as_slice())
-        else {
-            return;
-        };
-        if made.is_empty()
-            || script != "tools/asm_part.py"
-            || command != "build"
-            || !copy.join(script).is_file()
-            || !copy.join("port/asm-part").join(game).join("kit.json").is_file()
-        {
-            return;
-        }
-        let mut part = step.clone();
-        part.program = Some(python.display().to_string());
-        part.cwd = Some(plain(copy.to_path_buf()));
-        part.requires.retain(|r| *r != Requirement::Python);
-        part.from_copy = true;
-        Some((part, made))
-    } else {
-        if theirs.iter().any(|a| a.id == "play" && a.args.iter().any(|arg| arg == "--asm-part")) {
-            return;
-        }
-        None
-    };
+/// program the copy carries names that one.
+fn play_from(list: &mut [Action], copy: &Path) {
     for action in list.iter_mut() {
         let Some(artifact) = action.artifact.as_deref() else { continue };
         if !artifact.starts_with(port_build::BUILD_DIR) {
             continue;
         }
         if let Some(path) = carried(copy, artifact) {
-            action.artifact = Some(plain(path));
+            action.artifact = Some(crate::detect::plain(&path).display().to_string());
             action.from_copy = true;
         }
     }
-    let Some((part, made)) = disc else { return };
-    for action in
-        list.iter_mut().filter(|a| a.from_copy && matches!(a.id.as_str(), "play" | "play-edited" | "interface-run"))
-    {
-        if !action.args.iter().any(|a| a == "--asm-part") {
-            action.args.extend(["--asm-part".to_string(), made.clone()]);
-        }
-        if !action.needs.iter().any(|n| n.path == made) {
-            action.needs.push(Need {
-                path: made.clone(),
-                from: "the game built from your disc (Build the game from your disc)".into(),
-            });
-        }
-    }
-    list.retain(|a| a.id != part.id);
-    let at = list.iter().position(|a| a.id == "play").unwrap_or(list.len());
-    list.insert(at, part);
 }
 
 #[cfg(test)]
@@ -209,39 +161,17 @@ mod tests {
         serde_json::from_value(json).unwrap()
     }
 
-    /// A copy as bundle_standalone.py makes it, carrying `game`'s program, with Up Your Arsenal's
-    /// part step when `part`.
-    fn copy(dir: &Path, part: bool) {
+    /// A copy as bundle_standalone.py makes it, carrying Up Your Arsenal's program.
+    fn copy(dir: &Path) {
         let exe = if cfg!(windows) { "openrac-rac3-pal.exe" } else { "openrac-rac3-pal" };
         std::fs::create_dir_all(dir.join("port/build/release")).unwrap();
         std::fs::write(dir.join("port/build/release").join(exe), "").unwrap();
-        let python = if cfg!(windows) { "python/python.exe" } else { "python/bin/python3" };
-        std::fs::create_dir_all(dir.join(python).parent().unwrap()).unwrap();
-        std::fs::write(dir.join(python), "").unwrap();
         std::fs::write(dir.join("STANDALONE"), format!("version: 1.2.0\ncommit: {}\n", "a".repeat(40))).unwrap();
-        let made = "{data}/asm-part/0123456789abcdef/libopenrac-rac3-pal-part.dll";
-        let mut actions = vec![];
-        if part {
-            for file in ["tools/asm_part.py", "port/asm-part/rac3-pal/kit.json"] {
-                let path = dir.join(file);
-                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-                std::fs::write(path, "").unwrap();
-            }
-            actions.push(serde_json::json!({
-                "id": "port-part", "label": "Build the game from your disc", "kind": "build",
-                "program": "{python}", "args": ["tools/asm_part.py", "build", "rac3-pal", "--disc", "{disc}",
-                "--out", "{data}/asm-part/0123456789abcdef"], "makes": made, "cwd": ".",
-                "requires": ["disc", "python"]}));
-        }
-        let mut play = serde_json::json!({
+        let play = serde_json::json!({
             "id": "play", "label": "Play", "kind": "play", "program": "{artifact}",
             "args": ["--data", "{data}"], "requires": ["artifact"],
             "artifact": "port/build/release/openrac-rac3-pal.exe"});
-        if part {
-            play["args"] = serde_json::json!(["--data", "{data}", "--asm-part", made]);
-        }
-        actions.push(play);
-        let file = serde_json::json!({"format": 1, "versions": {"rac3/pal": actions}});
+        let file = serde_json::json!({"format": 1, "versions": {"rac3/pal": [play]}});
         std::fs::create_dir_all(dir.join("launcher")).unwrap();
         std::fs::write(dir.join(crate::actions::FILE), file.to_string()).unwrap();
     }
@@ -263,87 +193,25 @@ mod tests {
     }
 
     #[test]
-    fn plays_the_copys_game_after_its_part() {
+    fn plays_the_copys_game_with_the_checkouts_arguments() {
         let dir = tempfile::tempdir().unwrap();
-        copy(dir.path(), true);
-        let theirs = crate::actions::load_own(dir.path()).unwrap().versions["rac3/pal"].clone();
+        copy(dir.path());
         let mut list = checkout_actions();
-        play_from(&mut list, &theirs, dir.path());
-        let ids: Vec<_> = list.iter().map(|a| a.id.as_str()).collect();
-        // The checkout's own build stays in the menu; the part comes just before Play.
-        assert_eq!(ids, ["port-build", "port-part", "play", "play-edited"]);
-        let part = &list[1];
-        assert!(part.from_copy);
-        assert!(!part.requires.contains(&Requirement::Python));
-        assert!(Path::new(part.program.as_deref().unwrap()).starts_with(crate::detect::plain(dir.path())));
-        assert_eq!(part.cwd.as_deref(), Some(crate::detect::plain(dir.path()).display().to_string().as_str()));
-        let made = part.makes.clone().unwrap();
-        for play in &list[2..] {
+        play_from(&mut list, dir.path());
+        assert_eq!(list.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["port-build", "play", "play-edited"]);
+        assert!(!list[0].from_copy);
+        for (play, before) in list[1..].iter().zip(&checkout_actions()[1..]) {
             assert!(play.from_copy, "{}", play.id);
             assert!(Path::new(play.artifact.as_deref().unwrap()).is_absolute());
-            assert_eq!(play.args[play.args.len() - 2..], ["--asm-part".to_string(), made.clone()]);
-            assert!(play.needs.iter().any(|n| n.path == made));
+            // Its levels and its mods stay.
+            assert_eq!(play.args, before.args);
         }
-        // The checkout's own arguments stay: its levels, its mods.
-        assert!(list[2].args.contains(&"{root}/assets/port/rac3/pal".to_string()));
-        assert!(list[3].args.contains(&"--mods".to_string()));
-    }
-
-    #[test]
-    fn an_incomplete_copy_leaves_the_checkout_alone() {
-        for missing in ["python", "tools/asm_part.py", "port/asm-part/rac3-pal/kit.json", "makes", "step"] {
-            let dir = tempfile::tempdir().unwrap();
-            copy(dir.path(), true);
-            let mut theirs = crate::actions::load_own(dir.path()).unwrap().versions["rac3/pal"].clone();
-            match missing {
-                "step" => {
-                    theirs.remove(0);
-                }
-                "makes" => theirs[0].makes = None,
-                "python" => std::fs::remove_file(crate::detect::bundled_python(dir.path()).unwrap()).unwrap(),
-                file => std::fs::remove_file(dir.path().join(file)).unwrap(),
-            }
-            let mut list = checkout_actions();
-            play_from(&mut list, &theirs, dir.path());
-            assert!(list.iter().all(|a| !a.from_copy), "{missing}");
-            assert_eq!(list.len(), 3);
-            assert_eq!(list[1].artifact, checkout_actions()[1].artifact);
-        }
-    }
-
-    #[test]
-    fn interface_routes_use_the_same_disc_part_as_play() {
-        let dir = tempfile::tempdir().unwrap();
-        copy(dir.path(), true);
-        let theirs = crate::actions::load_own(dir.path()).unwrap().versions["rac3/pal"].clone();
-        let mut list = checkout_actions();
-        let mut run = list[1].clone();
-        run.id = "interface-run".into();
-        list.push(run);
-        play_from(&mut list, &theirs, dir.path());
-        let run = list.last().unwrap();
-        let path = theirs[0].makes.as_ref().unwrap();
-        assert!(run.from_copy);
-        assert_eq!(&run.args[run.args.len() - 2..], ["--asm-part", path.as_str()]);
-        assert!(run.needs.iter().any(|n| &n.path == path));
-    }
-
-    #[test]
-    fn a_game_with_no_part_only_takes_the_program() {
-        let dir = tempfile::tempdir().unwrap();
-        copy(dir.path(), false);
-        let theirs = crate::actions::load_own(dir.path()).unwrap().versions["rac3/pal"].clone();
-        let mut list = checkout_actions();
-        play_from(&mut list, &theirs, dir.path());
-        assert_eq!(list.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["port-build", "play", "play-edited"]);
-        assert!(list[1].from_copy);
-        assert!(!list[1].args.contains(&"--asm-part".to_string()));
     }
 
     #[test]
     fn reads_the_copys_commit() {
         let dir = tempfile::tempdir().unwrap();
-        copy(dir.path(), true);
+        copy(dir.path());
         assert_eq!(commit(dir.path()), Some("a".repeat(40)));
         std::fs::write(dir.path().join("STANDALONE"), "version: 1.2.0\n").unwrap();
         assert_eq!(commit(dir.path()), None);
@@ -362,7 +230,7 @@ mod tests {
             .status
             .success());
         let sha = String::from_utf8(git(&["rev-parse", "HEAD"]).unwrap().stdout).unwrap();
-        copy(dir.path(), true);
+        copy(dir.path());
         std::fs::write(dir.path().join("STANDALONE"), format!("commit: {sha}")).unwrap();
         let mut file = ActionFile { format: 1, repository: vec![], versions: Default::default() };
         file.versions.insert("rac3/pal".into(), checkout_actions());
@@ -370,7 +238,6 @@ mod tests {
         let list = &file.versions["rac3/pal"];
         assert_eq!(list[0].id, "port-build");
         assert!(!list[0].from_copy);
-        assert_eq!(list[1].id, "port-part");
         assert!(list[1..].iter().all(|a| a.from_copy));
     }
 
@@ -378,7 +245,7 @@ mod tests {
     fn a_checkout_unlike_the_copy_keeps_its_own_build() {
         // A commit this checkout does not have: git cannot say they match, so nothing changes.
         let dir = tempfile::tempdir().unwrap();
-        copy(dir.path(), true);
+        copy(dir.path());
         let mut file = ActionFile { format: 1, repository: vec![], versions: Default::default() };
         file.versions.insert("rac3/pal".into(), checkout_actions());
         apply(&mut file, &crate::testing::checkout(), dir.path());

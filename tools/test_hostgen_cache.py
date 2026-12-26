@@ -13,7 +13,7 @@ import tempfile
 import unittest
 
 
-HOSTGEN = Path(__file__).resolve().parents[1] / "port/tools/hostgen/hostgen.py"
+HOSTGEN = Path(__file__).resolve().parents[1] / "port/trespasser/translate.py"
 
 
 @unittest.skipUnless(shutil.which("clang") or os.environ.get("OPENRAC_CLANG"), "Clang required")

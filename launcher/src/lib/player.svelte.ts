@@ -234,11 +234,8 @@ export function rebuildSteps(v: VersionView): ActionView[] | null {
   if (missingProgram(v)) return null;
   const levels = action(v, "port-levels");
   const check = action(v, "port-levels-check");
-  const part = action(v, "port-part");
 
-  return levels?.runnable
-    ? [...(part?.runnable ? [part] : []), levels, ...(check ? [check] : [])]
-    : null;
+  return levels?.runnable ? [levels, ...(check ? [check] : [])] : null;
 }
 
 /**
@@ -268,10 +265,6 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
   const build = action(v, "port-build");
   const levels = action(v, "port-levels");
   const check = action(v, "port-levels-check");
-  /** A copy that carries the game built without the disc (an installer's Up Your Arsenal): its code
-   *  still in assembly, translated from the disc and compiled on this machine (tools/asm_part.py),
-   *  as a checkout's Build the game does with the whole game. */
-  const part = action(v, "port-part");
   /** The disc's files the game reads (tools/extractor.py writes them and their sector map): a
    *  set-up made before the game read them has only the image. */
   const files = action(v, "disc-files");
@@ -428,7 +421,6 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
     "disc-files",
     "port-build",
     "port-rebuild",
-    "port-part",
     "port-levels",
     "port-levels-check",
   ]);
@@ -442,8 +434,7 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
       hint: phaseLabel(building),
       job: building,
       status:
-        building.actionId === "port-part" ||
-        (building.actionId.startsWith("port-") && building.actionId.endsWith("build"))
+        building.actionId.startsWith("port-") && building.actionId.endsWith("build")
           ? "Building…"
           : "Getting ready…",
       tone: "warn",
@@ -473,19 +464,6 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
       hint: "Writes your disc's data out as the files the game reads, then gets the rest ready and starts it. A few minutes and about as much space as the disc, once.",
       primary: true,
       status: "Needs the disc's files",
-      tone: "warn",
-    };
-  }
-
-  if (part?.runnable && !part.done) {
-    return {
-      ...base,
-      kind: "build",
-      label: "Build and play",
-      icon: "build",
-      hint: "Makes the game's code that is still in assembly from your disc and compiles it on this device (nothing is downloaded), reads its levels, then starts it. A few minutes, the first time only.",
-      primary: true,
-      status: "Needs building",
       tone: "warn",
     };
   }
@@ -629,13 +607,6 @@ export async function prepare(v: VersionView): Promise<boolean> {
 
   if (build?.runnable && !action(v, "play")?.done) {
     if (!(await runChain(scope, [build]))) return false;
-    await refresh();
-  }
-
-  const part = action(freshVersion(v), "port-part");
-
-  if (part?.runnable && !part.done) {
-    if (!(await runChain(scope, [part]))) return false;
     await refresh();
   }
 

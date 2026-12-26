@@ -1,5 +1,5 @@
 # The shared host C's function names (v1.01's) and this release's. Written by
-# port/tools/hostgen/release_carry.py (release_carry.json says how each was paired); do not edit.
+# port/trespasser/translator/match/release_carry.py (release_carry.json says how each was paired); do not edit.
 func_00131AE8	func_00131B48
 func_00131CB8	func_00131D18
 func_00131CB8__game	func_00131D18__game

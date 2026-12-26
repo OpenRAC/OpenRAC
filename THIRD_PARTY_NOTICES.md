@@ -31,21 +31,6 @@ and `vcruntime140_1.dll` beside the game programs, unmodified, so a player needs
 no Visual C++ Redistributable. They are Microsoft's, redistributable under the
 Visual Studio license terms, and are not part of OpenRAC.
 
-## Zig and the system headers it carries
-
-The Windows, Linux and macOS installers carry [Zig](https://ziglang.org) 0.14.1's
-program (MIT; Clang and lld of LLVM in it, Apache-2.0 with LLVM exceptions),
-unmodified, to build the part of Up Your Arsenal that comes from the player's disc
-(`tools/asm_part.py`). With it, each game's kit carries the headers its
-translations include, copied unmodified from Zig's release: Clang's own
-(Apache-2.0 with LLVM exceptions) and the system's, which are
-[mingw-w64](https://www.mingw-w64.org)'s on Windows (public domain),
-[glibc](https://www.gnu.org/software/libc/)'s on Linux (LGPL-2.1-or-later) and
-Apple's libc's on macOS (Apple Public Source License 2.0 and BSD licenses, as each
-file says). The macOS installer also carries what of Zig's `lib/` its linker
-reads: `std/std.zig` (MIT) and `libc/darwin` (the system library's link stub).
-Their licenses are carried in `port/build/release/licenses/zig`.
-
 ## Embree
 
 The offline probe baker (`openrac-enhanced-baker`: `port/polaris/enhanced/lighting/bake.cpp`,

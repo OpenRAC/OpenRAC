@@ -262,7 +262,7 @@ job_lint_repo() {
     fi
 
     say "Game versions' tables"
-    python3 port/tools/versionmap/check_versions.py
+    python3 port/trespasser/translator/match/check_versions.py
 
     # The new-code rules on what the change adds; whole files only for a release to master.
     say "Port conventions"
@@ -331,11 +331,11 @@ job_repo_tests() {
     say "OpenRAC tools"
     python3 -m unittest discover -b -s tools -v
     say "PAL and NTSC rendering host-hook parity"
-    python3 -m unittest discover -b -s port/tools/hostgen -p test_host_hook_parity.py -v
+    python3 -m unittest discover -b -s port/trespasser/tests -p test_host_hook_parity.py -v
     say "Game versions' table tools"
-    python3 -m unittest discover -b -s port/tools/versionmap -p test_parity.py -v
-    python3 -m unittest discover -b -s port/tools/versionmap -p test_kbm_discs.py -v
-    python3 -m unittest discover -b -s port/tools/hostgen -p test_release_carry_rac3.py -v
+    python3 -m unittest discover -b -s port/trespasser/tests -p test_parity.py -v
+    python3 -m unittest discover -b -s port/trespasser/tests -p test_kbm_discs.py -v
+    python3 -m unittest discover -b -s port/trespasser/tests -p test_release_carry_rac3.py -v
     say "Extractor (synthetic data only)"
     python3 -m unittest discover -b -s extractor -v
     say "Extractor on Python $python310_version"
@@ -485,7 +485,7 @@ port_linux_part() {
     if [ "$part" = common ]; then
         say "hostgen and build cache regressions"
         # Most of hostgen's tests wait for Clang: one at a time they take minutes.
-        python3 tools/parallel_unittest.py -s port/tools/hostgen
+        python3 tools/parallel_unittest.py -s port/trespasser/tests
         python3 -m unittest discover -b -s tools -p test_ci_cache.py -v
         python3 -m unittest discover -b -s tools -p test_hostgen_cache.py -v
     fi
@@ -629,7 +629,7 @@ windows_part() {
         say "The runtime and Windows diagnostic tests"
         ctest --test-dir port/build/release -R "^(runtime|log|crash_symbols|crash_symbols_local|breadcrumbs|breadcrumbs_no_alloc|render_worker)$" --output-on-failure
         say "hostgen's tests"
-        python -m unittest discover -b -s port/tools/hostgen -v
+        python -m unittest discover -b -s port/trespasser/tests -v
     else
         say "Build openrac-$part"
         logged port python tools/build_port.py "$part" --no-install-deps "$@"

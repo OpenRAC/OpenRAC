@@ -1,5 +1,5 @@
 # The shared host C's function names (PAL's, port/game/rac3-pal/host) and NTSC-U's. Written by
-# port/tools/hostgen/release_carry_rac3.py from config/us/map.tsv; do not edit.
+# port/trespasser/translator/match/release_carry_rac3.py from config/us/map.tsv; do not edit.
 func_00389598__frontbin	func_00384EC0__frontbin
 func_00389598__frontbin__game	func_00384EC0__frontbin__game
 func_00389978	func_00389920

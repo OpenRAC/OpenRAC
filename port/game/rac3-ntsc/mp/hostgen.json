@@ -1,5 +1,5 @@
 {
-  "about": "Written by port/tools/hostgen/release_carry_rac3.py from port/game/rac3-pal/mp/hostgen.json and release/mp_pairs.json; do not edit by hand.",
+  "about": "Written by port/trespasser/translator/match/release_carry_rac3.py from port/game/rac3-pal/mp/hostgen.json and release/mp_pairs.json; do not edit by hand.",
   "id": "rac3-ntsc-mp",
   "title": "Ratchet & Clank: Up Your Arsenal (NTSC-U), multiplayer",
   "game": "rac3",
@@ -23,6 +23,20 @@
   "frontbin_copies": "game_copies.tsv",
   "frontbin_copies_of": "../hostgen.json",
   "hand": "hand/hand.tsv",
+  "arguments_left_out": {
+    "func_L39_00692AD8": {
+      "func_L39_006CCFE8": [
+        "clan",
+        "message_id"
+      ]
+    },
+    "func_L39_006B1F60": {
+      "func_L39_006D1BF8": [
+        "D_L39_0024D760->games",
+        "screen->worldId"
+      ]
+    }
+  },
   "overrides": "hand/overrides.tsv",
   "own_units": "hand/units.tsv",
   "hand_shared": {
@@ -4824,7 +4838,6 @@
     "wide_call_results": true,
     "float_parameters_on_calls": true
   },
-  "keep_spent_arguments": true,
   "fallen_results": true,
   "unpassed_registers": true,
   "ps2_float": [

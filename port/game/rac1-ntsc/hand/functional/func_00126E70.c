@@ -1,4 +1,4 @@
-/* Carried by port/tools/versionmap/carry_functions.py from the decompilation of Ratchet & Clank (PAL), nonmatching/functional/func_00126FB0.c (games/rac1): func_00126FB0, functional C there, not matched.
+/* Carried by port/trespasser/translator/match/carry_functions.py from the decompilation of Ratchet & Clank (PAL), nonmatching/functional/func_00126FB0.c (games/rac1): func_00126FB0, functional C there, not matched.
  * Kind `same` in the version map (../../README.md): the two versions have the same instructions for it.
  * Names and addresses are this version's. Functional C, not matched C. */
 /* functional: medium. fcheck: unchecked (never called in fcheck's capture run of the title, menu and level 0; OpenRAC tools/fcheck_gate.py, 2026-10-18). Handwritten MMI translated to plain arithmetic: 8-wide horizontal half-pel average into dst with signed round-up, two column passes of two row blocks. */

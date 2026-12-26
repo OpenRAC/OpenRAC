@@ -497,7 +497,7 @@ reads twice, 1.5 seconds apart, every 10 seconds. A standalone run has no such l
   without a word.
 - A call to a game function nobody called before (`mp_func_…`), or a new address, needs its NTSC-U
   partner in `port/game/rac3-ntsc/release/mp_pairs.json`. Make it with
-  `port/tools/hostgen/rac3_mp_pairs.py`, which needs both discs' data. The NTSC-U build stops with
+  `port/trespasser/translator/match/rac3_mp_pairs.py`, which needs both discs' data. The NTSC-U build stops with
   the name of the function when one is missing.
 - `mp_func_L39_006872E8` and its keyboard twin take their arguments in another order on NTSC-U.
 

@@ -1,4 +1,4 @@
-# Written by port/tools/hostgen/release_carry_rac3.py from rac3-pal's table, in NTSC-U's names;
+# Written by port/trespasser/translator/match/release_carry_rac3.py from rac3-pal's table, in NTSC-U's names;
 # do not edit.
 # Calls whose C reads a result the callee's definition does not return in that register, which the
 # translation takes as 0 (hostgen.json "result_allow", hostgen.py result_guard). Each row says why 0
@@ -6,16 +6,8 @@
 # "signatures" entry (with "from_assembly" when its C says void). Retail checked from the disc's
 # assembly.
 # caller	callee	reason
-func_L01_0032C5E8	func_L01_004C7228	a one-line call that stands for one in each level: this callee, level 1's, returns nothing and no caller there reads it; other levels' callees do return a value
-func_L01_003B15F8	func_L01_00456808	a one-line call that stands for one in each level: this callee, level 1's, returns nothing and no caller there reads it; other levels' callees do return a value
 func_L01_00400570	func_L01_00412CA8	a one-line call that stands for one in each level: this callee, level 1's, returns nothing and no caller there reads it; other levels' callees do return a value
-func_L01_00420340	func_L01_003FC858	a one-line call that stands for one in each level: this callee, level 1's, returns nothing and no caller there reads it; other levels' callees do return a value
-func_L01_0044ED38	func_L01_004335A0	a one-line call that stands for one in each level: this callee, level 1's, returns nothing and no caller there reads it; other levels' callees do return a value
-func_L01_00478CC8	func_L01_00479120	a one-line call that stands for one in each level: this callee, level 1's, returns nothing and no caller there reads it; other levels' callees do return a value
-func_L01_0047D218	func_L01_0047AC58	a one-line call that stands for one in each level: this callee, level 1's, returns nothing and no caller there reads it; other levels' callees do return a value
-func_L01_004871B8	func_L01_0047AC58	a one-line call that stands for one in each level: this callee, level 1's, returns nothing and no caller there reads it; other levels' callees do return a value
 func_L19_00322B80	func_L01_0040A478	a draw callback: func_L01_00404A60, which calls it, does not read $v0, and func_L01_0040C948 leaves no result of its own there
-func_L01_00410800	func_L01_0040D310	a one-line call that stands for one in each level: this callee, level 1's, returns nothing and no caller there reads it; level 39's callee does return a value ("overrides")
 func_L39_00519E98	func_1488A8	the multiplayer executable's function (I5BOOTN.ELF), which NTSC-U's port does not translate (release_carry_rac3.py absent()): its stub hands back 0, so the error code the multiplayer menu's C reads is 0, no error, as it was before this call's caller had its C
 func_L39_005C0100	func_00194B28	the multiplayer executable's function (I5BOOTN.ELF), which NTSC-U's port does not translate (release_carry_rac3.py absent()): its stub hands back 0, a read from the disc that is over, and the stub of func_00194A60 never starts one
 func_L39_00606D90	func_00194B28	the multiplayer executable's function (I5BOOTN.ELF), which NTSC-U's port does not translate (release_carry_rac3.py absent()): its stub hands back 0, a read from the disc that is over, and the stub of func_00194A60 never starts one

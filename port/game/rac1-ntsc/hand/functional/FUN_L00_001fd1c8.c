@@ -1,4 +1,4 @@
-/* This version's own since 2026-10-27: carried by port/tools/versionmap from the decompilation of
+/* This version's own since 2026-10-27: carried by port/trespasser/translator/match from the decompilation of
  * Ratchet & Clank (PAL), its former candidate nonmatching/functional/func_001F7E98.c (games/rac1),
  * functional C there, not matched. PAL's matched C for it computes on the VU0 in inline assembly,
  * which hostgen does not run, and PAL's port runs host C there (render_native.c); kept here as it

@@ -195,7 +195,7 @@ actions, as rac1/pal has on Windows:
   configures `port/` the first time and then rebuilds only what changed. The
   disc is read for the functions the decompilation has only as assembly:
   hostgen writes their C from the disc's own executable and level programs
-  ([retail.py](../../port/tools/hostgen/retail.py)), which the player's
+  ([retail.py](../../port/trespasser/translator/disc/retail.py)), which the player's
   machine has where the decompilation's assembly files are not.
   On Windows it sets up Visual Studio's environment itself and finds Clang
   and Ninja, so a player never types a compiler's command. The game page

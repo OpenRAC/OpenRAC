@@ -438,16 +438,16 @@ columns).
 ## Picking what to backfill first
 
 The port does not need every function at once: it needs the ones gameplay goes
-through. `port/tools/hostgen/priority.py` ranks the weak ones by static
+through. `port/trespasser/translator/checks/priority.py` ranks the weak ones by static
 analysis, from what hostgen already wrote, without running the game:
 
 ```sh
 cmake --build --preset release            # in port/: hostgen writes gen/report.json
-python3 port/tools/hostgen/priority.py --game port/game/rac1-pal/hostgen.json \
+python3 port/trespasser/translator/checks/priority.py --game port/game/rac1-pal/hostgen.json \
     --gen port/build/release/games/rac1-pal/gen \
     --dump games/rac1/decomp/baserom/overlays --exe games/rac1/decomp/baserom/SCES_509.16 \
     --out build/priority/rac1-pal.md
-python3 -m unittest port/tools/hostgen/test_priority.py   # its test (no Clang)
+python3 -m unittest port/trespasser/tests/test_priority.py   # its test (no Clang)
 ```
 
 A weak function is one with no C, C hostgen cannot translate, a call that

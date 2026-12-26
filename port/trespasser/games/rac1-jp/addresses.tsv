@@ -1,0 +1,4 @@
+# Written by address_proof.py (--write, --is) from the disc; do not edit. Addresses that the search of
+# another program's code gets wrong, or that the decompilation names wrong.
+# function	program	address there	the address in each copy (program:place=address)
+func_L07_002F9FF0	-1	00208C20	7:002F9FF0=001D3AC0

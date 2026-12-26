@@ -1,4 +1,4 @@
-# caller	callee	level	place	word	passes	result -- port/tools/hostgen/variant_callees.py
+# caller	callee	level	place	word	passes	result -- port/trespasser/translator/links/variant_callees.py
 func_L01_0031B820	func_L01_0031B848	01	0031B820	5	a0 a2 a3 a4 a5 a6 a7 f12 f13 f14 f15 f16 f17 f18 f19	v0 f0
 func_L01_0031B820	func_L39_00564CE8	39	00564CC0	5	a0 a2 a3 a4 a5 a6 a7 f12 f13 f14 f15 f16 f17 f18 f19	v0 f0
 func_L01_0032C5E8	func_00388398	39	00585088	3	a1 a2 a3 a4 a5 a6 a7 f12 f13 f14 f15 f16 f17 f18 f19	v0 f0

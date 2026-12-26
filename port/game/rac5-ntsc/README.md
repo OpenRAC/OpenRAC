@@ -1,6 +1,6 @@
 # openrac-rac5-ntsc: Ratchet & Clank: Size Matters, NTSC-U
 
-Size Matters' NTSC-U disc (`SCUS_976.15`), translated by [hostgen](../../tools/hostgen/README.md) from
+Size Matters' NTSC-U disc (`SCUS_976.15`), translated by [hostgen](../../trespasser/README.md) from
 [games/rac5](../../../games/rac5/decomp): the boot program, the front end and the 20 levels. **Being tried, not
 finished, and built only when named**: its configuration is called `hostgen.trial.json`, so CI, the launcher and a
 build of all games do not see it. It becomes `hostgen.json` when the game can be played through.
@@ -31,7 +31,7 @@ disc it builds with stubs in their place, which is enough to compile it and not 
 |---|---|
 | `hostgen.trial.json` | `sources`: `src/boot`, and the boot bodies whose C the decompilation keeps with the levels'; `modules`: the 20 levels and the front end, and where the game loads each; `names`: only an address of this executable or a module's own name counts as one (`func_002840` and `func_00119028` are names of other programs' places) |
 | `tables/symbols.txt` | the names the boot C uses and their addresses. The decompilation names functions by the executable's symbols, which state no address. Written by `symbols.py`, never by hand |
-| `tables/modules/` | which functions the modules share, and where the names in their C go in each ([modules.py](../../tools/hostgen/modules.py)). Written by [module_names.py](../../tools/hostgen/module_names.py) from the disc and the decompilation's objects, never by hand |
+| `tables/modules/` | which functions the modules share, and where the names in their C go in each ([modules.py](../../trespasser/translator/catalogue/modules.py)). Written by [module_names.py](../../trespasser/translator/match/module_names.py) from the disc and the decompilation's objects, never by hand |
 | `symbols.py` | writes that table again, checks it (`--check`), prints the `sources` list (`--sources`) |
 | `libraries.tsv` | the library calls the port answers, and the ones it still has to |
 | `headers/` | the decompilation's helpers for system instructions (`qpack`, `CpuSync`, `CpuGetGp`...) in C |
@@ -51,7 +51,7 @@ These run as C written from their instructions: 70 functions of the boot program
 counted once however many modules it is in.
 
 - C++ sources: the boot program's 12, and 22 functions of the modules. The modules' other C++ is C with a little C++, and is
-  read as C ([cxx_c.py](../../tools/hostgen/cxx_c.py)).
+  read as C ([cxx_c.py](../../trespasser/translator/csource/cxx_c.py)).
 - Bodies Clang does not read as C: GCC's division and multiplication (`__divdi3`...), the exception
   runtime (`__throw`, `__sjthrow`...), and the modules' copies of these, `__svfscanf` (newlib's own headers), and two of Bink's
   (`func_01EA9860`, `func_01EB2F30`: an assignment to a cast).

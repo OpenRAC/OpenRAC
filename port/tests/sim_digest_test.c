@@ -4,7 +4,7 @@
  * the update distance of class 805's records alone, have one digest; a record more, another order,
  * another class, place, spawn id, flag or bolts give another, as two discs that could not share
  * this level's keys would. The numbers are the same as the disc check's
- * (port/tools/versionmap/sim_digest.py), which measures every level of both discs. */
+ * (port/trespasser/translator/match/sim_digest.py), which measures every level of both discs. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

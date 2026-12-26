@@ -1,5 +1,5 @@
 {
-  "about": "Written by port/tools/hostgen/release_carry.py from port/game/rac2-ntsc/hostgen.json and the release table; do not edit by hand (release_carry.json says how each name was paired).",
+  "about": "Written by port/trespasser/translator/match/release_carry.py from port/game/rac2-ntsc/hostgen.json and the release table; do not edit by hand (release_carry.json says how each name was paired).",
   "id": "rac2-ntsc2",
   "title": "Ratchet & Clank: Going Commando (NTSC-U, v2.00)",
   "game": "rac2",
@@ -377,7 +377,6 @@
     "ref_US2_002F97A8_00",
     "ref_US2_0030FAC0_00"
   ],
-  "keep_spent_arguments": true,
   "level_short_names": "^func_(?:80(?=[0-9A-F]{6}$))?(?P<addr>[0-9A-F]{6,8})$",
   "executable_functions": "config/us2/boot/functions.tsv",
   "host_functions": [
@@ -473,6 +472,142 @@
   ],
   "params_from_declarations": true,
   "jump_tables": "tables/jump_tables.json",
+  "arguments_left_out": {
+    "func_L00_002BA8E0": {
+      "func_L02_003940C0": [
+        "m"
+      ],
+      "func_L02_00395D20": [
+        "m"
+      ]
+    },
+    "func_L01_002BA3C8": {
+      "func_L02_003940C0": [
+        "m"
+      ],
+      "func_L02_00395D20": [
+        "m"
+      ]
+    },
+    "func_L03_002BFAF8": {
+      "func_L02_003940C0": [
+        "m"
+      ],
+      "func_L02_00395D20": [
+        "m"
+      ]
+    },
+    "func_L04_002E06B0": {
+      "func_L02_003940C0": [
+        "m"
+      ],
+      "func_L02_00395D20": [
+        "m"
+      ]
+    },
+    "func_L07_002B8720": {
+      "func_L02_003940C0": [
+        "m"
+      ],
+      "func_L02_00395D20": [
+        "m"
+      ]
+    },
+    "func_L08_002CB8F0": {
+      "func_L02_003940C0": [
+        "m"
+      ],
+      "func_L02_00395D20": [
+        "m"
+      ]
+    },
+    "func_L09_002BC618": {
+      "func_L02_003940C0": [
+        "m"
+      ],
+      "func_L02_00395D20": [
+        "m"
+      ]
+    },
+    "func_L11_002D24D0": {
+      "func_L02_003940C0": [
+        "m"
+      ],
+      "func_L02_00395D20": [
+        "m"
+      ]
+    },
+    "func_L11_00398770": {
+      "func_301A78": [
+        "child + 0xC0",
+        "child + 0xF0"
+      ]
+    },
+    "func_L12_002C0110": {
+      "func_L02_003940C0": [
+        "m"
+      ],
+      "func_L02_00395D20": [
+        "m"
+      ]
+    },
+    "func_L13_002C58E8": {
+      "func_L02_003940C0": [
+        "m"
+      ],
+      "func_L02_00395D20": [
+        "m"
+      ]
+    },
+    "func_L16_002BA0F8": {
+      "func_L02_003940C0": [
+        "m"
+      ],
+      "func_L02_00395D20": [
+        "m"
+      ]
+    },
+    "func_L18_002D7758": {
+      "func_L02_003940C0": [
+        "m"
+      ],
+      "func_L02_00395D20": [
+        "m"
+      ]
+    },
+    "func_L19_002BCB58": {
+      "func_L02_003940C0": [
+        "m"
+      ],
+      "func_L02_00395D20": [
+        "m"
+      ]
+    },
+    "func_L20_002CDA30": {
+      "func_L02_003940C0": [
+        "m"
+      ],
+      "func_L02_00395D20": [
+        "m"
+      ]
+    },
+    "func_L22_002BF2B8": {
+      "func_L02_003940C0": [
+        "m"
+      ],
+      "func_L02_00395D20": [
+        "m"
+      ]
+    },
+    "func_L23_002C39B8": {
+      "func_L02_003940C0": [
+        "m"
+      ],
+      "func_L02_00395D20": [
+        "m"
+      ]
+    }
+  },
   "overrides": "hand/overrides.tsv",
   "assembly_allow": "checks/assembly_allow.tsv",
   "result_allow": "checks/result_allow.tsv",

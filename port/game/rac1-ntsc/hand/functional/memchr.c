@@ -1,4 +1,4 @@
-/* Carried by port/tools/versionmap/carry_functions.py from the decompilation of Ratchet & Clank (PAL), nonmatching/functional/func_001150D4.c (games/rac1): func_001150D4, functional C there, not matched.
+/* Carried by port/trespasser/translator/match/carry_functions.py from the decompilation of Ratchet & Clank (PAL), nonmatching/functional/func_001150D4.c (games/rac1): func_001150D4, functional C there, not matched.
  * Kind `same` in the version map (../../README.md): the two versions have the same instructions for it.
  * Names and addresses are this version's. Functional C, not matched C. */
 /* functional: high. fcheck: unchecked (never called in fcheck's capture run of the title, menu and level 0; OpenRAC tools/fcheck_gate.py, 2026-10-18). memchr: a plain forward byte loop in place of retail's 16-byte SIMD pre-scan (which only skips blocks that hold no match and then hands over to the same byte loop), so the returned pointer, the reads and the n == 0 case are the same; compares against (c & 0xFF), n counted unsigned. */

@@ -125,8 +125,6 @@ void test_options_set_their_fields() {
          "--debug-dump",
          "dump",
          "--debug-overlay",
-         "--asm-part",
-         "part",
          "--interface-run",
          "run",
          "--interface-export",
@@ -143,7 +141,7 @@ void test_options_set_their_fields() {
     CHECK(o.settings == "s.ini" && o.controls == "k" && o.plugins == "p.json" && o.probes == "pr");
     CHECK(o.levels == "l" && o.frames == 12 && o.skip_movies);
     CHECK(o.unlock_all_weapons && o.unlock_all_gadgets);
-    CHECK(o.debug_dump == "dump" && o.debug_overlay && o.asm_part == "part");
+    CHECK(o.debug_dump == "dump" && o.debug_overlay);
     CHECK(o.interface_run == "run" && o.interface_export == "out" && o.interface_only == "font");
     CHECK(o.interface_runs == std::vector<fs::path>({"a", "b"}));
     CHECK(o.check_levels && o.keep_going && !o.no_mods && !o.expect_map);

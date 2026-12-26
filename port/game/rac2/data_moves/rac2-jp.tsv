@@ -1,4 +1,4 @@
-# rac2-jp (no program yet): how the release moved the primary's data (port/tools/versionmap/data_moves.py
+# rac2-jp (no program yet): how the release moved the primary's data (port/trespasser/translator/match/data_moves.py
 # write, from versionmap's map). An address from a run's first pair to its last moved by its move.
 # program	first	last	move	pairs
 boot	00000000	001A7900	+0x0	636

@@ -1,4 +1,4 @@
-# Written by port/tools/hostgen/release_carry_rac3.py from rac3-pal's table, in NTSC-U's names;
+# Written by port/trespasser/translator/match/release_carry_rac3.py from rac3-pal's table, in NTSC-U's names;
 # do not edit.
 # Stubs that translated code calls and that may stay stubs (hostgen.json "stub_allow", hostgen.py
 # stub_guard): the functions hostgen cannot translate from the disc (a system call, COP0, a VU0

@@ -60,6 +60,10 @@
   "frontbin_copies": "game_copies.tsv",
   "frontbin_copies_of": "../hostgen.json",
   "hand": "hand/hand.tsv",
+  "arguments_left_out": {
+    "func_L39_006951C8": {"func_L39_006CF770": ["clan", "message_id"]},
+    "func_L39_006B48C8": {"func_L39_006D4380": ["D_L39_0024D760->games", "screen->worldId"]}
+  },
   "overrides": "hand/overrides.tsv",
   "own_units": "hand/units.tsv",
   "hand_shared": {
@@ -4359,7 +4363,6 @@
     "wide_call_results": true,
     "float_parameters_on_calls": true
   },
-  "keep_spent_arguments": true,
   "fallen_results": true,
   "unpassed_registers": true,
   "ps2_float": [

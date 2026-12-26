@@ -1,6 +1,6 @@
 # Calls whose C names another wrapper than the disc's code calls: the wrappers have one shape, and the
 # decompilation's match leaves call targets out. Columns are call_copies.tsv's; own is the wrapper the
-# disc's code calls in the home level (hostgen.json "misnamed_calls", port/tools/hostgen/README.md).
+# disc's code calls in the home level (hostgen.json "misnamed_calls", port/trespasser/README.md).
 # caller	callee	home	canon	size	own	exe	words
 func_L02_0034AFD0	func_L01_003A5430	2	0034AFD0	888	0034B958	00000000	46
 func_L03_00300930	func_L01_00402560	3	00300930	708	003EFF28	00000000	165,170

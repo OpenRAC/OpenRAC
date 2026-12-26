@@ -1,4 +1,4 @@
-# Written by port/tools/hostgen/release_carry_rac3.py from rac3-pal's table, in NTSC-U's names;
+# Written by port/trespasser/translator/match/release_carry_rac3.py from rac3-pal's table, in NTSC-U's names;
 # do not edit.
 # Functions the multiplayer program may leave to their assembly although translated code reaches them
 # (hostgen.json "assembly_allow"; hostgen.py assembly_guard). Every other one fails the build.

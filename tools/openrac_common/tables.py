@@ -19,11 +19,11 @@ reader keeps, so a caller moved onto this module reads the same rows:
 - Cells are split on tabs alone. Spaces in a cell are kept unless STRIP is asked for.
 - The column names are written in a comment line holding tabs (`# symbol<TAB>library<TAB>...`),
   read by header(); no_c.tsv instead writes them as its first uncommented line, which read_tsv
-  with COLUMNS skips (port/tools/hostgen/no_c.py:163, keep_rows).
+  with COLUMNS skips (port/trespasser/translator/checks/no_c.py:163, keep_rows).
 - A table that does not exist reads as no rows, unless REQUIRED.
 
-Written from port/tools/versionmap/carry_functions.py (read_tsv) and
-port/tools/hostgen/no_c.py (read_tsv_names); hostgen.py (library_api, host_table, wrapped) and
+Written from port/trespasser/translator/match/carry_functions.py (read_tsv) and
+port/trespasser/translator/checks/no_c.py (read_tsv_names); hostgen.py (library_api, host_table, wrapped) and
 sdk/tools/gen_binding.py (hook_rows) read libraries.tsv by the same rules.
 tools/fcheck_gate.py, port.py, xmap.py and versions.py read their tables through it.
 """

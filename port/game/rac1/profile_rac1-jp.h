@@ -1,4 +1,4 @@
-// Written by port/tools/hostgen/release_rac1.py from game_state.cpp's and profile.cpp's PAL tables. Do not edit.
+// Written by port/trespasser/translator/match/release_rac1.py from game_state.cpp's and profile.cpp's PAL tables. Do not edit.
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //

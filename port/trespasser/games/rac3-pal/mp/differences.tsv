@@ -1,0 +1,16 @@
+# The calls of the generated C that are not the disc's, and why each is right (proof/link_proof.py).
+# function	only the C calls	only the disc's code calls	why
+mp_func_L39_004D7700	-	mp_func_L39_004B5118	The C has the work of it in place, not as a call.
+mp_func_L39_004DEB70	-	mp_func_L39_004E03B8	The C has the work of it in place, not as a call.
+mp_func_L39_00581270	-	mp_func_L39_00580180	The C has the work of it in place, not as a call.
+mp_func_L39_005820B0	-	mp_func_L39_00580180	The C has the work of it in place, not as a call.
+mp_func_L39_00583E08	-	0x005838D8	The C has the work of it in place, not as a call.
+mp_func_L39_0059E718	-	mp_func_L39_00584E70	The C has the work of it in place, not as a call.
+mp_func_L39_005A9628	-	0x00000000	The word is a jump to address 0, after the end of the code that runs.
+mp_func_L39_005ED490	-	mp_func_L39_005ED5B8	The C has the work of it in place, not as a call.
+mp_func_L39_005ED630	-	mp_func_L39_005ED814	The C has the work of it in place, not as a call.
+mp_func_L39_005ED8D0	-	mp_func_L39_005EDBC8	The C has the work of it in place, not as a call.
+mp_func_L39_005F96B8	-	mp_func_L39_005F9E00 mp_func_L39_005F9E28 mp_func_L39_005F9F48	The C has the work of them in place, not as a call.
+mp_func_L39_0061CC70	mp_func_L39_006679A0	0x0061CC50	The C does with the one what the disc's code does with the other.
+mp_func_L39_006793D8	-	mp_func_001316D8 mp_func_00131C68 mp_func_001321C8	The C has the work of them in place, not as a call.
+mp_func_L39_00679630	-	mp_func_001316D8 mp_func_00131C68 mp_func_001321C8	The C has the work of them in place, not as a call.

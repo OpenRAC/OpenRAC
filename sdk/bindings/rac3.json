@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "about": "Ratchet & Clank: Up Your Arsenal's binding for mods (docs/port/MODS.md, sections 4 and 11): its hook points. sdk/tools/gen_binding.py writes port/game/rac3/script_binding.c, sdk/include/openrac/games/rac3.hpp and sdk/types/rac3.d.luau from it, with every hook point's permanent id and aliases (rac3.ids.lock); --check holds the hook points to the hook rows of port/game/rac3-<disc>/libraries.tsv. Symbols are each disc's: PAL first, where the ids are anchored (its level functions by the level catalogue's names, one function in every level), NTSC-U as port/tools/hostgen/release_carry_rac3.py carries PAL's rows. An id reuses Going Commando's <area>.<name> for the same job (openrac-mods docs/MULTI_GAME.md).",
+  "about": "Ratchet & Clank: Up Your Arsenal's binding for mods (docs/port/MODS.md, sections 4 and 11): its hook points. sdk/tools/gen_binding.py writes port/game/rac3/script_binding.c, sdk/include/openrac/games/rac3.hpp and sdk/types/rac3.d.luau from it, with every hook point's permanent id and aliases (rac3.ids.lock); --check holds the hook points to the hook rows of port/game/rac3-<disc>/libraries.tsv. Symbols are each disc's: PAL first, where the ids are anchored (its level functions by the level catalogue's names, one function in every level), NTSC-U as port/trespasser/translator/match/release_carry_rac3.py carries PAL's rows. An id reuses Going Commando's <area>.<name> for the same job (openrac-mods docs/MULTI_GAME.md).",
   "game": "rac3",
   "discs": [
     "pal",

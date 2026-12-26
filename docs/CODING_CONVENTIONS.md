@@ -1218,7 +1218,6 @@ They stay C.
 | `game_lib.h` | `port/game/common/include/openrac/` | the library replacements the games call (`libraries.tsv` binds them) |
 | `script_binding.h` | `port/game/common/include/openrac/` | a game's binding for script mods |
 | `sound_engine.h` | `port/game/common/include/openrac/` | the sound engine the games' C drives |
-| `asm_part.h` | `port/game/common/include/openrac/` | between a game built without the disc and its part built from the disc later (`tools/asm_part.py`) |
 | `frame.h` | `port/game/common/include/openrac/` | the native frame recorder, as a game's host C feeds it ([FRAME_RECORDER.md](port/FRAME_RECORDER.md)) |
 | `material.h` | `port/game/common/include/openrac/` | a native material: how a draw of the world's effects blends, tests alpha and depth, and writes |
 | `mp_ui.h` | `port/game/common/include/openrac/` | what a server describes for the multiplayer menus, and the touch, the clipboard and the input they share, as the games' C uses them |

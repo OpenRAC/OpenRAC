@@ -1,9 +1,9 @@
-/* Written by port/tools/hostgen/release_carry.py from rac2-ntsc's rac2_addresses.h. Do not edit. */
+/* Written by port/trespasser/translator/match/release_carry.py from rac2-ntsc's rac2_addresses.h. Do not edit. */
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * Going Commando's words the port's tools read, by the names of the decompilation's symbol table
- * (games/rac2/decomp/symbol_addrs/usa/symbol_addrs.txt), at this release's addresses (port/tools/hostgen/release_carry.py): each define is a name of that table with
+ * (games/rac2/decomp/symbol_addrs/usa/symbol_addrs.txt), at this release's addresses (port/trespasser/translator/match/release_carry.py): each define is a name of that table with
  * RAC2_ and its address, which test_regress.py checks against the table, so nothing here is a
  * number of its own. Below 0x1A7C80 every program shares the word; from there on it is the boot
  * program's, and the loaded level has its copy elsewhere (OPENRAC_DATA). */

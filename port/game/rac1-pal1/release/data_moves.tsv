@@ -1,4 +1,4 @@
-# rac1/pal to rac1/pal1: how the release moved the primary's data (port/tools/versionmap/data_moves.py
+# rac1/pal to rac1/pal1: how the release moved the primary's data (port/trespasser/translator/match/data_moves.py
 # write, from versionmap's map). An address from a run's first pair to its last moved by its move.
 # program	first	last	move	pairs
 boot	00050000	00116408	+0x0	30

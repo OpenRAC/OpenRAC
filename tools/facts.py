@@ -49,7 +49,7 @@ CACHE = ROOT / "build" / "facts"
 
 # What each decomp's bundles hold, by version: the version's build folder (relative to the decomp)
 # and the globs of files under it the table tools read. A decomp no tool reads a build of has none.
-#   rac2/decomp us:  port/tools/hostgen/derived.py (boot and level placed.json); release.py (v1.01's values)
+#   rac2/decomp us:  port/trespasser/translator/catalogue/derived.py (boot and level placed.json); release.py (v1.01's values)
 #   rac2/decomp pal, us2: release.py build (*/placed.json), release_carry.py (carry.json, boot placed.json)
 SPECS: dict[str, dict[str, dict]] = {
     "rac2/decomp": {

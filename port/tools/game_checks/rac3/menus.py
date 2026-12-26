@@ -20,7 +20,7 @@ The route also fails if the frame recorder drops a fill between the sampled page
 
     python3 port/tools/game_checks/rac3/menus.py --exe "<the built app's program>" --data <data folder>
         [--version pal|ntsc] [--out build/rac3-menus] [--only ROUTE,...] [--jobs N]
-        [--server 127.0.0.1:PORT] [--asm-part <the disc library used by Play>] [--levels <levels>] [--mods <test stack>]
+        [--server 127.0.0.1:PORT] [--levels <levels>] [--mods <test stack>]
 
 Without --server no route connects to a real endpoint. --server opts into a disposable local game
 server with a fresh profile, for the route that logs in and stops at the online menu; online.py plays
@@ -787,7 +787,6 @@ def main() -> int:
     ap.add_argument("--version", choices=sorted(TICKS), default="pal",
                     help="the disc the program is built for: pal (openrac-rac3-pal) or ntsc (openrac-rac3-ntsc)")
     ap.add_argument("--data", type=Path, required=True)
-    ap.add_argument("--asm-part", type=Path, help="installed game's disc library")
     ap.add_argument("--levels", type=Path, help="exported levels of the same version")
     ap.add_argument("--mods", type=Path, help="use a prepared test stack, otherwise disable mods")
     ap.add_argument("--out", type=Path, default=Path("build/rac3-menus"))
@@ -825,9 +824,9 @@ def main() -> int:
     if not todo:
         ap.error("no matching menu routes")
     extra = []
-    for option, path in (("--asm-part", a.asm_part), ("--levels", a.levels), ("--mods", a.mods)):
+    for option, path in (("--levels", a.levels), ("--mods", a.mods)):
         if path is not None:
-            if not (path.is_file() if option == "--asm-part" else path.is_dir()):
+            if not path.is_dir():
                 ap.error(f"{option} path is missing or has the wrong type: {path}")
             extra.extend((option, str(path.resolve())))
     if not a.mods:

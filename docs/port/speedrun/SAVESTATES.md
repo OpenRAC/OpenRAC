@@ -119,7 +119,7 @@ static gaddr next = GUEST_STATICS;              // guest.cpp:176
 ```
 
 The translated game code caches them too: hostgen emits a per-call-site
-`static gaddr` (`port/tools/hostgen/lower.py:704-708`), and `GSTR` caches in
+`static gaddr` (`port/trespasser/translator/lower/lower.py:704-708`), and `GSTR` caches in
 `guest.h:140-147`.
 
 - **A warm restore** must keep newer guest static/string allocations at their

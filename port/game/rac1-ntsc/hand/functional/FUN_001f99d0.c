@@ -1,4 +1,4 @@
-/* Carried by port/tools/versionmap/carry_functions.py from the decompilation of Ratchet & Clank (PAL), src/game/fastfunc.c (games/rac1): func_001F9B98, matched C there.
+/* Carried by port/trespasser/translator/match/carry_functions.py from the decompilation of Ratchet & Clank (PAL), src/game/fastfunc.c (games/rac1): func_001F9B98, matched C there.
  * Kind `same` in the version map (../../README.md): the two versions have the same instructions for it.
  * Names and addresses are this version's. Functional C, not matched C. */
 

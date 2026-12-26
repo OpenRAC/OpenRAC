@@ -1,4 +1,4 @@
-# caller	callee	home	canon	size	own	exe	words -- port/tools/hostgen/call_copies_rac3.py
+# caller	callee	home	canon	size	own	exe	words -- port/trespasser/translator/links/call_copies_rac3.py
 func_L01_002F95A0	func_0037E250	1	002F95A0	448	004408C0	00000000	38,42,46
 func_L01_002FB638	func_0037E250	1	002FB638	376	004408C0	00000000	49,53,68
 func_L01_002FB7B0	func_0037E1D8	1	002FB7B0	820	00440848	00000000	13,62,86

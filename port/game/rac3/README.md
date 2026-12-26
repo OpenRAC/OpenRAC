@@ -27,7 +27,7 @@ The mod runtime of [game/common](../common/README.md), for the binding's types; 
 mouse on its shared code there, and on the host C's hooks in [rac3-pal](../rac3-pal/README.md)
 (`host/mouse_cameras.h`). The data files depend
 on nothing; they are read by the build (`port/cmake/Differences.cmake`, `port/cmake/Games.cmake`
-through `port/tools/versionmap/parity.py`) and by the launcher.
+through `port/trespasser/translator/match/parity.py`) and by the launcher.
 
 ## State and threads
 

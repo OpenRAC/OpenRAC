@@ -1,9 +1,9 @@
-/* Written by port/tools/hostgen/release_carry.py from the shared host C and this release's maps. Do not edit. */
+/* Written by port/trespasser/translator/match/release_carry.py from the shared host C and this release's maps. Do not edit. */
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * USA v2.00 (SCUS-97268, Greatest Hits): its names and addresses for the shared host C (port/game/rac2/host/rac2.h), v1.01's
- * names and addresses as this release has them. Written by port/tools/hostgen/release_carry.py
+ * names and addresses as this release has them. Written by port/trespasser/translator/match/release_carry.py
  * from the shared C, the release table and versionmap's map; do not edit. */
 #ifndef OPENRAC_RAC2_VERSION_H
 #define OPENRAC_RAC2_VERSION_H

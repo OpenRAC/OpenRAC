@@ -64,10 +64,6 @@ struct Options {
     fs::path interface_export;  // --interface-export: rebuild the run files' textures here, and end
     std::vector<fs::path> interface_runs;  // --interface-runs (repeatable): the run files to export
     std::string interface_only;  // --only: the categories to export ("font,interface,effects")
-
-    // the part of the game built from the disc (program/asm_part.cpp), if not
-    // in its place in the data folder
-    fs::path asm_part;
 };
 
 // OpenRAC's folder in the player's data home, where the launcher keeps cards and settings:

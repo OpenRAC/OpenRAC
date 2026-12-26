@@ -1,4 +1,4 @@
-# Written by port/tools/hostgen/release_carry_rac3.py from rac3-pal's table; do not edit.
+# Written by port/trespasser/translator/match/release_carry_rac3.py from rac3-pal's table; do not edit.
 # The C is rac3-pal's (port/game/rac3-pal/hand), read in the names of names.tsv.
 # name	file	its program, where both the boot program and frontbin have the name
 func_00132EC8	mpeg.c

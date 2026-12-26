@@ -1,6 +1,6 @@
 # openrac-rac3-pal: Up Your Arsenal, PAL
 
-Up Your Arsenal's PAL disc (`SCES_524.56`), built by [hostgen](../../tools/hostgen/README.md) from
+Up Your Arsenal's PAL disc (`SCES_524.56`), built by [hostgen](../../trespasser/README.md) from
 [games/rac3](../../../games/rac3/decomp), whose C is PAL's own (`src/boot_elf`, `src/frontbin`,
 `src/levels`). The NTSC-U drafts are read only where PAL's code is the same; NTSC-U's own program is
 this one carried to that disc's addresses ([rac3-ntsc](../rac3-ntsc/README.md)). OpenRAC carries no
@@ -22,7 +22,7 @@ Both programs are C: hostgen stops when their code reaches a function that has n
 The disc's executable is the loader, which carries the game WAD-compressed at file offset `0x7080`; hostgen.json's
 `asm` `loader` says where, and which of its records are code (`core.text`, `.text`) and which to leave out (the VU
 microcode). `host/entry.c` unpacks it at run time, and `retail.py` (`loader_parts`) does for the checks that compare
-the C with the disc ([discdiff.py](../../tools/hostgen/README.md)).
+the C with the disc ([discdiff.py](../../trespasser/README.md)).
 
 ```sh
 cmake --preset release && cmake --build --preset release --target openrac-rac3-pal
@@ -45,15 +45,14 @@ the port is early. The game draws a level's world from them ([Drawing the levels
 
 ### In an installed launcher
 
-An installer's copy (CI's `launcher.yml`, `tools/bundle_standalone.py`) and Android's APK carry both programs whole:
-there is no part to build from the player's disc.
+An installer's copy (CI's `launcher.yml`, `tools/bundle_standalone.py`) and Android's APK carry both programs whole.
 
 The interfaces (`asm_interface.json`, `mp/asm_interface.json`) keep the parameters that the disc's code gives a
 function with C (`"extra"`), so that the build without the disc writes the same C. After a sync that changes what the
 asm stage sees, or a change to hostgen.json's `"asm"`, write both again with the disc (each hostgen.json in turn):
 
 ```sh
-python3 port/tools/hostgen/hostgen.py --game port/game/rac3-pal/mp/hostgen.json \
+python3 port/trespasser/translate.py --game port/game/rac3-pal/mp/hostgen.json \
     --source games/rac3/decomp --out <work> --retail-image <iso> \
     --asm-interface-out port/game/rac3-pal/mp/asm_interface.json
 ```
@@ -62,7 +61,7 @@ Each interface holds a fingerprint of the program it was written from and of the
 settings (`"program"`): a build without the disc stops when either is no longer that one, so CI
 says when they are stale.
 
-During the transition to readable C names, the [address view](../../tools/hostgen/README.md#preparing-the-sources)
+During the transition to readable C names, the [address view](../../trespasser/README.md#preparing-the-sources)
 preserves local typedef names. These can differ even for two callers of the same function.
 To support both revisions, first run the command above with the older source and save
 its interface in a work directory. Run it again for the same disc and program with the
@@ -334,18 +333,18 @@ vertical blank callback (`func_0013D208`).
   mode (the boot screens' 150 ticks where NTSC-U counts 180, a step of 1/50 s where NTSC-U's
   takes 1/60). Multiplayer between the two versions needs the same timing, so each one becomes
   NTSC-U's, and nothing else changes.
-  - `tables/pal60.tsv` holds the words ([`rac3_pal60.py`](../../tools/hostgen/rac3_pal60.py);
+  - `tables/pal60.tsv` holds the words ([`rac3_pal60.py`](../../trespasser/translator/match/rac3_pal60.py);
     never by hand). hostgen puts them into the disc's code before it translates those functions
     from it (`hostgen.json` `retail_patches`). The levels run their own copies of many of the
     front end's functions, which have the same rows under the copy's name.
   - `tables/pal60_c.tsv` lists the functions among them that keep their C: hostgen writes the
-    same new numbers into the C's literals ([`patched_c.py`](../../tools/hostgen/patched_c.py)),
+    same new numbers into the C's literals ([`patched_c.py`](../../trespasser/translator/csource/patched_c.py)),
     where it can show that every word of the code holding such a number comes from a literal of
     the C and is changed alike (a float `0.02f` the code loads, `x = 150`, `x - 25`, `x <= 149`,
     `/ 6`). The rest, and every row that changes an instruction ("x * 5 -> x"), are translated
     from the patched code as before. A row holds a fingerprint of the function's literals: when
     the C changes, the build stops and says to write the table again, with the disc:
-    `python3 port/tools/hostgen/hostgen.py --game port/game/rac3-pal/hostgen.json --source
+    `python3 port/trespasser/translate.py --game port/game/rac3-pal/hostgen.json --source
     games/rac3/decomp --out <work> --retail-image <iso> --patched-c-out
     port/game/rac3-pal/tables/pal60_c.tsv` (then the interfaces below).
   - `retail_patches` `c_by_hand` lists the hand C (`hand/`) written with the new numbers already.
@@ -354,7 +353,7 @@ vertical blank callback (`func_0013D208`).
     instructions, so that each gets its own.
   - `host/pal60_words.h` holds the numbers the game reads as data, which `host/pal60_data.c` sets
     as a program or a level's moby settings are loaded.
-  - [`rac3_pal60_check.py`](../../tools/hostgen/rac3_pal60_check.py) follows each number to where
+  - [`rac3_pal60_check.py`](../../trespasser/translator/match/rac3_pal60_check.py) follows each number to where
     it is used and compares that with NTSC-U's disc, by none of the tool's rules. Its `KNOWN` lists
     the two small numbers that stay PAL's and why.
   - The in-game scenes are 50 frames a second on PAL's disc and 60 on NTSC-U's: 80 frames a block
@@ -367,7 +366,7 @@ vertical blank callback (`func_0013D208`).
     before this: such a line may come once a little early.
   - After a sync of `games/rac3/decomp`, write the tables again and check them (both discs' dumps
     in the decompilation's `baserom/`):
-    `python3 port/tools/hostgen/rac3_pal60.py --source games/rac3/decomp --write`, then the same
+    `python3 port/trespasser/translator/match/rac3_pal60.py --source games/rac3/decomp --write`, then the same
     with `rac3_pal60_check.py` and without `--write`, then `tables/pal60_c.tsv` (above).
 - **Input**: read at the end of each tick (or just before the next one, with the player's
   Responsive controls, which reads the pads as the tick starts: `frontend::refresh_pads`). The
@@ -477,7 +476,7 @@ vertical blank callback (`func_0013D208`).
 | | |
 |---|---|
 | `libraries.tsv` | 204 library entry points, found by their instructions against rac2-ntsc's and rac1-pal's tables, by shape where the SDK version differs, by RPC function number (libmc), and by the game's own calls (libpad) |
-| `hand/` | hostgen.json `hand`: C for 281 routines the decompilation keeps as hand-written assembly (ASM_FUNC), so the disc build no longer translates them: the frame-time scaling, countdown and memory routines of the boot program, frontbin and the levels, the matrix copies, libmpeg's motion compensation and an IPU interrupt handler. Each is checked with `port/tools/hostgen/handdiff.py` against the translation of the retail routine (`hand/hand.tsv` says how) or, for the rows of `hand/checks.tsv`, with [discdiff.py](../../tools/hostgen/README.md#checking-hand-c-against-the-disc) against the disc's own instructions; `hand/overrides.tsv` has the four that are C around inline assembly. What a routine leaves in a register for nobody (a `w`, a cache's second word) is 0 or the same leftover in the C; its row says so. The tie and shrub routines only the replaced draw passes call are host rows, not C (`host/render.c`). NTSC-U reads the same C for the routines its disc has too ([rac3-ntsc](../rac3-ntsc/README.md#one-tree-for-both-discs)) |
+| `hand/` | hostgen.json `hand`: C for 281 routines the decompilation keeps as hand-written assembly (ASM_FUNC), so the disc build no longer translates them: the frame-time scaling, countdown and memory routines of the boot program, frontbin and the levels, the matrix copies, libmpeg's motion compensation and an IPU interrupt handler. Each is checked with `port/trespasser/translator/proof/handdiff.py` against the translation of the retail routine (`hand/hand.tsv` says how) or, for the rows of `hand/checks.tsv`, with [discdiff.py](../../trespasser/README.md#checking-hand-c-against-the-disc) against the disc's own instructions; `hand/overrides.tsv` has the four that are C around inline assembly. What a routine leaves in a register for nobody (a `w`, a cache's second word) is 0 or the same leftover in the C; its row says so. The tie and shrub routines only the replaced draw passes call are host rows, not C (`host/render.c`). NTSC-U reads the same C for the routines its disc has too ([rac3-ntsc](../rac3-ntsc/README.md#one-tree-for-both-discs)) |
 | `host/rac3_version.h` | PAL's switch for the host C, which is both discs': NTSC-U ([rac3-ntsc](../rac3-ntsc/README.md)) compiles the same files with its own names and addresses. An address of the game's memory is written `RAC3_ADDR(0x...u)` (PAL's value); after adding one, or a library row, run `release_carry_rac3.py` (rac3-ntsc's README) |
 | `host/entry.c` | the loader's unpacking, crt0, InitSystemCallTableAddress (no kernel to scan) |
 | `host/dma.c` | sceDmaSend leaving CHCR as the DMAC does (the VIF1 handler retires the frame's wait mask from it), KickVif0Chain |
@@ -602,7 +601,7 @@ parameters with the ones it finds through them, none is left, and the zero-fille
 went from 1,041 to 853. Many reads come from a callee whose prototype the declarations widened
 (the GUI table builders, `func_L01_004903F0` and its twins, call `func_L01_00518D40`, which takes
 two integers and two floats, with one): the registers then hand on whatever the caller held, as
-on the EE, where before they were 0. `tools/hostgen/dropped_args.py <gen>` ranks
+on the EE, where before they were 0. `trespasser/translator/checks/dropped_args.py <gen>` ranks
 what is left: a call whose callee's code reads the register the C leaves out is a value the caller
 held for something else (a leftover); the rest are prototypes wider than their code.
 `asm` `stack_arguments` counts the integer arguments past the eighth too, which the caller passes

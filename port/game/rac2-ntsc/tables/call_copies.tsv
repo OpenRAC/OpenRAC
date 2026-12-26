@@ -1,4 +1,4 @@
-# Written by port/tools/hostgen/copycalls.py from the retail programs; do not edit.
+# Written by port/trespasser/translator/links/copycalls.py from the retail programs; do not edit.
 # caller	callee	home	canon	size	own	exe
 func_L00_002A4928	func_L00_002B4900	0	002A4928	1008	002B4900	00000000
 func_L00_002A4928	func_L01_002B5218	1	002A6D28	1008	002B5218	00000000

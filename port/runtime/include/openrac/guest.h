@@ -11,7 +11,7 @@
  * address the game computes (an absolute address, a global plus an offset,
  * an uncached alias) means what it meant on the console.
  *
- * port/tools/hostgen writes C against this header: every pointer becomes a
+ * port/trespasser writes C against this header: every pointer becomes a
  * gaddr, every access through one goes through G(), and a call through a
  * function pointer goes through GFN(). Hand-written host code uses the same
  * macros. This header is C (C11 with the GNU extensions both GCC and Clang
@@ -88,50 +88,10 @@ __extension__ typedef unsigned __int128 openrac_u128;
  * memory access reads openrac_guest_base). On Android the game is a shared
  * library, whose globals are otherwise reached through its global offset
  * table, one more load each time: there they are the library's own. */
-/* A game's part on Windows, a DLL (tools/asm_part.py), reads the program's data
- * through what it exports (asm_part_exports.def). */
-#if defined(_WIN32) && defined(OPENRAC_ASM_PART)
-#define OPENRAC_PART_IMPORT __declspec(dllimport)
-#else
-#define OPENRAC_PART_IMPORT
-#endif
 #if defined(__ANDROID__)
 #define OPENRAC_GUEST_GLOBAL __attribute__((visibility("hidden")))
 #else
-#define OPENRAC_GUEST_GLOBAL OPENRAC_PART_IMPORT
-#endif
-
-/* The type of openrac_guest_hi_args (below), named so that a pointer to it can be declared. */
-typedef uint64_t openrac_guest_hi_args_type[4];
-
-/* Those globals, which a game's part built on the device from the disc
- * (tools/asm_part.py), another library, cannot see on Android: there it reaches
- * them through pointers the game gives it (openrac_asm_global) on loading. */
-/* clang-format off */
-#define OPENRAC_PART_GLOBALS(X) \
-    X(uint8_t*, guest_base) \
-    X(uint32_t, guest_ram_size) \
-    X(gaddr, guest_sp) \
-    X(gaddr, relocate_low) \
-    X(gaddr, relocate_high) \
-    X(gaddr, guest_last_entry) \
-    X(openrac_guest_hi_args_type, guest_hi_args) \
-    X(int, guest_hi_pending) \
-    X(openrac_host_fn, guest_last_fn) \
-    X(const gaddr*, module_row)
-/* clang-format on */
-/* A game's part on Android reads each of those globals through the pointer the game gave it. */
-#if defined(__ANDROID__) && defined(OPENRAC_ASM_PART)
-#define openrac_guest_base (*openrac_part_guest_base)
-#define openrac_guest_ram_size (*openrac_part_guest_ram_size)
-#define openrac_guest_sp (*openrac_part_guest_sp)
-#define openrac_relocate_low (*openrac_part_relocate_low)
-#define openrac_relocate_high (*openrac_part_relocate_high)
-#define openrac_guest_last_entry (*openrac_part_guest_last_entry)
-#define openrac_guest_hi_args (*openrac_part_guest_hi_args)
-#define openrac_guest_hi_pending (*openrac_part_guest_hi_pending)
-#define openrac_guest_last_fn (*openrac_part_guest_last_fn)
-#define openrac_module_row (*openrac_part_module_row)
+#define OPENRAC_GUEST_GLOBAL
 #endif
 
 /* Where game memory starts in the host's address space. Set once by the
@@ -491,6 +451,17 @@ gaddr openrac_folded_address(
     const uint32_t* places, int count, gaddr caller, uint32_t size, int k, gaddr fallback
 );
 
+/* What a call reaches in the loaded program, from the disc's own instruction (port/trespasser,
+ * links/binder.py): `targets` has a place for each program, (overlay + 1) << 24 | address, in the
+ * programs' order. A program without one gets the first's, paired by its code (OPENRAC_LCODE's). */
+gaddr openrac_link(const uint32_t* targets, int count);
+/* Whether `targets` has a place for the loaded program. */
+int openrac_link_has(const uint32_t* targets, int count);
+/* The same where one program has several copies of the caller that call different functions: `copies`
+ * are the caller's places, `targets` the address each calls, and `self` the copy that runs
+ * (openrac_guest_entry; 0 when it is not known: the program's first). */
+gaddr openrac_link_copy(const uint32_t* copies, const uint32_t* targets, int count, gaddr self);
+
 /* Level to level: a function several levels' programs carry is written with the addresses of the
  * level its name gives (rac1: func_L05_... has level 5's). OPENRAC_LDATA and OPENRAC_LCODE give
  * the loaded level's address for one of that level's; the tables come from pairing the function's
@@ -651,6 +622,22 @@ static inline uint32_t openrac_udiv(uint32_t a, uint32_t b) {
 /* Returns the unsigned remainder of `a` over `b`, as divu. */
 static inline uint32_t openrac_umod(uint32_t a, uint32_t b) {
     return b == 0 ? a : a % b;
+}
+
+/* The bits of a double in an integer, and back. The console passes and returns a double in an integer
+ * register, so C that calls the double a `long long` hands the same bits on. */
+static inline uint64_t openrac_double_bits(double x) {
+    uint64_t bits;
+
+    memcpy(&bits, &x, sizeof(bits));
+    return bits;
+}
+
+static inline double openrac_bits_double(uint64_t bits) {
+    double x;
+
+    memcpy(&x, &bits, sizeof(x));
+    return x;
 }
 
 /* The EE FPU's divide, for the game's float `/`: no infinities or NaNs. A divisor of zero (or a

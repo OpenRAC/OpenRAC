@@ -397,7 +397,7 @@ def check_function(name: str, body: str, clean: str, asm: Asm, aliases: dict[str
 # --- which functions the build takes from C --------------------------------------------------
 
 def run_hostgen(game: Path, decomp: Path, out: Path, jobs: int) -> Path:
-    cmd = [sys.executable, str(REPO / "port/tools/hostgen/hostgen.py"), "--game", str(game), "--source", str(decomp),
+    cmd = [sys.executable, str(REPO / "port/trespasser/translate.py"), "--game", str(game), "--source", str(decomp),
            "--out", str(out), "--quiet", "--allow-unreadable", "--asm", "off", "--jobs", str(jobs)]
     subprocess.run(cmd, check=True)
     return out

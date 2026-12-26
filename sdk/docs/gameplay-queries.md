@@ -70,8 +70,8 @@ was applied.
 | rac1-pal | f911d6e4b971 | 398 | 0 |
 | rac3-pal | 0ed135192c8b | 5,479 | 0 |
 
-To reproduce, extract that upstream revision's `port/tools/hostgen`,
-`port/tools/versionmap`, `port/game` and `tools/openrac_common`. Prepare the pinned
+To reproduce, extract that upstream revision's `port/trespasser`,
+`port/trespasser/translator/match`, `port/game` and `tools/openrac_common`. Prepare the pinned
 sources with the standard decomp patches, then run its `hostgen.py` and this
 checkout's `hostgen.py`
 against the same absolute `--game` and `--source` paths, using separate `--out`

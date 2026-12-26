@@ -1,5 +1,5 @@
 {
- "about": "The release view of the decompilation: each v1.01 address name and the release's name for it, and the values the release's build derived, in those names. Written by port/tools/hostgen/release.py build; do not edit.",
+ "about": "The release view of the decompilation: each v1.01 address name and the release's name for it, and the values the release's build derived, in those names. Written by port/trespasser/translator/catalogue/release.py build; do not edit.",
  "source": {
   "commit": "6ef91404e546c63e8086dcc1055529719a7b5f51",
   "version": "pal_v1",
@@ -9795,7 +9795,7 @@
   "func_E1_00208478": "func_00208478",
   "func_E1_002089F8": "func_002089F8",
   "func_E1_00238C70": "func_00238C70",
-  "func_E1_002A0738": "func_002A0738",
+  "func_E1_002A0738": "func_L00_002A0738",
   "func_E1_L00_0020F978": "func_L00_0020F978",
   "func_E1_L00_00232180": "func_L00_00232180",
   "func_E1_L00_00234718": "func_L00_00234718",

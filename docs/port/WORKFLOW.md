@@ -165,7 +165,7 @@ answer:
 7. **The decompilations.** PAL's names are in rac1-decomp's
    `include/names.h`; Lombyte's in `games/rac1/ntsc-decomp/config`. A level function
    has a copy in every level: `config/overlays/functions.tsv` lists where.
-8. **The other version.** `port/tools/versionmap` pairs PAL and NTSC-U
+8. **The other version.** `port/trespasser/translator/match` pairs PAL and NTSC-U
    functions (`same`, `near`) and data; when one version works, watch the
    same thing in both and take the first frame where they differ.
 

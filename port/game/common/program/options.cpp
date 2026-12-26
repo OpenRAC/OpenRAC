@@ -293,8 +293,6 @@ bool read_path_option(Options& o, const std::string& a, Cursor& at) {
         o.levels = at.value(a);
     } else if (a == "--debug-dump") {
         o.debug_dump = at.value(a);
-    } else if (a == "--asm-part") {
-        o.asm_part = at.value(a);
     } else if (a == "--interface-run") {
         o.interface_run = at.value(a);
     } else if (a == "--interface-export") {

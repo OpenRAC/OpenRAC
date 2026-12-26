@@ -1,4 +1,4 @@
-# Written by port/tools/hostgen/release_carry_rac3.py from release/hand_pairs.json; do not edit.
+# Written by port/trespasser/translator/match/release_carry_rac3.py from release/hand_pairs.json; do not edit.
 # What each file of rac3-pal's hand C names, where NTSC-U's disc has it under another name or address.
 # A function in place of the file: the addresses in the seed file of its check (c_checks.tsv).
 # file	PAL's	NTSC-U's

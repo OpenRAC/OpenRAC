@@ -1,0 +1,36 @@
+# The calls of the generated C that are not the disc's, and why each is right (proof/link_proof.py).
+# function	only the C calls	only the disc's code calls	why
+func_001F38D0	func_001E99B8	func_L00_0023D550	The port has its own func_001E99B8: every copy runs it.
+func_001FA350	-	func_001FA258	The C has the work of it in place, not as a call.
+func_001FB780	-	func_001153FC	The C has the work of it in place, not as a call.
+func_0020BA88	-	func_001153FC	The C has the work of it in place, not as a call.
+func_0020CE28	func_00211300	func_L00_002555D0	The port has its own func_00211300: every copy runs it.
+func_0020CF58	func_00211300	func_L00_002555D0	The port has its own func_00211300: every copy runs it.
+func_0020D360	-	func_0020D4E0	The C has the work of it in place, not as a call.
+func_0020D698	func_001F92E0	-	The disc's code has the work of it in place, not as a call.
+func_0020DB90	func_0020D718	0x0020DA28	The C does with the one what the disc's code does with the other.
+func_0021CFA0	-	func_001153FC	The C has the work of it in place, not as a call.
+func_00221650	-	func_001153FC	The C has the work of it in place, not as a call.
+func_00239290	func_001F6A90 func_001FB420 func_001FD7D8	func_00238C70	The port has its own func_001FB420, func_001FD7D8: every copy runs it.
+func_00239F70	func_0023A6B0	-	The disc's code has the work of it in place, not as a call.
+func_0023B100	func_0023C720	-	The disc's code has the work of it in place, not as a call.
+func_0023C818	func_0023C720	-	The disc's code has the work of it in place, not as a call.
+func_L00_001EA988	func_001F98F8 func_001FA1F0 func_001FA200	-	The disc's code has the work of them in place, not as a call.
+func_L00_001ED028	func_001EC320 func_001ED1B0 func_001ED260 func_001ED370 func_001ED6F0 func_001ED960 func_001EE3B0 func_001F9608 func_001F9DC8 func_00214090 func_L00_001EBE20 func_L00_001ECEC0	-	The disc's code has the work of them in place, not as a call.
+func_L00_001FC6D8	func_001F60E8	func_0012EAF0	The C does with the one what the disc's code does with the other.
+func_L00_001FF0B0	func_001F9728	-	The disc's code has the work of it in place, not as a call.
+func_L00_001FF640	-	func_L00_001FF778	The C has the work of it in place, not as a call.
+func_L00_001FFFC8	func_L00_001F3580	-	The disc's code has the work of it in place, not as a call.
+func_L00_00236188	-	0x001FEEF8	The C has the work of it in place, not as a call.
+func_L00_00236A30	func_L00_001FEEF8	0x001FEEF8	The port has its own func_L00_001FEEF8: every copy runs it.
+func_L00_00241528	func_00118BA0 func_001F60E8	func_0012EAF0	The port has its own func_00118BA0: every copy runs it.
+func_L00_00250090	func_0020C438 func_0022D578	-	The disc's code has the work of them in place, not as a call.
+func_L00_00250730	func_0020D718	-	The disc's code has the work of it in place, not as a call.
+func_L00_00250A08	func_001F9B60 func_0020D718	func_L00_00250730	The C does with the one what the disc's code does with the other.
+func_L00_00260698	-	func_00120478	The C has the work of it in place, not as a call.
+func_L00_00267250	-	func_L00_001F35B0	The C has the work of it in place, not as a call.
+func_L00_002674A0	func_L00_00267578	-	The disc's code has the work of it in place, not as a call.
+func_L00_002A1018	-	func_00120478	The C has the work of it in place, not as a call.
+func_L01_002C6E60	-	func_001E9348	The C has the work of it in place, not as a call.
+func_L02_0024F618	func_L00_001FDA48	-	The disc's code has the work of it in place, not as a call.
+func_L10_002F5840	0x001E92E8	-	The disc's code has the work of it in place, not as a call.

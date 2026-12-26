@@ -4,7 +4,7 @@
  * NTSC-U's (SCUS-97353) addresses for the shared host C (port/game/rac3-pal/host, written with PAL's,
  * rac3-pal/host/rac3_version.h): this folder is first on the NTSC-U program's include path, so the
  * shared C reads this one. Each RAC3_ADDR(0x...u) and RAC3_LADDR(level, 0x...u) is NTSC-U's value from rac3_addresses.h, written by
- * port/tools/hostgen/release_carry_rac3.py. */
+ * port/trespasser/translator/match/release_carry_rac3.py. */
 #ifndef OPENRAC_RAC3_VERSION_H
 #define OPENRAC_RAC3_VERSION_H
 

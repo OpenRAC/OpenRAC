@@ -1,9 +1,9 @@
-// Written by port/tools/hostgen/release_carry.py from profile.cpp's kNtsc and this release's maps. Do not edit.
+// Written by port/trespasser/translator/match/release_carry.py from profile.cpp's kNtsc and this release's maps. Do not edit.
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // PAL (SCES-51607): port/game/rac2/profile.cpp's table (Release) for this disc, v1.01's addresses as this
-// release has them. Written by port/tools/hostgen/release_carry.py; do not edit.
+// release has them. Written by port/trespasser/translator/match/release_carry.py; do not edit.
 
 namespace openrac::game::rac2 {
 namespace {

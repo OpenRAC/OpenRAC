@@ -24,7 +24,7 @@ another --source.
 --disc IMAGE names the image of GAME's disc (one game; the launcher passes the
 one set up). What the decompilation still has only as assembly is then
 translated from that disc's own programs (OPENRAC_<ID>_RETAIL_IMAGE,
-port/tools/hostgen/retail.py) instead of staying a stub that does nothing; the
+port/trespasser/translator/disc/retail.py) instead of staying a stub that does nothing; the
 build folder keeps it too.
 
 --clean deletes what the build folder holds first and builds everything
@@ -514,7 +514,7 @@ def commands(
     (C, C++, Ninja) when given. `python` is the interpreter hostgen runs under in a new folder
     (this one: CMake's own choice may be an older Python than hostgen reads). `disc` is the
     player's image of the first game's disc, kept as its OPENRAC_<ID>_RETAIL_IMAGE: hostgen reads
-    the instructions of the functions with no C from it (port/tools/hostgen/retail.py). `kept`:
+    the instructions of the functions with no C from it (port/trespasser/translator/disc/retail.py). `kept`:
     choices a deleted folder held (kept_choices), passed again where `source` and `disc` do not
     name new ones. `defines`: more cache entries to set (the probe baker's)."""
     wanted = dict(kept or {})
@@ -607,7 +607,7 @@ def prepare_tools(cache: dict[str, str]) -> tuple[dict[str, str], Path, tuple[st
             raise MissingTool(NO_NINJA, "Ninja-build.Ninja")
         compilers = (clang.as_posix(), cxx.as_posix(), ninja.as_posix())
     say(f"Clang: {clang}")
-    # hostgen reads the decompilation with the same Clang (port/tools/hostgen/clangast.py).
+    # hostgen reads the decompilation with the same Clang (port/trespasser/translator/csource/clangast.py).
     env["OPENRAC_CLANG"] = str(clang)
     # The user's own CMake before the one Visual Studio puts first on its PATH.
     return env, find_cmake(cache, user_path, env.get("PATH")), compilers

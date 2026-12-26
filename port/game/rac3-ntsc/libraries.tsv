@@ -1,4 +1,4 @@
-# Written by port/tools/hostgen/release_carry_rac3.py from port/game/rac3-pal/libraries.tsv in
+# Written by port/trespasser/translator/match/release_carry_rac3.py from port/game/rac3-pal/libraries.tsv in
 # NTSC-U's names (config/us/map.tsv); do not edit. The notes are PAL's, its addresses as PAL has them.
 # Rows of a function NTSC-U does not have are left out (release/release_carry.json).
 # symbol	library	name	port	notes	signature (optional)

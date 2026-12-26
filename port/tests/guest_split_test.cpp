@@ -719,6 +719,42 @@ void test_a_leaf_that_only_returns() {
 
 // ---- Folded calls ----
 
+// A link is the loaded program's column, wherever it stands in the table.
+void test_a_link_is_the_loaded_programs() {
+    const std::uint32_t every[] =
+        {place(-1, 0x0021'0000u), place(0, 0x0022'0000u), place(1, 0x0023'0000u)};
+    const std::uint32_t some[] =
+        {place(3, 0x0024'0000u), place(7, 0x0025'0000u), place(9, 0x0026'0000u)};
+
+    openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
+    CHECK(openrac_link_has(every, 3));
+    CHECK(openrac_link(every, 3) == 0x0021'0000u);
+    openrac_guest_set_overlay(1);
+    CHECK(openrac_link(every, 3) == 0x0023'0000u);
+    CHECK(!openrac_link_has(some, 3));
+    openrac_guest_set_overlay(9);
+    CHECK(openrac_link_has(some, 3));
+    CHECK(openrac_link(some, 3) == 0x0026'0000u);
+    openrac_guest_set_overlay(3);
+    CHECK(openrac_link(some, 3) == 0x0024'0000u);
+    openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
+}
+
+// Two copies of a function in one program call different functions: the one that runs decides.
+void test_a_link_of_a_copy_is_its_own() {
+    const std::uint32_t copies[] =
+        {place(5, 0x0021'0000u), place(5, 0x0021'0100u), place(6, 0x0021'0000u)};
+    const std::uint32_t targets[] = {0x0022'0000u, 0x0022'0100u, 0x0022'0200u};
+
+    openrac_guest_set_overlay(5);
+    CHECK(openrac_link_copy(copies, targets, 3, 0x0021'0000u) == 0x0022'0000u);
+    CHECK(openrac_link_copy(copies, targets, 3, 0x0021'0100u) == 0x0022'0100u);
+    CHECK(openrac_link_copy(copies, targets, 3, 0) == 0x0022'0000u);  // not known: the first
+    openrac_guest_set_overlay(6);
+    CHECK(openrac_link_copy(copies, targets, 3, 0x0021'0000u) == 0x0022'0200u);
+    openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
+}
+
 // The k-th call in the caller's code to a place of the loaded program or the executable goes
 // there; past the calls, the one place they all go to, else the nearest; no code, the nearest.
 void test_a_folded_call_follows_the_callers_code() {
@@ -2385,6 +2421,8 @@ void run_all() {
     test_a_leaf_that_only_returns();
     test_the_reach_file_starts_with_an_unknown_call();
     test_the_reach_file_starts_with_a_missing_function();
+    test_a_link_is_the_loaded_programs();
+    test_a_link_of_a_copy_is_its_own();
     test_a_folded_call_follows_the_callers_code();
     test_a_folded_address_follows_the_callers_code();
     test_the_reach_file_lists_what_was_reached();

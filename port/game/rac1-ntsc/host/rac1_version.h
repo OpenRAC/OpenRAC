@@ -4,9 +4,9 @@
  * Ratchet & Clank (NTSC-U, SCUS-97199): the names and addresses of the shared host C
  * (port/game/rac1/host, rac1.h) in this version: games/rac1's name of each function the shared C
  * calls or defines, and the NTSC decomp's name of the same function; games/rac1's address of each
- * datum, and this version's. Paired by port/tools/versionmap (same instructions, or the same
+ * datum, and this version's. Paired by port/trespasser/translator/match (same instructions, or the same
  * instruction forming the address); the part below the mark is written and checked by
- * port/tools/versionmap/hostnames.py.
+ * port/trespasser/translator/match/hostnames.py.
  */
 #ifndef OPENRAC_RAC1_VERSION_H
 #define OPENRAC_RAC1_VERSION_H
@@ -64,6 +64,8 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 /* PlayMovieEntryIfIdle's second copy in levels 2, 8 and 16 (variants.c): PAL's own, not mapped for
  * this disc yet. */
 #define RAC1_OMIT_func_L02_00299F28 1
+/* scale_ticks' third neighbour is FUN_001f96f8 itself here; catalogue.c has the first. */
+#define RAC1_OMIT_func_L00_001FEED0 1
 /* Entries the version map cannot pair, checked by hand. */
 /* sceVu0Normalize, an entry inside the VU0 library object, which the map does not cut out. */
 #define func_001252C0 game_FUN_00125180
@@ -630,7 +632,6 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_L00_001FEE50 func_L00_001FEEA0
 #define func_L00_001FEE98 func_L00_001FEEE8
 #define func_L00_001FEEC0 func_L00_001FEF10
-#define func_L00_001FEED0 func_L00_001FEF20
 #define func_L00_001FEEF8 func_L00_001FEF48
 #define func_L00_001FEF08 func_L00_001FEF58
 #define func_L00_00200290 game_FUN_001fa728

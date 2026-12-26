@@ -28,7 +28,7 @@ For the 101 rows marked "not read in detail", follow the source file to read the
   signature, and the port does not touch it. `data`: a global the port reads or writes by address
   (`GREF`, `RAC3_MADDR`, `RAC3_LADDR`).
 - **NTSC-U.** `port/game/rac3-ntsc` has the same tables in NTSC-U's addresses, carried over by
-  `port/tools/hostgen/rac3_mp_pairs.py` (`release/mp_pairs.json`) and rac3-decomp's
+  `port/trespasser/translator/match/rac3_mp_pairs.py` (`release/mp_pairs.json`) and rac3-decomp's
   `config/us/map.tsv`; the host C is shared and reads the NTSC-U value of an address from
   `RAC3_MADDR(...)` and `RAC3_LADDR(...)` (`rac3-ntsc/host/rac3_addresses.h`). For a shared function
   the NTSC-U column gives the address of its level 39 copy, as in the release carry.

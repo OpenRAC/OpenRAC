@@ -13,7 +13,7 @@ cd port
 cmake --preset release            # fetches SDL3 when the system has none
 cmake --build --preset release
 ctest --preset release
-python3 -m unittest discover -s tools/hostgen    # the translator's tests
+python3 -m unittest discover -s trespasser/tests    # the translator's tests
 ```
 
 You need CMake 3.24+, Ninja, Clang (it builds the port, and hostgen uses it to
@@ -81,7 +81,7 @@ Its sources, shaders, tools and tests are in [`polaris/enhanced/`](polaris/enhan
 | Directory | |
 |---|---|
 | [runtime/](runtime/README.md) | Game memory laid out as the console's (a 4 GB reservation whose offsets are its addresses), the contract translated code is written against ([guest.h](runtime/include/openrac/guest.h)), the executable loader, the crash handler |
-| [tools/hostgen/](tools/hostgen/README.md) | Rewrites a decompilation's C for game memory, and reports what the program reaches that has no C |
+| [trespasser/](trespasser/README.md) | Rewrites a decompilation's C for game memory, and reports what the program reaches that has no C |
 | [tools/shader_compiler/](tools/shader_compiler/README.md) | Compiles and embeds built-in Vulkan shader variants during the build |
 | [game/](game/README.md) | One directory per game version, plus [game/common/](game/common): the library replacements (disc, memory card, graphics, kernel, pads, sound) and the program, `openrac-<id>` |
 | [game/common/net/](game/common/net/README.md) | TLS 1.3 streams for OpenRAC services and the certificate pins shared with the launcher |
@@ -98,7 +98,7 @@ Its sources, shaders, tools and tests are in [`polaris/enhanced/`](polaris/enhan
 | [common/](common/README.md) | What every module may use: log, crash report, JSON reader, the PS2's float arithmetic, small helpers |
 | [tests/](tests) | The port's tests |
 | [docs/](../docs/CODING_CONVENTIONS.md) | The coding conventions |
-| [tools/](tools) | [conventions](tools/conventions/README.md) and [layering](tools/layering/README.md) checks (CI), [regress](tools/regress) runs, [versionmap](tools/versionmap/README.md), [perf](tools/perf) |
+| [tools/](tools) | [conventions](tools/conventions/README.md) and [layering](tools/layering/README.md) checks (CI), [regress](tools/regress) runs, [versionmap](trespasser/translator/match/README.md), [perf](tools/perf) |
 
 ## How a game is built
 

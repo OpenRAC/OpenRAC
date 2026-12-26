@@ -1,5 +1,5 @@
 {
-  "about": "What port/tools/hostgen/release_rac1.py needs of this release besides the decompilation: its ids, and the facts each one is read from.",
+  "about": "What port/trespasser/translator/match/release_rac1.py needs of this release besides the decompilation: its ids, and the facts each one is read from.",
   "id": "rac1-pal1",
   "version": "pal_v1",
   "title": "Ratchet & Clank (PAL v1.00)",

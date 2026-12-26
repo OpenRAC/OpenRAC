@@ -9,7 +9,7 @@
 func_L01_00412E50	func_L39_005189A0	39:005189A0,40:0046AEB8,41:0046CA68,42:00463868,43:004613F8,44:00460738,45:0045DF68,46:0045E860,47:004610E0,48:004603E0,49:0045FD60,50:0047BEB8,51:0047DA68,52:00474868,53:004723F8
 # (The class type getters, the loading flight's destination and the other 8-byte leaves the catalogue used to
 # file one row along are filed by their callers' call sites since rac3-decomp 7453660c: no split needed.)
-# Folded one-call wrappers whose copies call other callees by level (port/tools/hostgen/variant_callees.py):
+# Folded one-call wrappers whose copies call other callees by level (port/trespasser/translator/links/variant_callees.py):
 # each level's copy is the wrapper of the callee its own jal reaches, so the places that reach another
 # callee than the Veldin copy's go to a variant of their own, with that callee's result and arguments.
 func_L01_00412810	func_L03_003FFC60	03:003FFC60,07:004130B0,09:0042BC60,19:00407C08

@@ -35,6 +35,12 @@
   "symbols": [],
   "libraries": "libraries.tsv",
   "hand": "hand/hand.tsv",
+  "arguments_left_out": {
+    "func_L02_0032EF80": {"func_L01_00424D88": ["pvars->f4"]},
+    "func_L03_00396860": {"func_L01_00446720": ["pvars->fB4"]},
+    "func_L07_003C8960": {"func_L07_003BADA8": ["link"]},
+    "func_L07_003CEC48": {"func_L07_003BADA8": ["link"]}
+  },
   "overrides": "hand/overrides.tsv",
   "own_units": "hand/units.tsv",
   "roots": [
@@ -533,7 +539,6 @@
   ],
   "headers": "headers",
   "vu0_assembly_from_retail": true,
-  "keep_spent_arguments": true,
   "fallen_results": true,
   "second_w": {
     "func_L01_0040BE10": [0],

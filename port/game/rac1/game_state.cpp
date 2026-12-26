@@ -437,7 +437,7 @@ std::uint32_t shown_chain(std::span<const std::uint8_t> ram, const GameAddresses
 }
 
 // NTSC-U (SCUS-97199): the same globals, each found from PAL's by the version map
-// (port/tools/versionmap): the address the same instruction of the same function forms in that
+// (port/trespasser/translator/match): the address the same instruction of the same function forms in that
 // version's program. The vertical factor is PAL's, not yet measured on NTSC-U.
 const GameAddresses kRac1Ntsc{
     0x00187080, 0x00187290, 0x0018CD00, 0x0015FF1C, 0x0015FF20, 0.756f, 0x00160EF8, 0x00160F10
@@ -476,7 +476,7 @@ namespace openrac::game::rac1 {
 
 const GameAddresses& rac1_addresses(std::string_view game, int level) {
     // Each disc's tables: PAL v2.00's above, NTSC-U's, and the two releases built from PAL v2.00's C
-    // (profile_rac1-pal1.h, profile_rac1-jp.h, written by port/tools/hostgen/release_rac1.py).
+    // (profile_rac1-pal1.h, profile_rac1-jp.h, written by port/trespasser/translator/match/release_rac1.py).
     const GameAddresses* boot = &kRac1Pal;
     std::span<const GameAddresses> levels(kRac1PalLevels);
 

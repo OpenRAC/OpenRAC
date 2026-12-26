@@ -1,4 +1,4 @@
-# Written by port/tools/hostgen/release_carry_rac3.py from rac3-pal's table; do not edit.
+# Written by port/trespasser/translator/match/release_carry_rac3.py from rac3-pal's table; do not edit.
 # How each function of hand.tsv is checked against NTSC-U's disc (discdiff.py, which says what the
 # columns are). The notes are PAL's.
 # name	instructions run	args	seed file (checks/)	run on the disc's side	note

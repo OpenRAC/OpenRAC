@@ -3,7 +3,7 @@
  *
  * Between a game's program (main.cpp), the library replacements every game
  * shares (lib/) and what hostgen generates for each game (game_info.c,
- * libraries.c, port/tools/hostgen).
+ * libraries.c, port/trespasser).
  *
  * The replacements are C, written against guest.h like the translated game:
  * their arguments are the game's values and addresses. They implement the

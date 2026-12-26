@@ -1,5 +1,5 @@
 {
- "about": "What port/tools/hostgen/release.py and release_carry.py need of this release besides the decompilation and the primary release's port: its ids, the decompilation's places for it, and the pairs checked by hand, each with its evidence.",
+ "about": "What port/trespasser/translator/catalogue/release.py and release_carry.py need of this release besides the decompilation and the primary release's port: its ids, the decompilation's places for it, and the pairs checked by hand, each with its evidence.",
  "game": "rac2",
  "id": "rac2-pal",
  "version": "pal",

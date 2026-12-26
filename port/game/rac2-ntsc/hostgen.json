@@ -379,7 +379,6 @@
     "func_0026F800",
     "func_0026F808"
   ],
-  "keep_spent_arguments": true,
   "level_short_names": "^func_(?:80(?=[0-9A-F]{6}$))?(?P<addr>[0-9A-F]{6,8})$",
   "executable_functions": "config/boot/functions.tsv",
   "host_functions": [
@@ -475,6 +474,9 @@
   ],
   "params_from_declarations": true,
   "jump_tables": "tables/jump_tables.json",
+  "arguments_left_out": {
+    "func_L11_003973F8": {"func_300D78": ["child + 0xC0", "child + 0xF0"]}
+  },
   "overrides": "hand/overrides.tsv",
   "assembly_allow": "checks/assembly_allow.tsv",
   "result_allow": "checks/result_allow.tsv",

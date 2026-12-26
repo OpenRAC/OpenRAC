@@ -1,4 +1,4 @@
-# The places in the functions' C of the edits of mp/wide.json that port/tools/hostgen/wide_c.py cannot tell by its
+# The places in the functions' C of the edits of mp/wide.json that port/trespasser/translator/csource/wide_c.py cannot tell by its
 # rule: function, edit, expression. The edits are wide_c.py's EDITS; the tables, and what the port does with each,
 # host/mp_wide.c's. An expression is the C's, its macros read and without casts or needless parentheses; "@" is what
 # it is in, "#" which of them. A row the function's C has no place for stops the build.

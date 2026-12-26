@@ -1,4 +1,4 @@
-# How each function of hand.tsv is checked against the disc's instructions (port/tools/hostgen/discdiff.py,
+# How each function of hand.tsv is checked against the disc's instructions (port/trespasser/translator/proof/discdiff.py,
 # which says what the columns are): only functions that are the same with every reachable instruction run.
 # name	instructions run	args	seed file (checks/)	run on the disc's side	note
 func_00121F38	43

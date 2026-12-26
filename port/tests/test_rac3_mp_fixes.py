@@ -14,7 +14,7 @@ import unittest
 
 PORT = Path(__file__).resolve().parents[1]
 SOURCE = PORT.parent / "games/rac3/decomp"
-sys.path[:0] = [str(PORT / "game/rac3-pal/mp"), str(PORT / "tools/hostgen")]
+sys.path[:0] = [str(PORT / "game/rac3-pal/mp"), str(PORT / "trespasser")]
 import fixes  # noqa: E402
 import release_carry_rac3 as carry  # noqa: E402
 

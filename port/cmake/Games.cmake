@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 the OpenRAC contributors
 #
-# The games, each built from its decompilation's C: tools/hostgen writes the C
+# The games, each built from its decompilation's C: trespasser writes the C
 # again for the port (game memory, calls by code address), the build compiles
 # it with the game's own host code and the library replacements every game
 # shares, and links it into the game's program, openrac-<id>.
@@ -41,8 +41,8 @@ set_property(GLOBAL APPEND PROPERTY JOB_POOLS openrac_hostgen=${openrac_hostgen_
 math(EXPR openrac_hostgen_reserve "${OPENRAC_COMPILE_POOL} * 512")
 set(openrac_hostgen_memory --share ${openrac_hostgen_depth} --reserve-mb ${openrac_hostgen_reserve})
 
-set(OPENRAC_HOSTGEN  "${CMAKE_CURRENT_LIST_DIR}/../tools/hostgen/hostgen.py")
-set(OPENRAC_PARITY   "${CMAKE_CURRENT_LIST_DIR}/../tools/versionmap/parity.py")
+set(OPENRAC_HOSTGEN  "${CMAKE_CURRENT_LIST_DIR}/../trespasser/translate.py")
+set(OPENRAC_PARITY   "${CMAKE_CURRENT_LIST_DIR}/../trespasser/translator/match/parity.py")
 set(OPENRAC_GAME_DIR "${CMAKE_CURRENT_LIST_DIR}/../game")
 set(OPENRAC_REPO_DIR "${CMAKE_CURRENT_LIST_DIR}/../..")
 
@@ -164,17 +164,20 @@ function(openrac_port_headers out json config_dir)
   set(${out} ${files} PARENT_SCOPE)
 endfunction()
 
-# OUT is ON when INTERFACE (hostgen.json "asm" "interface") has a function translated from the disc.
-# One with none only holds what the disc's code says of the C's parameters: its program has no part.
-function(openrac_interface_has_assembly out interface missing)
-  set(${out} OFF PARENT_SCOPE)
-  if(missing OR NOT EXISTS "${interface}")
-    return()
-  endif()
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${interface}")
-  file(STRINGS "${interface}" assembly REGEX "\"asm\":true" LIMIT_COUNT 1)
-  if(assembly)
-    set(${out} ON PARENT_SCOPE)
+# openrac_link_proof(<id> <hostgen.json> <generated C> [<name>]): the test that each copy of a function
+# calls what its instructions on the disc call (link_proof.py), for a program whose links are known
+# (rac4's are not). NAME: the game's other program it is.
+function(openrac_link_proof id config gen)
+  get_filename_component(folder "${config}" DIRECTORY)
+  file(RELATIVE_PATH folder "${OPENRAC_GAME_DIR}" "${folder}")
+  get_filename_component(trespasser "${OPENRAC_HOSTGEN}" DIRECTORY)
+  if(EXISTS "${trespasser}/games/${folder}/links.tsv")
+    string(REPLACE "/" "_" name "${id}/${ARGN}")
+    string(REGEX REPLACE "_$" "" name "${name}")
+    add_test(NAME ${name}_link_proof
+             COMMAND "${Python3_EXECUTABLE}" "${trespasser}/translator/proof/link_proof.py"
+                     --game "${config}" "${gen}")
+    set_tests_properties(${name}_link_proof PROPERTIES SKIP_RETURN_CODE 77 LABELS game-${id})
   endif()
 endfunction()
 
@@ -349,9 +352,8 @@ function(openrac_add_game config)
   # tool's is taken from OPENRAC_HOSTGEN, set where this file was read), and the headers it reads
   # the decompilation with.
   get_filename_component(hostgen_dir "${OPENRAC_HOSTGEN}" DIRECTORY)
-  file(GLOB tool CONFIGURE_DEPENDS "${hostgen_dir}/*.py" "${hostgen_dir}/include/*.h")
-  # Its unit tests write nothing the build uses.
-  list(FILTER tool EXCLUDE REGEX "/test_[^/]*\\.py$")
+  file(GLOB_RECURSE tool CONFIGURE_DEPENDS "${hostgen_dir}/translator/*.py"
+       "${hostgen_dir}/translator/include/*.h")
   file(GLOB tables CONFIGURE_DEPENDS "${config_dir}/*.json" "${config_dir}/*.tsv" "${config_dir}/tables/*"
        "${config_dir}/release/*" "${config_dir}/checks/*"
        "${config_dir}/hand/*" "${OPENRAC_GAME_DIR}/common/*.tsv")
@@ -361,6 +363,9 @@ function(openrac_add_game config)
   endif()
   openrac_port_headers(port_headers "${json}" "${config_dir}")
   list(APPEND tables ${port_headers})
+  # What the calls of the game and its other programs reach on the disc.
+  file(GLOB_RECURSE links CONFIGURE_DEPENDS "${hostgen_dir}/games/${id}/*.tsv")
+  list(APPEND tables ${links})
   # hostgen rewrites only the files whose text changed, so after an edit only
   # those recompile: the stamp says when it last ran, the files are byproducts
   # whose times the build looks at again.
@@ -384,32 +389,15 @@ function(openrac_add_game config)
        "${OPENRAC_GAME_DIR}/${parity_game}/parity.tsv")
   get_filename_component(parity_dir "${OPENRAC_PARITY}" DIRECTORY)
   list(APPEND parity_inputs "${OPENRAC_PARITY}" "${parity_dir}/data_moves.py")
-  # A game whose assembly a build without the disc calls through slots (hostgen.json "asm"
-  # "interface", tools/hostgen/asmext.py): its program, for the part built from the disc later
-  # (asmdev.py), and its symbols exported to that part.
-  # Each program of the game has its own (the executables below, in gen/<folder>); the program is
-  # built with slots when any of them has an interface.
-  string(JSON asm_interface ERROR_VARIABLE no_interface GET "${json}" asm interface)
-  set(OPENRAC_${ID}_ASM_PART OFF)
-  set(main_asm_args ${asm_args})
-  set(part_exports "")
-  openrac_interface_has_assembly(main_has_assembly "${config_dir}/${asm_interface}" "${no_interface}")
-  if(main_has_assembly AND NOT OPENRAC_${ID}_RETAIL_IMAGE)
-    list(APPEND main_asm_args --program-out "${gen}/program.pickle")
-    set(OPENRAC_${ID}_ASM_PART ON)
-    if(EXISTS "${config_dir}/asm_part_exports.def")
-      list(APPEND part_exports "${config_dir}/asm_part_exports.def")
-    endif()
-  endif()
 
   add_custom_command(
     OUTPUT "${gen}/hostgen.stamp"
     BYPRODUCTS ${outputs}
     # Every version of the game binds each function alike, or port/game/<game>/parity.tsv says
-    # why not (tools/versionmap/parity.py): a version that runs other code does not build.
+    # why not (trespasser/translator/match/parity.py): a version that runs other code does not build.
     COMMAND "${Python3_EXECUTABLE}" "${OPENRAC_PARITY}" --program "${id}"
     COMMAND "${Python3_EXECUTABLE}" "${OPENRAC_HOSTGEN}" --game "${config}"
-            --source "${game_source}" --out "${gen}" --quiet ${main_asm_args} ${openrac_hostgen_memory}
+            --source "${game_source}" --out "${gen}" --quiet ${asm_args} ${openrac_hostgen_memory}
     COMMAND "${CMAKE_COMMAND}" -E touch "${gen}/hostgen.stamp"
     DEPENDS ${inputs} ${tool} ${tables} ${hand_inputs} ${parity_inputs}
     COMMENT "hostgen: ${id} from ${game_source}"
@@ -451,60 +439,33 @@ function(openrac_add_game config)
       file(GLOB exe_tables CONFIGURE_DEPENDS "${exe_dir}/*.json" "${exe_dir}/*.tsv")
       file(READ "${exe_config}" exe_json)
       openrac_port_headers(exe_headers "${exe_json}" "${exe_dir}")
-      list(APPEND exe_tables ${exe_headers})
-      # Its own interface: its own program for the part, in its own folder.
-      set(exe_asm_args ${asm_args})
-      string(JSON exe_interface ERROR_VARIABLE no_exe_interface GET "${exe_json}" asm interface)
-      openrac_interface_has_assembly(exe_has_assembly "${exe_dir}/${exe_interface}" "${no_exe_interface}")
-      if(exe_has_assembly AND NOT OPENRAC_${ID}_RETAIL_IMAGE)
-        list(APPEND exe_asm_args --program-out "${exe_gen}/program.pickle")
-        set(OPENRAC_${ID}_ASM_PART ON)
-        if(EXISTS "${exe_dir}/asm_part_exports.def")
-          list(APPEND part_exports "${exe_dir}/asm_part_exports.def")
-        endif()
-      endif()
+      list(APPEND exe_tables ${exe_headers} ${links})
       add_custom_command(
         OUTPUT "${exe_gen}/hostgen.stamp"
         BYPRODUCTS ${exe_outputs}
         COMMAND "${Python3_EXECUTABLE}" "${OPENRAC_HOSTGEN}" --game "${exe_config}"
-                --source "${game_source}" --out "${exe_gen}" --quiet ${exe_asm_args} ${openrac_hostgen_memory}
+                --source "${game_source}" --out "${exe_gen}" --quiet ${asm_args} ${openrac_hostgen_memory}
         COMMAND "${CMAKE_COMMAND}" -E touch "${exe_gen}/hostgen.stamp"
         DEPENDS ${inputs} ${tool} ${exe_tables} "${OPENRAC_GAME_DIR}/common/libraries.tsv"
         COMMENT "hostgen: ${id}'s ${exe_name} from ${game_source}"
         JOB_POOL openrac_hostgen
         VERBATIM)
+      openrac_link_proof(${id} "${exe_config}" "${exe_gen}" ${exe_name})
       list(APPEND stamps "${exe_gen}/hostgen.stamp")
     endforeach()
   endif()
-  # The Windows program's exports for the part: one program's list as it is, several programs'
-  # (Up Your Arsenal's game and its multiplayer game) as one, each name once (what both read of
-  # the runtime; tools/asm_part.py merged_exports), written again when one changes.
-  list(LENGTH part_exports part_export_count)
-  if(part_export_count EQUAL 1)
-    set(part_exports_def "${part_exports}")
-  elseif(part_export_count GREATER 1)
-    set(part_exports_def "${CMAKE_BINARY_DIR}/generated/asm_part_exports_${target_id}.def")
-    set(rows "")
-    foreach(def IN LISTS part_exports)
-      set_property(DIRECTORY "${PROJECT_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${def}")
-      file(STRINGS "${def}" def_rows REGEX "^[ \t]+[^ \t]")
-      list(APPEND rows ${def_rows})
-    endforeach()
-    list(REMOVE_DUPLICATES rows)
-    list(SORT rows)
-    list(JOIN rows "\n" merged)
-    file(CONFIGURE OUTPUT "${part_exports_def}" CONTENT "EXPORTS\n${merged}\n" @ONLY)
-  endif()
   add_custom_target(openrac_${target_id}_hostgen DEPENDS ${stamps})
   # Every call through a known code address passes its arguments as the function there takes them,
-  # by position (Windows x64) as well as by kind (tools/hostgen/abicheck.py), and the game's host C
+  # by position (Windows x64) as well as by kind (trespasser/translator/checks/abicheck.py), and the game's host C
   # declares the game functions it calls or replaces as game_protos.h has them.
   # Labelled with its program (game-rac1-pal, game-rac2-ntsc...): CI runs a program's tests in that
   # program's job (.crow/port-linux.yaml).
   string(JSON game_name GET "${json}" game)
-  add_test(NAME ${id}_call_abi COMMAND "${Python3_EXECUTABLE}" "${hostgen_dir}/abicheck.py" "${gen}"
+  add_test(NAME ${id}_call_abi COMMAND "${Python3_EXECUTABLE}" "${hostgen_dir}/translator/checks/abicheck.py" "${gen}"
            --host "${config_dir}/host")
   set_tests_properties(${id}_call_abi PROPERTIES SKIP_RETURN_CODE 77 LABELS game-${id})
+
+  openrac_link_proof(${id} "${config}" "${gen}")
 
   # The game: generated C, and the game's own host C if it has any.
   file(GLOB host CONFIGURE_DEPENDS "${config_dir}/host/*.c")
@@ -531,7 +492,7 @@ function(openrac_add_game config)
       list(APPEND fix_readers ${shared_host})
       list(APPEND shared_includes "${config_dir}/${shared_dir}")
       # Another release of one decompilation (hostgen.json "release"): the shared C in the
-      # release's function names, written in one pass from its table (tools/hostgen/release_host.py).
+      # release's function names, written in one pass from its table (trespasser/translator/match/release_host.py).
       string(JSON release_table ERROR_VARIABLE no_release GET "${json}" release table)
       string(JSON release_game GET "${json}" game)
       set(release_names "${config_dir}/host/${release_game}_names.tsv")
@@ -544,9 +505,9 @@ function(openrac_add_game config)
         endforeach()
         add_custom_command(
           OUTPUT ${renamed}
-          COMMAND "${Python3_EXECUTABLE}" "${hostgen_dir}/release_host.py"
+          COMMAND "${Python3_EXECUTABLE}" "${hostgen_dir}/translator/match/release_host.py"
                   --names "${release_names}" --out "${renamed_dir}" ${shared_host}
-          DEPENDS ${shared_host} "${release_names}" "${hostgen_dir}/release_host.py"
+          DEPENDS ${shared_host} "${release_names}" "${hostgen_dir}/translator/match/release_host.py"
           COMMENT "release_host: ${id}'s shared host C"
           VERBATIM)
         set(shared_host ${renamed})
@@ -630,16 +591,6 @@ function(openrac_add_game config)
   string(JSON program_title GET "${json}" title)
   foreach(target IN LISTS targets)
     openrac_windows_version_info(${target} "OpenRAC - ${program_title}")
-    if(OPENRAC_${ID}_ASM_PART)
-      set_target_properties(${target} PROPERTIES ENABLE_EXPORTS ON)
-      # program/asm_part.cpp: this program looks for the part (a build with the disc has none).
-      target_compile_definitions(${target} PRIVATE OPENRAC_ASM_PART_SLOTS=1)
-      # On Windows a program exports only what it names: what the part reads of it
-      # (tools/asm_part.py exports), each of its programs' list in one.
-      if(WIN32 AND part_exports)
-        target_sources(${target} PRIVATE "${part_exports_def}")
-      endif()
-    endif()
     target_link_libraries(${target} PRIVATE openrac_${target_id}_game openrac_runtime openrac_mods)
     target_sources(${target} PRIVATE "${OPENRAC_GAME_DIR}/common/fixes.cpp" "${fixes_cpp}"
                                      ${program_sources} "${OPENRAC_GAME_DIR}/common/lib/kernel.c")

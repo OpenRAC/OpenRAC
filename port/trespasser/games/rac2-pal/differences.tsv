@@ -1,0 +1,31 @@
+# The calls of the generated C that are not the disc's, and why each is right (proof/link_proof.py).
+# function	only the C calls	only the disc's code calls	why
+func_00276098	-	func_00275FF8	The C has the work of it in place, not as a call.
+func_002770F8	-	func_00275FF8	The C has the work of it in place, not as a call.
+func_00284770	-	func_00284678	The C has the work of it in place, not as a call.
+func_0029BA48	func_001153D4	-	The disc's code has the work of it in place, not as a call.
+func_0029BD78	func_001153D4	-	The disc's code has the work of it in place, not as a call.
+func_002A1280	-	func_002A1408	The C has the work of it in place, not as a call.
+func_002A1928	func_00283CB0	-	The disc's code has the work of it in place, not as a call.
+func_002A1AC8	func_002A1648	0x002A1960	The C does with the one what the disc's code does with the other.
+func_002A1B10	-	func_002A1D58	The C has the work of it in place, not as a call.
+func_002D4618	-	func_00122A98 func_00123028 func_001234F0	The C has the work of them in place, not as a call.
+func_002DB6C8	-	func_00115484	The C has the work of it in place, not as a call.
+func_002DC908	-	func_00115484	The C has the work of it in place, not as a call.
+func_002E11D8	func_00283A40 func_00283A58	-	The disc's code has the work of them in place, not as a call.
+func_002E1328	func_00283A40 func_00283A58	-	The disc's code has the work of them in place, not as a call.
+func_002E4E98	-	func_002E502C	The C has the work of it in place, not as a call.
+func_002F4500	-	func_002F4C48 func_002F4C70 func_002F4D90	The C has the work of them in place, not as a call.
+func_002FA720	-	func_00122A98 func_00122B00 func_00123028 func_00123130 func_001234F0	The C has the work of them in place, not as a call.
+func_002FACD0	-	func_00122A98 func_00122B00 func_00123028 func_00123130 func_001234F0	The C has the work of them in place, not as a call.
+func_002FB2C0	-	func_00122A98 func_00122B00 func_00123028 func_00123130 func_001234F0	The C has the work of them in place, not as a call.
+func_0033B218	-	func_00115484	The C has the work of it in place, not as a call.
+func_L00_002E09E0	-	func_00275FF8	The C has the work of it in place, not as a call.
+func_L00_003776E8	-	func_00122A98 func_00123028 func_001234F0	The C has the work of them in place, not as a call.
+func_L00_00379578	-	func_00122A98 func_00122B00 func_00123028 func_00123130 func_001234F0	The C has the work of them in place, not as a call.
+func_L00_003E1878	func_00337520	func_L00_00430168	The C does with the one what the disc's code does with the other.
+func_L00_004044D0	func_00337520	func_L00_00430168	The C does with the one what the disc's code does with the other.
+func_L00_0043EBB8	func_003383B0 func_00338648	-	The disc's code has the work of them in place, not as a call.
+func_L00_004406A0	func_003383B0 func_00338648	-	The disc's code has the work of them in place, not as a call.
+func_L01_003E4058	func_00337520	func_L00_0042DA50	The C does with the one what the disc's code does with the other.
+func_L12_003E6730	-	func_001234F0	The C has the work of it in place, not as a call.

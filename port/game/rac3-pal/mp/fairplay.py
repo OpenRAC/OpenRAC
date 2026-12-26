@@ -12,7 +12,7 @@ import struct
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT.parents[1] / "tools/hostgen"))
+sys.path.insert(0, str(ROOT.parents[1] / "trespasser"))
 from decomp_view import address_view  # noqa: E402
 
 LICENSE = """/* SPDX-License-Identifier: GPL-3.0-or-later

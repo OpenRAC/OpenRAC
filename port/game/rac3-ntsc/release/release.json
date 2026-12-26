@@ -1,5 +1,5 @@
 {
-  "about": "What port/tools/hostgen/release_carry_rac3.py needs of NTSC-U besides rac3-decomp's tables and rac3-pal's port: the keys of hostgen.json that are this disc's own, the pairs and addresses checked by hand, each with its evidence.",
+  "about": "What port/trespasser/translator/match/release_carry_rac3.py needs of NTSC-U besides rac3-decomp's tables and rac3-pal's port: the keys of hostgen.json that are this disc's own, the pairs and addresses checked by hand, each with its evidence.",
   "game": "rac3",
   "id": "rac3-ntsc",
   "primary": "rac3-pal",
@@ -17,6 +17,14 @@
       "names": "hand/names.tsv"
     },
     "hand_shared_why": "rac3-pal's hand C, read in NTSC-U's names: only for the routines NTSC-U's disc has word for word, each name and address paired from both discs (release/hand_pairs.json, rac3_hand_pairs.py) and each routine checked against NTSC-U's own disc (hand/checks.tsv, discdiff.py --game port/game/rac3-ntsc).",
+    "arguments_left_out": {
+      "func_L03_003951E8": {
+        "func_L01_004435E8": [
+          "s->fB4"
+        ]
+      }
+    },
+    "arguments_left_out_why": "NTSC-U's own C of the patroller has another name for its variables.",
     "sources": [
       "src/boot_elf",
       "src/frontbin",
@@ -3056,7 +3064,6 @@
   },
   "result_allow": {
     "about": "Rows NTSC-U's checks/result_allow.tsv takes besides rac3-pal's: \"caller callee\": why 0 is right.",
-    "func_L01_00410800 func_L01_0040D310": "a one-line call that stands for one in each level: this callee, level 1's, returns nothing and no caller there reads it; level 39's callee does return a value (\"overrides\")",
     "func_L39_00519E98 func_1488A8": "the multiplayer executable's function (I5BOOTN.ELF), which NTSC-U's port does not translate (release_carry_rac3.py absent()): its stub hands back 0, so the error code the multiplayer menu's C reads is 0, no error, as it was before this call's caller had its C",
     "func_L39_005C0100 func_00194B28": "the multiplayer executable's function (I5BOOTN.ELF), which NTSC-U's port does not translate (release_carry_rac3.py absent()): its stub hands back 0, a read from the disc that is over, and the stub of func_00194A60 never starts one",
     "func_L39_00606D90 func_00194B28": "the multiplayer executable's function (I5BOOTN.ELF), which NTSC-U's port does not translate (release_carry_rac3.py absent()): its stub hands back 0, a read from the disc that is over, and the stub of func_00194A60 never starts one"

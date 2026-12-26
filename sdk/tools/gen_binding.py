@@ -40,7 +40,7 @@ function's name without its `Update` when it ends so (`BlargTurretUpdate`:
 `class_<lowest class number>`; when two new ones would
 share an id, each gets `_<lowest class number>`. A function several classes share is one hook
 point (its replacement filters by the moby's class). The other discs' symbols come from the
-table's "catalogue_symbols" (one TSV per disc, made with port/tools/versionmap/carry.py names).
+table's "catalogue_symbols" (one TSV per disc, made with port/trespasser/translator/match/carry.py names).
 
 **Copies.** A hook point of the table may have "copies": per disc, the symbols of the level copies
 of its function (the same job, each family of levels its own C: the hero's update), each a hook

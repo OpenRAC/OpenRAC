@@ -329,7 +329,7 @@ ROW_SIGNATURES = {
 
 # The catalogue folds copies by a fingerprint that leaves address fields out, so small routines with
 # the same instructions are one row however their copies differ: a wrapper of one jal is one row
-# whatever it calls (tools/hostgen/variant_callees.py, whose 64 bytes these are). Such a row's
+# whatever it calls (trespasser/translator/links/variant_callees.py, whose 64 bytes these are). Such a row's
 # signature is not its map copies': map 41's copy of func_L01_0047E548 calls a copy of
 # func_L39_00584568, which returns a float, where Veldin's calls func_L01_0047E4B8, typed void, so
 # the maps' copies went void and dropped the float. Each map translates its copies from their own

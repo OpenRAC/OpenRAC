@@ -228,7 +228,7 @@ strafe keeps no key: Ratchet strafes while you fire), X takes the last weapon.
    `core.hpp`. If the mouse turns the game's cameras itself, use `direct.hpp`
    (as GC and UYA do).
 2. Add addresses for **every** version of the game. CI checks this
-   (`port/tools/versionmap/test_kbm_discs.py`).
+   (`port/trespasser/tests/test_kbm_discs.py`).
 3. Turn the follow camera with `kbm::turn_orbit`.
 4. List it in `port/game/<game>/built_in_mods.cpp` and add a test.
 

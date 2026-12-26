@@ -6,7 +6,7 @@
 #   cmake --preset release && cmake --build --preset release && ctest --preset release
 #
 # The game programs (openrac-rac1-pal, one per port/game/<id>) are built from a decompilation's C by
-# tools/hostgen; they need Clang (to read that C) and Python 3. The programs
+# trespasser; they need Clang (to read that C) and Python 3. The programs
 # that open a window need SDL3, found on the system or fetched by CMake.
 cmake_minimum_required(VERSION 3.24)
 # macOS 12 is the oldest system the port runs on. Set before project(), which reads it; a toolchain
@@ -538,13 +538,13 @@ if(Python3_FOUND)
   add_custom_command(
     OUTPUT "${program_ntsc_dir}/program.c" "${program_ntsc_dir}/pal60_data.c"
            "${program_ntsc_dir}/rac3_program_test.cpp"
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/hostgen/release_host.py"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/trespasser/translator/match/release_host.py"
       --names "${CMAKE_CURRENT_SOURCE_DIR}/game/rac3-ntsc/host/rac3_names.tsv"
       --out "${program_ntsc_dir}"
       "${CMAKE_CURRENT_SOURCE_DIR}/game/rac3-pal/host/program.c"
       "${CMAKE_CURRENT_SOURCE_DIR}/game/rac3-pal/host/pal60_data.c"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/rac3_program_test.cpp"
-    DEPENDS tools/hostgen/release_host.py game/rac3-ntsc/host/rac3_names.tsv
+    DEPENDS trespasser/translator/match/release_host.py game/rac3-ntsc/host/rac3_names.tsv
       game/rac3-pal/host/program.c game/rac3-pal/host/pal60_data.c tests/rac3_program_test.cpp
     VERBATIM)
   openrac_add_test(rac3_program_ntsc
@@ -561,12 +561,12 @@ if(Python3_FOUND)
   set(pad_ntsc_dir "${CMAKE_CURRENT_BINARY_DIR}/tests/rac3_pad_ntsc")
   add_custom_command(
     OUTPUT "${pad_ntsc_dir}/pad.c" "${pad_ntsc_dir}/rac3_pad_state_test.cpp"
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/hostgen/release_host.py"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/trespasser/translator/match/release_host.py"
       --names "${CMAKE_CURRENT_SOURCE_DIR}/game/rac3-ntsc/host/rac3_names.tsv"
       --out "${pad_ntsc_dir}"
       "${CMAKE_CURRENT_SOURCE_DIR}/game/rac3-pal/host/pad.c"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/rac3_pad_state_test.cpp"
-    DEPENDS tools/hostgen/release_host.py game/rac3-ntsc/host/rac3_names.tsv
+    DEPENDS trespasser/translator/match/release_host.py game/rac3-ntsc/host/rac3_names.tsv
       game/rac3-pal/host/pad.c tests/rac3_pad_state_test.cpp
     VERBATIM)
   openrac_add_test(rac3_pad_ntsc
@@ -874,9 +874,9 @@ if(OPENRAC_PORT_GAMES)
   # Each version's table names every function and address the shared host C uses, and nothing
   # else (port/game/rac1/README.md; Going Commando's carried releases: release_carry.py); no disc
   # needed.
-  foreach(version rac1-pal rac1-ntsc rac1-pal1 rac1-jp rac2-pal rac2-ntsc2)
+  foreach(version rac1-pal rac1-ntsc rac1-pal1 rac1-jp rac2-pal rac2-ntsc2 rac3-ntsc)
     add_test(NAME ${version}_host_table
-             COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/versionmap/hostnames.py" check
+             COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/trespasser/translator/match/hostnames.py" check
                      "${PROJECT_SOURCE_DIR}/game/${version}")
     set_tests_properties(${version}_host_table PROPERTIES LABELS game-${version})
   endforeach()
@@ -892,16 +892,16 @@ if(OPENRAC_PORT_GAMES)
       set(xcheck_args --asm-source "${OPENRAC_${id}_ASM_SOURCE}")
     endif()
     add_test(NAME ${version}_hand_xcheck
-             COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/versionmap/xcheck.py" check
+             COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/trespasser/translator/match/xcheck.py" check
                      "${PROJECT_SOURCE_DIR}/game/${version}" --gen "${CMAKE_BINARY_DIR}/games/${version}/gen"
                      ${xcheck_args})
     set_tests_properties(${version}_hand_xcheck PROPERTIES SKIP_RETURN_CODE 77 LABELS game-${version})
   endforeach()
   add_test(NAME xcheck_tool
-           COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/versionmap/test_xcheck.py")
+           COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/trespasser/tests/test_xcheck.py")
   # Every rac1 version binds each function, its C type and its data alike, or parity.tsv says why.
   add_test(NAME parity_tool
-           COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/versionmap/test_parity.py")
+           COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/trespasser/tests/test_parity.py")
   # No translated C calls a function hostgen has no C for (an empty body that does nothing), or
   # checks/stub_calls.tsv says why. Skipped (77) for a version not built here. rac1 and rac2: rac3
   # and rac4 have thousands (most of their code has no C yet). rac2 also fails on a direct call to a
@@ -912,7 +912,7 @@ if(OPENRAC_PORT_GAMES)
       set(stub_calls_args --game "${PROJECT_SOURCE_DIR}/game/${version}/hostgen.json")
     endif()
     add_test(NAME ${version}_stub_calls
-             COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/hostgen/stub_calls.py"
+             COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/trespasser/translator/checks/stub_calls.py"
                      --gen "${CMAKE_BINARY_DIR}/games/${version}/gen"
                      --allow "${PROJECT_SOURCE_DIR}/game/${version}/checks/stub_calls.tsv"
                      ${stub_calls_args})

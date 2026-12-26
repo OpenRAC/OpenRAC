@@ -1,5 +1,5 @@
 {
- "about": "PAL's multiplayer executable's (I5BOOTN.ELF) functions and globals the port names, and NTSC-U's, with the evidence: written by port/tools/hostgen/rac3_mp_pairs.py from both discs; do not edit.",
+ "about": "PAL's multiplayer executable's (I5BOOTN.ELF) functions and globals the port names, and NTSC-U's, with the evidence: written by port/trespasser/translator/match/rac3_mp_pairs.py from both discs; do not edit.",
  "functions": {
   "func_0011A6E0": {
    "is": "func_0011A6E0",

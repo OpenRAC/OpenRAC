@@ -3,8 +3,7 @@
 # Copyright (c) 2026 the OpenRAC contributors
 """Check the Video page from Veldin's pause menu using a disposable profile.
 
-Pass the PAL executable, a test data directory, and the exported levels. For
-an installer build, pass the same --asm-part as the launcher's Play action.
+Pass the PAL executable, a test data directory, and the exported levels.
 """
 
 import argparse
@@ -54,7 +53,6 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("exe", "data", "levels", "out"):
         parser.add_argument("--" + name, type=Path, required=True)
-    parser.add_argument("--asm-part", type=Path)
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
@@ -71,8 +69,6 @@ def main() -> int:
     cmd = [args.exe.resolve(), "--data", args.data.resolve(), "--levels", args.levels.resolve(),
            "--window", "--level", "1", "--no-mods", "--skip-movies", "--frames", "2350",
            "--cards", out / "card", "--controls", out / "controls", "--settings", out / "settings.ini"]
-    if args.asm_part:
-        cmd.extend(["--asm-part", args.asm_part.resolve()])
     with (out / "run.log").open("wb") as log:
         run = subprocess.run(cmd, cwd=out, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=180)
     if run.returncode:

@@ -32,7 +32,6 @@ describe("phaseLabel", () => {
   it("names each step in plain words", () => {
     expect(phaseLabel(job("install:rac1"))).toBe("Setting up from your disc");
     expect(phaseLabel(job("port-build"))).toBe("Building the game for this computer");
-    expect(phaseLabel(job("port-part"))).toBe("Building the game from your disc");
     expect(phaseLabel(job("port-levels"))).toBe("Reading the levels from your disc");
     expect(phaseLabel(job("port-levels-check"))).toBe("Checking the levels");
     expect(phaseLabel(job("probe-bake"))).toBe("Preparing the enhanced lighting");
@@ -261,7 +260,7 @@ describe("shortPhase", () => {
   it("names the step in a word or two for the shelf's button", () => {
     expect(shortPhase({ actionId: "port-levels", state: "running" })).toBe("Reading disc");
     expect(shortPhase({ actionId: "install:rac1", state: "running" })).toBe("Setting up");
-    expect(shortPhase({ actionId: "port-part", state: "running" })).toBe("Building");
+    expect(shortPhase({ actionId: "port-build", state: "running" })).toBe("Building");
     expect(shortPhase({ actionId: "port-levels", state: "queued" })).toBe("Waiting");
   });
 });

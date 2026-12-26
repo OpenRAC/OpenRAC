@@ -40,7 +40,7 @@ plan, open to change), **open** (needs a decision).
    below). Game memory is one 4 GB reservation whose offsets are the
    console's addresses; a pointer in the game is a 32-bit offset into it.
    The decompiled C is written again for that model by
-   [port/tools/hostgen](../../port/tools/hostgen/README.md), so the
+   [port/trespasser](../../port/trespasser/README.md), so the
    matching sources stay as they are and every 64-bit platform works,
    Apple Silicon included.
 8. **The renderer draws with Vulkan 1.1 or later, through SDL3** (it started

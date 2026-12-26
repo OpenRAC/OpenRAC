@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "about": "Ratchet & Clank: Going Commando's binding for mods (docs/port/MODS.md, sections 4 and 11): its hook points. sdk/tools/gen_binding.py writes port/game/rac2/script_binding.c, sdk/include/openrac/games/rac2.hpp and sdk/types/rac2.d.luau from it, with every hook point's permanent id and aliases (rac2.ids.lock); --check holds the hook points to the hook rows of port/game/rac2-<disc>/libraries.tsv. Symbols are each disc's (the NTSC-U v1.01 disc first, where the ids are anchored; PAL and NTSC-U v2.00 as port/tools/hostgen/release_carry.py pairs them). An id reuses rac1's <area>.<name> for the same job (openrac-mods docs/MULTI_GAME.md).",
+  "about": "Ratchet & Clank: Going Commando's binding for mods (docs/port/MODS.md, sections 4 and 11): its hook points. sdk/tools/gen_binding.py writes port/game/rac2/script_binding.c, sdk/include/openrac/games/rac2.hpp and sdk/types/rac2.d.luau from it, with every hook point's permanent id and aliases (rac2.ids.lock); --check holds the hook points to the hook rows of port/game/rac2-<disc>/libraries.tsv. Symbols are each disc's (the NTSC-U v1.01 disc first, where the ids are anchored; PAL and NTSC-U v2.00 as port/trespasser/translator/match/release_carry.py pairs them). An id reuses rac1's <area>.<name> for the same job (openrac-mods docs/MULTI_GAME.md).",
   "game": "rac2",
   "discs": [
     "ntsc",

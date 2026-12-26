@@ -1,4 +1,4 @@
-# rac2/ntsc to rac2/pal: how the release moved the primary's data (port/tools/versionmap/data_moves.py
+# rac2/ntsc to rac2/pal: how the release moved the primary's data (port/trespasser/translator/match/data_moves.py
 # write, from versionmap's map). An address from a run's first pair to its last moved by its move.
 # program	first	last	move	pairs
 boot	0000B038	0000B03C	+0x80	2

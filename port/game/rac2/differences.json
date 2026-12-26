@@ -247,7 +247,7 @@
       "discs": ["ntsc", "pal", "ntsc2"],
       "original": "The EE's integer divide never traps: by zero it gives -1 (or 1) and the dividend as the remainder, and the game's C relies on it (the HUD's column count for a type out of range is 0).",
       "port": "The port divides as the EE does, where a PC would stop the game with an arithmetic fault.",
-      "refs": ["port/runtime/include/openrac/guest.h (openrac_sdiv)", "port/tools/hostgen/lower.py (_int_divide)"]
+      "refs": ["port/runtime/include/openrac/guest.h (openrac_sdiv)", "port/trespasser/translator/lower/lower.py (_int_divide)"]
     },
     {
       "id": "active-distance",

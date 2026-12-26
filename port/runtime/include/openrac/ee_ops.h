@@ -2,7 +2,7 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * The R5900's instructions that take more than one C expression, for the C
- * hostgen writes from a function's assembly (port/tools/hostgen/asmc.py).
+ * hostgen writes from a function's assembly (port/trespasser/translator/mips/asmc.py).
  *
  * Written from the instruction set's semantics, in C that the console's own
  * compiler also reads (GNU C89: no declarations after statements, no 128-bit

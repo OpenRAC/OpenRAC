@@ -1,4 +1,4 @@
-# copy	front_end_name	file	renames	as -- port/tools/hostgen/frontbin_copies_rac3.py
+# copy	front_end_name	file	renames	as -- port/trespasser/translator/match/frontbin_copies_rac3.py
 func_L01_003F0FA0	func_0037E568	src/frontbin/382380.c	D_00222500_00382810=D_L01_001E2AC0,func_0037E568=func_L01_003F0FA0	int func_L01_003F0FA0(int a0, int a1, int a2, float a3, float a4, float a5, float a6) { front_L01_003F0FA0(a0, a1, a2, a3, a4, a5, a6); return 0; }
 func_L01_003F1068	func_0037E630	src/frontbin/382380.c	D_00222500_003828D8=D_L01_001E2AC0,D_00225A30=D_L01_001E76B0,func_0037E630=func_L01_003F1068,func_0037E9B0=func_L01_003F1438,func_003830E8=func_L01_003FFAC8,func_003883C8=func_L01_0040BAC0,func_00388960=func_L01_0040C3C8,func_00388978=func_L01_0040C3E0,func_003BE6A8=func_L01_004421E8
 func_L01_003F1220	func_0037E7D8	src/frontbin/382380.c	D_00222500=D_L01_001E2AC0,D_00224B90=D_L01_001E5150,D_002254D0=D_L01_001E5A90,func_0037E7D8=func_L01_003F1220,func_003885F0=func_L01_0040BD58

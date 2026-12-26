@@ -2,7 +2,7 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * What the C hostgen writes from a function's assembly needs of the port
- * (port/tools/hostgen/asmc.py): the R5900's instructions on game memory
+ * (port/trespasser/translator/mips/asmc.py): the R5900's instructions on game memory
  * (ee_ops.h), the FPU's divide and roots as the EE computes them, the vector
  * unit's registers, and what to do where the program would have trapped.
  *
@@ -81,7 +81,7 @@ static inline uint32_t openrac_ee_cvtws(float f) {
 #include "openrac/ee_ops.h"
 
 /* The one vector unit 0 the program has. */
-extern OPENRAC_PART_IMPORT openrac_vu0_state openrac_vu0;
+extern openrac_vu0_state openrac_vu0;
 #define OPENRAC_VU0 (&openrac_vu0)
 /* The host's VU0 is the program's one state, so there is nothing to copy in or out around a call
  * (the console check copies the real registers, asmc_console). */

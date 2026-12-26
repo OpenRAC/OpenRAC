@@ -1,5 +1,5 @@
 {
- "about": "The release view of the decompilation: each v1.01 address name and the release's name for it, and the values the release's build derived, in those names. Written by port/tools/hostgen/release.py build; do not edit.",
+ "about": "The release view of the decompilation: each v1.01 address name and the release's name for it, and the values the release's build derived, in those names. Written by port/trespasser/translator/catalogue/release.py build; do not edit.",
  "source": {
   "commit": "6ef91404e546c63e8086dcc1055529719a7b5f51",
   "version": "jp",

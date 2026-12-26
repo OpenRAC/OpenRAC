@@ -9,7 +9,7 @@ Running other programs: a command, and git in a given checkout.
   dirty = proc.git(decomp, "status", "--porcelain", check=False)
 
 run is written from tools/build_android.py's run (echo the command, fail on a non-zero exit)
-and port/tools/hostgen/clangast.py:76 (capture text, replacing what does not decode); git from
+and port/trespasser/translator/csource/clangast.py:76 (capture text, replacing what does not decode); git from
 tools/sources.py's git (check, optionally bytes) and tools/fcheck_gate.py's (no check). Both
 take paths as well as strings in a command and pass every argument as a string. Nothing here
 goes through a shell, so no argument is ever split or expanded. Every git call in tools/*.py

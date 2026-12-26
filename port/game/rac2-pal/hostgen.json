@@ -1,5 +1,5 @@
 {
-  "about": "Written by port/tools/hostgen/release_carry.py from port/game/rac2-ntsc/hostgen.json and the release table; do not edit by hand (release_carry.json says how each name was paired).",
+  "about": "Written by port/trespasser/translator/match/release_carry.py from port/game/rac2-ntsc/hostgen.json and the release table; do not edit by hand (release_carry.json says how each name was paired).",
   "id": "rac2-pal",
   "title": "Ratchet & Clank: Going Commando (PAL)",
   "game": "rac2",
@@ -395,7 +395,6 @@
     "ref_PAL_002F9898_00",
     "ref_PAL_0030A560_00"
   ],
-  "keep_spent_arguments": true,
   "level_short_names": "^func_(?:80(?=[0-9A-F]{6}$))?(?P<addr>[0-9A-F]{6,8})$",
   "executable_functions": "config/pal/boot/functions.tsv",
   "host_functions": [
@@ -491,6 +490,10 @@
   ],
   "params_from_declarations": true,
   "jump_tables": "tables/jump_tables.json",
+  "arguments_left_out": {
+    "func_L01_002BA130": {"func_L00_0038C620": ["m"], "func_L02_00397A90": ["m"]},
+    "func_L11_0039A1C0": {"func_302218": ["child + 0xC0", "child + 0xF0"]}
+  },
   "overrides": "hand/overrides.tsv",
   "assembly_allow": "checks/assembly_allow.tsv",
   "result_allow": "checks/result_allow.tsv",

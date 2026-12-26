@@ -2,7 +2,7 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * Ratchet & Clank (NTSC-J v1.02, SCPS-15037): the addresses of the shared host C (port/game/rac1/host,
- * rac1.h) in this release, carried from rac1-pal's table by port/tools/hostgen/release_rac1.py
+ * rac1.h) in this release, carried from rac1-pal's table by port/trespasser/translator/match/release_rac1.py
  * (release_carry.json says what rests on less than the release's check). The function names are
  * host/rac1_names.tsv's (release_host.py).
  */

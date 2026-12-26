@@ -125,7 +125,7 @@ WINDOWS_GAME_PARTS = {
     "rac2": ("rac2-pal",),
     "rac3": ("rac3-pal", "rac3-ntsc"),
 }
-WINDOWS_BUILD_READS = ("port/tools/hostgen/", "port/cmake/Games.cmake", "port/CMakePresets.json",
+WINDOWS_BUILD_READS = ("port/trespasser/", "port/cmake/Games.cmake", "port/CMakePresets.json",
                        "tools/build_port.py", "tools/build_port_tools.py", "tools/openrac_common/")
 # The job itself and this file: a change there builds every Windows part a change can build.
 WINDOWS_CI = (".crow/port-windows.yaml", ".crow/scripts/", "tools/ci_scope.py")

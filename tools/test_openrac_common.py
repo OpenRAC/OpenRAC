@@ -11,7 +11,7 @@ imported from where they live today (sdk/tools, and what tools/ keeps: openrac.c
 fcheck_gate.fcheck_commit); once their callers have moved and a copy is gone, its comparison
 goes with it, as the copies in tools/, port/tools, the probe tools and the editor's disc reader
 already went (hostgen's readers keep their characterisation in
-port/tools/hostgen/test_tables.py; the editor's reader, now on iso9660, keeps its stricter
+port/trespasser/tests/test_tables.py; the editor's reader, now on iso9660, keeps its stricter
 checks' tests in extractor/test_disc.py).
 """
 import contextlib
@@ -397,7 +397,7 @@ LIBRARY_API = (
     "memcpy\tlibc\tvoid *memcpy(void *, const void *, size_t)\n"
     "lonely\n"
 )
-# no_c.tsv's columns (port/tools/hostgen/no_c.py, COLUMNS).
+# no_c.tsv's columns (port/trespasser/translator/checks/no_c.py, COLUMNS).
 NO_C_COLUMNS = ["name", "class", "kind", "c", "reachable", "evidence"]
 NO_C = (
     "# a comment\n"

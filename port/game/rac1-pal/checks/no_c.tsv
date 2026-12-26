@@ -1,5 +1,5 @@
 # Ratchet & Clank (PAL): every function hostgen has no C for, or wrote C for from its assembly, and
-# whether the port needs C for it. Written by port/tools/hostgen/no_c.py (its docstring says
+# whether the port needs C for it. Written by port/trespasser/translator/checks/no_c.py (its docstring says
 # how); rows whose evidence starts with "by hand:" are kept as they are. class: a needs no C,
 # b replaced by the host on purpose, c needs C. c: the C it has now.
 name	class	kind	c	reachable	evidence

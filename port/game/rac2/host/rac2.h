@@ -6,7 +6,7 @@
  * The files here are compiled into each release's program (hostgen.json, "host_shared") with that
  * release's translation and its tables (port/game/rac2-<release>/host). They are written with v1.01's
  * names for the game's functions (func_0027F538, func_L05_0041DF58, func_0027F640__game), which another
- * release's build writes as its own before compiling (rac2_names.tsv, tools/hostgen/release_host.py),
+ * release's build writes as its own before compiling (rac2_names.tsv, trespasser/translator/match/release_host.py),
  * and its addresses and constants inside RAC2_ADDR(), RAC2_LADDR() and RAC2_K(), which rac2_version.h
  * turns into the release's: a fix written here holds for every disc.
  */

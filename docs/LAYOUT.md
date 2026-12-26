@@ -102,7 +102,7 @@ The arrangement follows OpenGOAL's (`jak-project`):
 |---|---|---|
 | `goal_src/<game>` | `games/<game>/decomp` | the decompiled game code |
 | `game/` (kernel, graphics, sound, overlord) | `port/` (runtime, renderer, audio, platform) | the PC runtime that hosts it |
-| `goalc/` | `port/tools/hostgen` | what makes the game code a PC program |
+| `goalc/` | `port/trespasser` | what makes the game code a PC program |
 | `out/<game>/` | `assets/port/<game>/<version>`, `build/` | what is built from your disc |
 
 One difference shapes the rest. OpenGOAL edits its decompiled source for the

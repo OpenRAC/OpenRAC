@@ -98,15 +98,15 @@ rac2/decomp`, docs/SOURCES.md "Build facts"). Without a build, the same commands
 published facts instead: only the discs are needed.
 
 ```sh
-python3 port/tools/versionmap/versionmap.py build rac2/ntsc rac2/<r> --out build/versionmap/rac2-ntsc--rac2-<r>.json \
+python3 port/trespasser/translator/catalogue/versionmap.py build rac2/ntsc rac2/<r> --out build/versionmap/rac2-ntsc--rac2-<r>.json \
     --entries port/game/rac2-ntsc/hostgen.json --entries port/game/rac2-ntsc/libraries.tsv
-python3 port/tools/hostgen/release.py build --game port/game/rac2-<r>/hostgen.json --source <rac2-decomp> \
+python3 port/trespasser/translator/catalogue/release.py build --game port/game/rac2-<r>/hostgen.json --source <rac2-decomp> \
     --map build/versionmap/rac2-ntsc--rac2-<r>.json
-python3 port/tools/hostgen/release_carry.py --game port/game/rac2-<r>/hostgen.json \
+python3 port/trespasser/translator/match/release_carry.py --game port/game/rac2-<r>/hostgen.json \
     --primary port/game/rac2-ntsc/hostgen.json --source <rac2-decomp> \
     --map build/versionmap/rac2-ntsc--rac2-<r>.json --version <v> \
     --primary-protos port/build/release/games/rac2-ntsc/gen/game_protos.h
-python3 port/tools/versionmap/data_moves.py write build/versionmap/rac2-ntsc--rac2-<r>.json port/game/rac2-<r>/release/data_moves.tsv
+python3 port/trespasser/translator/match/data_moves.py write build/versionmap/rac2-ntsc--rac2-<r>.json port/game/rac2-<r>/release/data_moves.tsv
 ```
 
 `release_carry.py` also writes `tables/call_copies.tsv`, `data_copies.tsv` and `level_twins.tsv`

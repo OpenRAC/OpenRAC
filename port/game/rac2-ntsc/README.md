@@ -1,6 +1,6 @@
 # openrac-rac2-ntsc: Going Commando, USA v1.01
 
-Going Commando's USA disc v1.01 (`SCUS_972.68`), built by [hostgen](../../tools/hostgen/README.md)
+Going Commando's USA disc v1.01 (`SCUS_972.68`), built by [hostgen](../../trespasser/README.md)
 from [games/rac2](../../../games/rac2/decomp). The other two discs are carried from it. Shared parts:
 [rac2](../rac2/README.md); game facts: [RAC2_NOTES.md](../../../docs/port/RAC2_NOTES.md).
 
@@ -40,5 +40,5 @@ After syncing `games/rac2/decomp`, build its boot program and write the derived 
 (hostgen warns, and `test_derived` fails, when the C uses a name the copy lacks):
 
 ```sh
-python3 port/tools/hostgen/derived.py --game port/game/rac2-ntsc/hostgen.json --source <built rac2-decomp>
+python3 port/trespasser/translator/catalogue/derived.py --game port/game/rac2-ntsc/hostgen.json --source <built rac2-decomp>
 ```

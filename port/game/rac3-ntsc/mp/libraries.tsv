@@ -1,4 +1,4 @@
-# Written by port/tools/hostgen/release_carry_rac3.py from port/game/rac3-pal/mp/libraries.tsv in
+# Written by port/trespasser/translator/match/release_carry_rac3.py from port/game/rac3-pal/mp/libraries.tsv in
 # NTSC-U's names (release/mp_pairs.json); do not edit. The notes are PAL's.
 # symbol	library	name	port	notes	signature (optional)
 func_0011D20C	libc	memchr	host	the instructions of the boot program's func_00119F3C

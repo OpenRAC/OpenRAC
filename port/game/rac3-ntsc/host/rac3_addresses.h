@@ -1,4 +1,4 @@
-/* Written by port/tools/hostgen/release_carry_rac3.py; do not edit. */
+/* Written by port/trespasser/translator/match/release_carry_rac3.py; do not edit. */
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *

@@ -82,7 +82,7 @@ python3 extractor/extract.py port build/pal1-data/iso_data/rac1/disc.iso build/p
 and the same with `jp-data` and `jp-levels`. The addresses of their steps
 (routes.json `addresses`) come from the version maps
 `build/versionmap/rac1-pal--rac1-pal1.json` and `rac1-pal--rac1-jp.json`
-([versionmap](../../port/tools/versionmap/README.md)), which pair every one
+([versionmap](../../port/trespasser/translator/match/README.md)), which pair every one
 `exact`: Europe v1.00 has the US addresses, Japan the Europe v2.00 ones.
 Japan confirms with Circle (Cross cancels), so its `title-new` presses
 Circle (a `rac1-jp` key). Europe v1.00 asks after New Game whether to create
@@ -370,5 +370,5 @@ fresh copy of it in its run folder: the player's card is never touched.
 
 ```sh
 python3 -m unittest discover -s port/tools/regress    # comparing, merging reach files, routes, sets, the card, outcomes
-python3 -m unittest discover -s port/tools/hostgen     # the reach sites in the generated C
+python3 -m unittest discover -s port/trespasser/tests     # the reach sites in the generated C
 ```

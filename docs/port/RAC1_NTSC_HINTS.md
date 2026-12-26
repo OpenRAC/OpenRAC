@@ -20,7 +20,7 @@ the same address against the name hostgen gave it, so `0x1F9838` is
 `game_FUN_001f4a58` there. Names in `FUN_L<level>_<address>` form are the
 NTSC decomp's own for code that exists in one level's overlay. A PAL address
 for the same function comes from `build/versionmap/rac1-ntsc--rac1-pal.json`
-([versionmap](../../port/tools/versionmap/README.md)); a `near` pair changed
+([versionmap](../../port/trespasser/translator/match/README.md)); a `near` pair changed
 between the versions, so PAL's behaviour is a hint there, not a guarantee.
 
 Levels are numbered as the discs number them. The ones named here: 0 Veldin,

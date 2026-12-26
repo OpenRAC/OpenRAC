@@ -1,5 +1,5 @@
 # What the functions of several modules use there, besides each other: its place in each.
-# Written by port/tools/hostgen/module_names.py from the disc and the decompilation's objects; do not edit.
+# Written by port/trespasser/translator/match/module_names.py from the disc and the decompilation's objects; do not edit.
 # Names, offsets and checks, nothing of the game's code or data. A place is module:offset.
 #
 # first place	places in other modules

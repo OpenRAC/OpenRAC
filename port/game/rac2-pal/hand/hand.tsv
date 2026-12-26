@@ -1,4 +1,4 @@
-# Written by port/tools/hostgen/release_carry.py from the primary release's hand C and the
+# Written by port/trespasser/translator/match/release_carry.py from the primary release's hand C and the
 # release's own (release/release.json "hand"); do not edit.
 # name	file (relative to this table)
 func_00283108	fastfunc.c

@@ -29,7 +29,7 @@ Each file includes [rac1.h](host/rac1.h), which reads the disc's translation and
 - **Other C types**: `RAC1_TYPE_<name>_<what>` in each table. **Names in strings**:
   `RAC1_NAME(func_...)`.
 
-[hostnames.py](../../tools/versionmap/README.md) checks a table against the shared C: every name
+[hostnames.py](../../trespasser/translator/match/README.md) checks a table against the shared C: every name
 and address used has an entry, every entry is used, no address sits outside `RAC1_ADDR`. ctest
 runs it as `rac1-*_host_table`.
 
@@ -63,14 +63,14 @@ From a built rac1-decomp (`tools/build_sn.sh`, `tools/gen_progress_report.py --n
 version (`pal_v1` or `jp`):
 
 ```sh
-python3 port/tools/hostgen/version_relocs.py --source <rac1-decomp> --version <v> --out build/relocs-<v>
-python3 port/tools/versionmap/versionmap.py build rac1/pal rac1/<disc> --out build/versionmap/rac1-pal--rac1-<disc>.json \
+python3 port/trespasser/translator/catalogue/version_relocs.py --source <rac1-decomp> --version <v> --out build/relocs-<v>
+python3 port/trespasser/translator/catalogue/versionmap.py build rac1/pal rac1/<disc> --out build/versionmap/rac1-pal--rac1-<disc>.json \
     --entries port/game/rac1-pal/libraries.tsv --entries port/game/rac1/host/hand.c
-python3 port/tools/hostgen/release.py build --game port/game/rac1-<disc>/hostgen.json --source games/rac1/decomp \
+python3 port/trespasser/translator/catalogue/release.py build --game port/game/rac1-<disc>/hostgen.json --source games/rac1/decomp \
     --relocs build/relocs-<v> --map build/versionmap/rac1-pal--rac1-<disc>.json
-python3 port/tools/hostgen/release_rac1.py --game port/game/rac1-<disc> --primary port/game/rac1-pal \
+python3 port/trespasser/translator/match/release_rac1.py --game port/game/rac1-<disc> --primary port/game/rac1-pal \
     --map build/versionmap/rac1-pal--rac1-<disc>.json
-python3 port/tools/versionmap/data_moves.py write build/versionmap/rac1-pal--rac1-<disc>.json port/game/rac1-<disc>/release/data_moves.tsv
+python3 port/trespasser/translator/match/data_moves.py write build/versionmap/rac1-pal--rac1-<disc>.json port/game/rac1-<disc>/release/data_moves.tsv
 ```
 
 | File | |
@@ -89,7 +89,7 @@ are the disc's own functions.
 
 ## Parity
 
-[parity.py](../../tools/versionmap/README.md) compares every rac1 program: what each binds per
+[parity.py](../../trespasser/translator/match/README.md) compares every rac1 program: what each binds per
 function, each row's C type, and every carried data address (against `release_names.json` and
 `data_moves.tsv`, each on its own). A difference not in `parity.tsv` fails the build and CI.
 

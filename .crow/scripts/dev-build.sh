@@ -32,10 +32,8 @@ system=${2:?usage: dev-build.sh COMMAND SYSTEM}
 # shellcheck source=.crow/scripts/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-# The discs the games' manifests ship on this system (games/*/game.json "ship", do_game), and the
-# games among them whose part the player's computer builds from the disc (tools/asm_part.py parts).
+# The discs the games' manifests ship on this system (games/*/game.json "ship", do_game).
 games=""
-parts=""
 copy=launcher/src-tauri/resources/openrac
 stable=${STABLE_VERSION:-}
 dev_channel=launcher-dev-develop
@@ -47,22 +45,16 @@ case $system in
     windows)
         python_target=x86_64-pc-windows-msvc
         python_sha256=11ed9f8a6ac64fb1b5a55e40e305a6744a3f77a70863c8f8197a6e4349abc64a
-        zig_file="zig-x86_64-windows.zip"
-        zig_sha256=554f5378228923ffd558eac35e21af020c73789d87afeabf4bfd16f2e6feed2c
         tauri_args=(build)
         ;;
     linux)
         python_target=x86_64-unknown-linux-gnu
         python_sha256=ffa8f85f1b56e88b687f08d743d817015524b86a9365fd921243132b80f1a36d
-        zig_file="zig-x86_64-linux.tar.xz"
-        zig_sha256=24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c
         tauri_args=(build --bundles "deb,rpm,appimage")
         ;;
     macos)
         python_target=aarch64-apple-darwin
         python_sha256=233f8e15255b3e1d1fd47ea5dd5230dfed803f371138e896e54d98c60ae19f6f
-        zig_file="zig-aarch64-macos.tar.xz"
-        zig_sha256=39f3dc5e79c22088ce878edc821dedb4ca5a1cd9f5ef915e9b3cc3053e8faefa
         # The dmg comes from make_dmg, not from Tauri.
         tauri_args=(build --target universal-apple-darwin --bundles app)
         ;;
@@ -239,7 +231,7 @@ starts() {
 # states program, the baker and the shaders are in the copy and start, with the runtime each
 # system needs.
 check_copy() {
-    local release=$copy/port/build/release game us states baker shaders id disc need dll lib arches arch part py
+    local release=$copy/port/build/release game us states baker shaders id disc need dll lib arches arch
     game=$(program "$release/openrac-rac1-pal")
     starts "$game"
     us=$(program "$release/openrac-rac1-ntsc")
@@ -252,13 +244,6 @@ check_copy() {
         disc=$(program "$release/openrac-$id")
         [ -f "$disc" ] || { echo "the copy carries no openrac-$id" >&2; exit 1; }
         starts "$disc"
-    done
-    # What builds each game's part from the player's disc: the copy's own tools run the kit's
-    # check with the copy's own Zig.
-    py=$copy/python/bin/python3; [ -x "$py" ] || py=$copy/python/python.exe
-    for part in $parts; do
-        "$py" "$copy/tools/asm_part.py" check "$part" --kit "$copy/port/asm-part/$part" \
-            --out "$out/copy-check-$part"
     done
     baker=$release/openrac-enhanced-baker; [ -f "$baker" ] || baker=$baker.exe
     [ -f "$baker" ] || { echo "the copy carries no openrac-enhanced-baker" >&2; exit 1; }
@@ -359,43 +344,14 @@ copy_paths() {
     fi
 }
 
-# Zig's own release for this system (its Clang and lld, one program), which the copy carries to
-# build a game's part on the player's computer, and each game's kit (its programs as hostgen left
-# them before the assembly, and the headers the translations include). Each kit is built once
-# here as the player's computer will build it. ZIG_VERSION is the one tools/build_android.py names.
-part_kits() {
-    local tools_python=$1 version name zig exe part
-    version=$(sed -n 's/^ZIG_VERSION = "\(.*\)"$/\1/p' tools/build_android.py)
-    name=${zig_file%%.*}-$version
-    fetch "https://ziglang.org/download/$version/$name.${zig_file#*.}" "$out/$zig_file" "$zig_sha256"
-    rm -rf "$out/zig" && mkdir -p "$out/zig"
-    "$tools_python" - "$out/$zig_file" "$out/zig" << 'PY'
-import sys, tarfile, zipfile
-archive, dest = sys.argv[1:]
-if archive.endswith(".zip"):
-    zipfile.ZipFile(archive).extractall(dest)
-else:
-    with tarfile.open(archive) as tar:
-        tar.extractall(dest, filter="tar")
-PY
-    zig=$out/zig/$name
-    exe=$zig/zig; [ -f "$exe" ] || exe=$exe.exe
-    for part in $parts; do
-        "$tools_python" tools/asm_part.py kit "$part" --build port/build/standalone --out "$out/kit-$part" --zig "$zig"
-        OPENRAC_PART_ZIG="$exe" "$tools_python" tools/asm_part.py check "$part" \
-            --kit "$out/kit-$part" --out "$out/kit-check-$part"
-    done
-    part_zig=$zig
-}
-
 do_game() {
-    local tools_python part_zig="" part_args=() part
+    local tools_python
     if [ -n "$stable" ]; then
         stable_games
         return
     fi
     # The runners have no disc: games whose code comes from it build with stubs on purpose
-    # (port/tools/hostgen/asmc.py).
+    # (port/trespasser/translator/mips/asmc.py).
     export OPENRAC_HOSTGEN_NO_DISC=1 OPENRAC_BUILD_JOBS=all OPENRAC_BUILD_LOG=brief
     if command -v ccache > /dev/null; then
         export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache
@@ -417,8 +373,6 @@ do_game() {
         standalone_python "$out/python"
         tools_python=$(python_tools)
         games=$("$tools_python" tools/openrac.py shipped "$system")
-        # shellcheck disable=SC2086
-        parts=$("$tools_python" tools/asm_part.py parts $games)
         # A VM keeps no build tree: the sources, CMake's configure results and hostgen's output
         # come from its runner's cache server instead, when it keeps them (tools/tar_cache.py).
         local tars=""
@@ -437,15 +391,10 @@ do_game() {
             # shellcheck disable=SC2086
             logged game "$tools_python" tools/build_port.py $games --preset standalone --require-baker --no-install-deps
         }
-        if [ -n "$parts" ]; then
-            part_kits "$tools_python"
-            part_args=(--part-zig "$part_zig")
-            for part in $parts; do part_args+=(--asm-part-kit "$out/kit-$part"); done
-        fi
         local bundled=$out/python/python/bin/python3
         [ -x "$bundled" ] || bundled=$out/python/python/python.exe
         "$tools_python" tools/bundle_standalone.py "$copy" --game-build port/build/standalone \
-            --python "$out/python/python" "${part_args[@]}"
+            --python "$out/python/python"
         "$bundled" "$copy/tools/extractor.py" --help > /dev/null
         "$bundled" "$copy/extractor/extract.py" --help > /dev/null
         check_copy

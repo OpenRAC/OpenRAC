@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *
- * Written by port/tools/hostgen/release_carry_rac3.py from rac3-pal's (port/game/rac3-pal/mp/fixes.py):
+ * Written by port/trespasser/translator/match/release_carry_rac3.py from rac3-pal's (port/game/rac3-pal/mp/fixes.py):
  * do not edit by hand. Each multiplayer map's places of the functions mp/fixes.py FIXED lists,
  * NTSC-U's. */
 /* clang-format off */

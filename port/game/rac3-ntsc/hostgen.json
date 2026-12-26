@@ -1,5 +1,5 @@
 {
-  "about": "Written by port/tools/hostgen/release_carry_rac3.py from port/game/rac3-pal/hostgen.json, config/us/map.tsv and release/release.json; do not edit by hand (release_carry.json says what rests on less than the same code).",
+  "about": "Written by port/trespasser/translator/match/release_carry_rac3.py from port/game/rac3-pal/hostgen.json, config/us/map.tsv and release/release.json; do not edit by hand (release_carry.json says what rests on less than the same code).",
   "id": "rac3-ntsc",
   "title": "Ratchet & Clank: Up Your Arsenal (NTSC-U)",
   "game": "rac3",
@@ -69,6 +69,28 @@
   "symbols": [],
   "libraries": "libraries.tsv",
   "hand": "hand/hand.tsv",
+  "arguments_left_out": {
+    "func_L02_0032E540": {
+      "func_L01_00421FE0": [
+        "pvars->f4"
+      ]
+    },
+    "func_L03_003951E8": {
+      "func_L01_004435E8": [
+        "s->fB4"
+      ]
+    },
+    "func_L07_003C6FA0": {
+      "func_L07_003B94B8": [
+        "link"
+      ]
+    },
+    "func_L07_003CD230": {
+      "func_L07_003B94B8": [
+        "link"
+      ]
+    }
+  },
   "overrides": "hand/overrides.tsv",
   "own_units": "hand/units.tsv",
   "roots": [
@@ -697,7 +719,6 @@
   ],
   "headers": "../rac3-pal/headers",
   "vu0_assembly_from_retail": true,
-  "keep_spent_arguments": true,
   "fallen_results": true,
   "second_w": {
     "func_L01_00409940": [

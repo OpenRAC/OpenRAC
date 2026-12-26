@@ -1,5 +1,5 @@
 # The shared host C's function names (PAL v2.00's) and this release's. Written by
-# port/tools/hostgen/release_rac1.py (release_carry.json says how each rests); do not edit.
+# port/trespasser/translator/match/release_rac1.py (release_carry.json says how each rests); do not edit.
 func_00118D80	func_00118A80
 func_00122598	func_00122298
 func_001252C0	func_00125180

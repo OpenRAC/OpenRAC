@@ -1,4 +1,4 @@
-# Functions the rac1 programs bind differently, on purpose or known (port/tools/versionmap/parity.py).
+# Functions the rac1 programs bind differently, on purpose or known (port/trespasser/translator/match/parity.py).
 # Every other difference fails the build. Remove a row when the versions agree again.
 # PAL v2.00 name	place (boot, level, or * for every place)	the programs that differ	why
 # Also: a name, "sig" (its row's C type differs); an address (L13:001D9E40), "data" (no evidence for it).

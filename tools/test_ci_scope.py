@@ -111,7 +111,7 @@ class WindowsAndLauncherTest(unittest.TestCase):
         for path in ("port/game/rac2-pal/host/x.c", "port/game/rac2-ntsc2/libraries.tsv", "games/rac2/decomp"):
             self.assertEqual(plan([path], PROGRAMS)["windows_parts"], ["rac2-pal"], path)
         # What every game's Windows build reads builds them all.
-        for path in ("port/tools/hostgen/asmc.py", "port/cmake/Games.cmake", "tools/build_port.py",
+        for path in ("port/trespasser/translator/mips/asmc.py", "port/cmake/Games.cmake", "tools/build_port.py",
                      "tools/openrac_common/proc.py", ".crow/scripts/lib.sh", ".crow/port-windows.yaml"):
             self.assertEqual(plan([path], PROGRAMS)["windows_parts"], ["rac2-pal", "rac3-pal", "rac3-ntsc"], path)
 
@@ -119,7 +119,7 @@ class WindowsAndLauncherTest(unittest.TestCase):
         self.assertEqual(plan(["launcher/core/src/lib.rs"], PROGRAMS)["launcher_systems"], ["Linux"])
         self.assertEqual(plan(None, PROGRAMS)["launcher_systems"], ["Linux", "Windows"])
         self.assertEqual(plan(["port/polaris/core/frame.cpp"], PROGRAMS)["launcher_systems"], [])
-        self.assertTrue(plan(["tools/asm_part.py"], PROGRAMS)["launcher"])
+        self.assertTrue(plan(["tools/bundle_standalone.py"], PROGRAMS)["launcher"])
 
     def test_everything_builds_every_part(self):
         result = plan(None, PROGRAMS)

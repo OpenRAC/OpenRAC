@@ -1,4 +1,4 @@
-# This release's copy of port/game/rac2-ntsc/libraries.tsv, written by port/tools/hostgen/release_carry.py:
+# This release's copy of port/game/rac2-ntsc/libraries.tsv, written by port/trespasser/translator/match/release_carry.py:
 # the same rows by this release's names (release_carry.json says how each was paired); do not edit.
 # The primary's notes follow.
 # The libraries Ratchet & Clank: Going Commando (NTSC-U) calls, by entry point, and what the port

@@ -1,0 +1,10 @@
+# Written by address_proof.py (--write, --is) from the disc; do not edit. Addresses that the search of
+# another program's code gets wrong, or that the decompilation names wrong.
+# function	program	address there	the address in each copy (program:place=address)
+game_FUN_L04_0029ecf8	-1	001513C0	4:0029ECF8=001613C0
+game_FUN_L08_002d3878	-1	00151878	8:002D3878=00161878 14:002DA678=00161A68
+game_FUN_L08_002d3878	-1	0015187C	8:002D3878=0016187C 14:002DA678=00161A6C
+game_FUN_L08_002d3878	-1	00151880	8:002D3878=00161880 14:002DA678=00161A70
+game_FUN_L08_002d3878	-1	00151884	8:002D3878=00161884 14:002DA678=00161A74
+game_FUN_L10_002dfc38	-1	00151F38	10:002DFC38=00161F38
+game_FUN_L12_002bf140	-1	00151388	12:002BF140=00161388

@@ -983,7 +983,7 @@ static_assert(kFrontbinOverlay >= static_cast<int>(std::size(kPal.levels)));
 // NTSC-U's (SCUS-97353, port/game/rac3-ntsc): the boot program's globals renamed by rac3-decomp's
 // config/us/names.tsv (D_00222420 is NTSC-U's D_002224A0, D_00225900 D_00225980, D_001DA4A0
 // D_001DA520; the cap 0x2C past moby_end as in every PAL program), each level's from the same
-// instruction of the same code as PAL's (tools/hostgen/rac3_level_pairs.py: every value below was
+// instruction of the same code as PAL's (trespasser/translator/match/rac3_level_pairs.py: every value below was
 // formed by the NTSC-U twin of a function forming PAL's, all places agreeing). Levels 54 and 55,
 // NTSC-U's own split-screen maps, are builds of 44 and 45 linked higher, their data where those
 // have it, as PAL's 50-53 are of 40-43.

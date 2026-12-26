@@ -4,13 +4,7 @@
 # "signatures" entry (with "from_assembly" when its C says void). Retail checked from the disc's
 # assembly.
 # caller	callee	reason
-func_L01_0032CA80	func_L01_004CAE90	a one-line call that stands for one in each level: this callee, level 1's, returns nothing and no caller there reads it; other levels' callees do return a value
-func_L01_003B2DC8	func_L01_00459AF8	a one-line call that stands for one in each level: this callee, level 1's, returns nothing and no caller there reads it; other levels' callees do return a value
 func_L01_004028B0	func_L01_004152F8	a one-line call that stands for one in each level: this callee, level 1's, returns nothing and no caller there reads it; other levels' callees do return a value
 func_L01_00423000	func_L01_003FEA00	a one-line call that stands for one in each level: this callee, level 1's, returns nothing and no caller there reads it; other levels' callees do return a value
-func_L01_00451FB8	func_L01_004365D8	a one-line call that stands for one in each level: this callee, level 1's, returns nothing and no caller there reads it; other levels' callees do return a value
-func_L01_0047C518	func_L01_0047C970	a one-line call that stands for one in each level: this callee, level 1's, returns nothing and no caller there reads it; other levels' callees do return a value
-func_L01_00480A78	func_L01_0047E4B8	a one-line call that stands for one in each level: this callee, level 1's, returns nothing and no caller there reads it; other levels' callees do return a value
-func_L01_0048AA30	func_L01_0047E4B8	a one-line call that stands for one in each level: this callee, level 1's, returns nothing and no caller there reads it; other levels' callees do return a value
 func_L19_00323398	func_L01_0040C948	a draw callback: func_L01_00404A60, which calls it, does not read $v0, and func_L01_0040C948 leaves no result of its own there
 func_L10_004066D0	func_L01_003FEA00	a one-line call that stands for one in each level: this callee returns nothing and no caller there reads it; other levels' callees do return a value

@@ -1,4 +1,4 @@
-# Written by port/tools/hostgen/release_carry_rac3.py from rac3-pal's table; do not edit.
+# Written by port/trespasser/translator/match/release_carry_rac3.py from rac3-pal's table; do not edit.
 # How the functions of rac3-pal's table are checked against NTSC-U's disc, as the whole game's translation
 # has them (discdiff.py --gen, which says what the columns are).
 # name	instructions run	args	seed file (checks/)	run on the disc's side	note

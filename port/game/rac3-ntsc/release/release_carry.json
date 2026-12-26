@@ -1,5 +1,5 @@
 {
- "about": "What rac3-ntsc's carried tables rest on besides the same code, written by port/tools/hostgen/release_carry_rac3.py; do not edit.",
+ "about": "What rac3-ntsc's carried tables rest on besides the same code, written by port/trespasser/translator/match/release_carry_rac3.py; do not edit.",
  "differs": {
   "func_0038A518__frontbin": {
    "is": "func_00385E40__frontbin",

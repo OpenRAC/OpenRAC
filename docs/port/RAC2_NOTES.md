@@ -13,7 +13,7 @@ every level: state changes, the update in a scene. Rac1 has the same pattern. As
 with all its registers (`level_hooks_by_registers`): the stub's C declaration says nothing of what
 the level's function takes.
 
-`level_twins` (`tables/level_twins.tsv`, written by `port/tools/hostgen/copycalls.py --twins`): 27 such engine
+`level_twins` (`tables/level_twins.tsv`, written by `port/trespasser/translator/links/copycalls.py --twins`): 27 such engine
 functions are entered away from the address their name says (the ammo pickup's update `func_0031FC28`
 at `0x0031FC60`, after leftovers of the function before), so the level catalogue lists their copies
 under level names. Their entry is their address in the port, and their hook calls go through those

@@ -7,7 +7,7 @@ mp/wide.json names every instruction of the multiplayer executable (PAL) that in
 game's 8-wide per-player tables, and hostgen writes the C of each through host/mp_wide.c (wide_c.py, with
 mp/wide_c.tsv for what it cannot tell by itself). The table ids
 are their places in wide.json's "tables", which must be the order of mp_wide.c's WIDE_TABLES; each
-site's kind must be one hostgen knows (port/tools/hostgen/asmc.py parse_wide).
+site's kind must be one hostgen knows (port/trespasser/translator/mips/asmc.py parse_wide).
 
 This script reads wide.json. The sites come from tracing indexed addresses in the core,
 lobby and maps 40 through 53, then reviewing pointer walks and loop bounds by hand.
@@ -53,7 +53,7 @@ TEAM_COLUMNS = {"TEAM_IDS": (0x00, 4, 8), "TEAM_A": (0x20, 4, 8), "TEAM_B": (0x4
 
 
 def storage() -> dict:
-    """Where the game keeps each table, as mp_wide.c says it: what port/tools/hostgen/wide_c.py tells the
+    """Where the game keeps each table, as mp_wide.c says it: what port/trespasser/translator/csource/wide_c.py tells the
     table of an address in the C by. "storage": the table's place ("at" an address, or an offset in the
     "settings" object, the program's "mode" struct or "players" array, or in a "program" table of its own),
     its stride and how many entries the game has; "rows": the [row][slot] tables of the sensitivities, where

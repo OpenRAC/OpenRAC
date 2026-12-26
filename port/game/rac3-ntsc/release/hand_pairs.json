@@ -1,5 +1,5 @@
 {
- "about": "NTSC-U's place of each routine of rac3-pal's hand C and its address of each name in it, read from both discs by port/tools/hostgen/rac3_hand_pairs.py; do not edit.",
+ "about": "NTSC-U's place of each routine of rac3-pal's hand C and its address of each name in it, read from both discs by port/trespasser/translator/match/rac3_hand_pairs.py; do not edit.",
  "files": {
   "boot_1194E8_memmove.c": {
    "functions": {

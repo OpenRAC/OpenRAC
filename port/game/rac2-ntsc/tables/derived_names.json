@@ -1,5 +1,5 @@
 {
- "about": "Names and the addresses the decompilation's own build derived for them from the retail bytes. Written by port/tools/hostgen/derived.py; do not edit.",
+ "about": "Names and the addresses the decompilation's own build derived for them from the retail bytes. Written by port/trespasser/translator/catalogue/derived.py; do not edit.",
  "source": {
   "commit": "e6cc356e467d6591a1acc4e5c70bf2a05187f233",
   "program": "boot",

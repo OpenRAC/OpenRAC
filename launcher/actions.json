@@ -2749,7 +2749,7 @@
         "area": "port",
         "state": "unverified",
         "docs": "port/game/rac2-ntsc/README.md",
-        "todo": "Run it from the desktop app on each platform. From a shell on macOS, openrac-rac2-ntsc --data <set-up folder> --levels <the export> --window boots, plays a new game and loads saves, and its --level tour ran all 27 levels to control (2026-11-02, port/game/rac2-ntsc/README.md). There is no --check-levels for this game yet, so Play waits for the export's own stamp. On Android the APK carries it built without the disc, and port-part builds the rest from the player's disc first.",
+        "todo": "Run it from the desktop app on each platform. From a shell on macOS, openrac-rac2-ntsc --data <set-up folder> --levels <the export> --window boots, plays a new game and loads saves, and its --level tour ran all 27 levels to control (2026-11-02, port/game/rac2-ntsc/README.md). There is no --check-levels for this game yet, so Play waits for the export's own stamp.",
         "program": "{artifact}",
         "args": [
           "--data",
@@ -3168,7 +3168,7 @@
         "area": "port",
         "state": "unverified",
         "docs": "port/game/rac2-ntsc/README.md",
-        "todo": "Run it from the desktop app on each platform. From a shell on macOS, openrac-rac2-pal --data <set-up folder> --levels <the export> --window boots, plays a new game and loads saves, and its --level tour ran all 27 levels to control (2026-11-02, port/game/rac2-ntsc/README.md). There is no --check-levels for this game yet, so Play waits for the export's own stamp. On Android the APK carries it built without the disc, and port-part builds the rest from the player's disc first.",
+        "todo": "Run it from the desktop app on each platform. From a shell on macOS, openrac-rac2-pal --data <set-up folder> --levels <the export> --window boots, plays a new game and loads saves, and its --level tour ran all 27 levels to control (2026-11-02, port/game/rac2-ntsc/README.md). There is no --check-levels for this game yet, so Play waits for the export's own stamp.",
         "program": "{artifact}",
         "args": [
           "--data",
@@ -3587,7 +3587,7 @@
         "area": "port",
         "state": "unverified",
         "docs": "port/game/rac2-ntsc/README.md",
-        "todo": "Run it from the desktop app on each platform. From a shell on macOS, openrac-rac2-ntsc2 --data <set-up folder> --levels <the export> --window boots, plays a new game and loads saves, and its --level tour ran all 27 levels to control (2026-11-02, port/game/rac2-ntsc/README.md). There is no --check-levels for this game yet, so Play waits for the export's own stamp. On Android the APK carries it built without the disc, and port-part builds the rest from the player's disc first.",
+        "todo": "Run it from the desktop app on each platform. From a shell on macOS, openrac-rac2-ntsc2 --data <set-up folder> --levels <the export> --window boots, plays a new game and loads saves, and its --level tour ran all 27 levels to control (2026-11-02, port/game/rac2-ntsc/README.md). There is no --check-levels for this game yet, so Play waits for the export's own stamp.",
         "program": "{artifact}",
         "args": [
           "--data",
@@ -4001,7 +4001,7 @@
         "state": "unverified",
         "warning": "Up Your Arsenal is an early port: its levels load and play, but parts are still missing or drawn wrong (some 2D effects, a few HUD pieces), and mods do not load into it yet. Keep a copy of your memory card folder somewhere else.",
         "docs": "port/game/rac3-ntsc/README.md",
-        "todo": "Run it from the desktop app. From a shell, openrac-rac3-ntsc --data <set-up folder> --window boots to the main menu, which takes the pad (port/game/rac3-ntsc/README.md); --levels is where it reads the levels it draws. An installer's copy carries it built without the disc, and port-part (tools/bundle_standalone.py with_part) builds the rest from the player's disc first.",
+        "todo": "Run it from the desktop app. From a shell, openrac-rac3-ntsc --data <set-up folder> --window boots to the main menu, which takes the pad (port/game/rac3-ntsc/README.md); --levels is where it reads the levels it draws.",
         "program": "{artifact}",
         "args": [
           "--data",
@@ -4519,7 +4519,7 @@
         "state": "unverified",
         "warning": "Up Your Arsenal is an early port: its levels load and play, but parts are still missing or drawn wrong (some 2D effects, a few HUD pieces), and mods do not load into it yet. Keep a copy of your memory card folder somewhere else.",
         "docs": "port/game/rac3-pal/README.md",
-        "todo": "Run it from the desktop app. From a shell on macOS, openrac-rac3-pal --data <set-up folder> --window boots to the main menu, which takes the pad (port/game/rac3-pal/README.md); --levels is where it reads the levels it draws, as for Going Commando. An installer's copy carries it built without the disc, and port-part (tools/bundle_standalone.py with_part) builds the rest from the player's disc first.",
+        "todo": "Run it from the desktop app. From a shell on macOS, openrac-rac3-pal --data <set-up folder> --window boots to the main menu, which takes the pad (port/game/rac3-pal/README.md); --levels is where it reads the levels it draws, as for Going Commando.",
         "program": "{artifact}",
         "args": [
           "--data",

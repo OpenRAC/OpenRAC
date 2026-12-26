@@ -27,7 +27,7 @@ The port widens them without touching the game's logic, which stays the game's o
   tables the port owns. A room of 8 therefore touches exactly the memory it always did (8-player
   rooms stay byte-compatible by construction), and code not yet widened still sees slots 0-7.
 - **hostgen sites** (`asm.wide` in `mp/hostgen.json` -> `mp/wide.json`). The file lists instructions,
-  because those can be traced; at each one the function's C calls the host. `port/tools/hostgen/wide_c.py`
+  because those can be traced; at each one the function's C calls the host. `port/trespasser/translator/csource/wide_c.py`
   finds the expression of the C an instruction was compiled from: an access whose address starts at one of
   the tables the function's sites name and moves with something that is not constant, a comparison
   with 8 or 7. What that rule cannot tell is a row of `mp/wide_c.tsv` (function, edit, expression). A function
@@ -566,8 +566,8 @@ ordinary check needs no disc. The hostgen tests here ran with Python 3.14.
 ```sh
 python3 port/game/rac3-pal/mp/wide.py --check
 python3 port/game/rac3-pal/mp/wide.py --check --catalogue "$DECOMP/config/levels/functions.tsv"
-python3 -m unittest discover -s port/tools/hostgen -p test_rac3_mp_config.py
-python3 -m unittest discover -s port/tools/hostgen -p test_wide_c.py
+python3 -m unittest discover -s port/trespasser/tests -p test_rac3_mp_config.py
+python3 -m unittest discover -s port/trespasser/tests -p test_wide_c.py
 clang -std=gnu11 -Wall -Wextra -Werror -fno-strict-aliasing \
   -Iport/game/rac3-pal/host -Iport/game/common/include -Iport/runtime/include -Isdk/include \
   port/tests/rac3_mp_wide_test.c -o rac3_mp_wide_test
@@ -579,7 +579,7 @@ C with those of `wide_c.py`, in rooms of 8 to 16 players, and lists the sites th
 slot 8 (GEN is hostgen's output for `mp/`):
 
 ```sh
-python3 port/tools/hostgen/discdiff.py --game port/game/rac3-pal/mp --baserom "$DECOMP/baserom" \
+python3 port/trespasser/translator/proof/discdiff.py --game port/game/rac3-pal/mp --baserom "$DECOMP/baserom" \
   --gen GEN func_0019BDE0 func_L39_0061BFB0
 ```
 

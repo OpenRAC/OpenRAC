@@ -234,12 +234,10 @@ class InstalledMenusTest(unittest.TestCase):
     def test_packaged_game_uses_its_own_inputs_and_isolated_controls(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
-            library = root / "disc part.dll"
-            library.touch()
             for version, mods in (("pal", False), ("ntsc", True)):
                 args = ["menus.py", "--version", version, "--exe", "app", "--data", temp,
                         "--levels", str(root), "--out", str(root / version), "--jobs", "1",
-                        "--only", "multiplayer", "--asm-part", str(library),
+                        "--only", "multiplayer",
                         "--window-size", "1280x720", "--aspect", "16:9"]
                 if mods:
                     args.extend(["--mods", str(root)])
@@ -249,7 +247,6 @@ class InstalledMenusTest(unittest.TestCase):
                     run.return_value.returncode = 0
                     self.assertEqual(menus.main(), 0)
                 cmd = run.call_args.args[0]
-                self.assertEqual(cmd[cmd.index("--asm-part") + 1], str(library))
                 self.assertEqual(cmd[cmd.index("--levels") + 1], str(root))
                 self.assertEqual("--mods" in cmd, mods)
                 self.assertEqual("--no-mods" in cmd, not mods)

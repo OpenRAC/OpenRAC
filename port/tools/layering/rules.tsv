@@ -58,6 +58,7 @@ module	extract/	extract
 module	android/	android
 module	ios/	ios
 module	tools/	tools
+module	trespasser/	tools
 module	tests/	tests
 
 # The layers, lowest first. sdk is the mod SDK's C ABI (sdk/include/openrac), a contract that

@@ -8,19 +8,19 @@ something visible there), and says for each how OpenRAC's native port stands.
 
 The port does not emulate the console ([DESIGN.md](DESIGN.md)): the decompiled C is compiled
 for the PC, and the functions that still have no C are translated from their assembly into C
-by hostgen ([asmc.py](../../port/tools/hostgen/asmc.py), with the instruction helpers in
+by hostgen ([asmc.py](../../port/trespasser/translator/mips/asmc.py), with the instruction helpers in
 [ee.h](../../port/runtime/include/openrac/ee.h) and
 [ee_ops.h](../../port/runtime/include/openrac/ee_ops.h)). The kernel, the graphics library, the
 IOP and the sound are replaced at their library calls
 ([port/game/common/lib](../../port/game/common/lib)), and the renderer draws what the game
 builds with renderers of its own. So an item can matter in three places: the matched C the
-compiler translates (hostgen's [lower.py](../../port/tools/hostgen/lower.py)), the assembly
+compiler translates (hostgen's [lower.py](../../port/trespasser/translator/lower/lower.py)), the assembly
 hostgen translates, and the library replacements and renderer. Some items only concern an
 implementation that runs the console's own programs, which the port never does.
 
 Verdicts: **a**, it applied to the port and was fixed (the commit is named); **b**, it was
 already handled (where); **c**, it does not apply (why). The tests named are in
-[test_hostgen.py](../../port/tools/hostgen/test_hostgen.py) (`FromAssembly`) unless said
+[test_hostgen.py](../../port/trespasser/tests/test_hostgen.py) (`FromAssembly`) unless said
 otherwise.
 
 | # | Behaviour | Verdict | Where |

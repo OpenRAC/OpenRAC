@@ -6,7 +6,7 @@
 // read from game memory, by program (the boot's and each level's copy of the engine's globals), and
 // the frame shown being the display list it sends through VIF1 DMA, without Ratchet & Clank's two
 // alternating list buffers. Each disc's addresses are its table (Release): v1.01's below, the other
-// releases' in profile_releases.h, carried from v1.01's by port/tools/hostgen/release_carry.py. The
+// releases' in profile_releases.h, carried from v1.01's by port/trespasser/translator/match/release_carry.py. The
 // fields' offsets are v1.01's on every disc: the functions that read them are the same code there
 // (release_carry.json). It defines game_profile() for openrac-rac2-ntsc, -pal and -ntsc2.
 

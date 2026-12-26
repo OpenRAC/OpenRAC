@@ -1,5 +1,5 @@
 # Ratchet & Clank (NTSC-U): the functions the game reaches through an address in its data.
-# Written by port/tools/hostgen/data_refs.py from the disc (addresses only); hostgen's data_guard
+# Written by port/trespasser/translator/links/data_refs.py from the disc (addresses only); hostgen's data_guard
 # checks that each place has a function with C.
 place	name
 boot:00119B70	serialPutchar

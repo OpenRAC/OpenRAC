@@ -142,21 +142,12 @@ class KindsTests(unittest.TestCase):
         self.assertEqual(code, 0)
         return json.loads(self.out.read_text())
 
-    def test_routes_forward_the_installed_games_disc_part(self):
-        library = Path(self.tmp.name) / "disc part.dll"
-        library.touch()
-        self.make("--kinds", "font", "--asm-part", str(library))
-        self.assertEqual(self.route_args[-2:], ["--asm-part", str(library.resolve())])
-        self.make("--kinds", "font")
-        self.assertNotIn("--asm-part", self.route_args)
-
-    def test_card_boot_uses_the_same_disc_part(self):
-        library = ["--asm-part", "disc part.dll"]
+    def test_card_boot_plays_without_mods(self):
         root = Path(self.tmp.name)
         with unittest.mock.patch.object(run.runner, "run_level") as play, \
                 unittest.mock.patch.object(run.card_mod, "prepare"), unittest.mock.patch.object(run, "say"):
-            run.make_card("rac1-ntsc", run.base_route("rac1-ntsc"), self.exe, root, root, root, {}, {}, library)
-        self.assertEqual(play.call_args.args[-1], ["--no-mods", *library])
+            run.make_card("rac1-ntsc", run.base_route("rac1-ntsc"), self.exe, root, root, root, {}, {})
+        self.assertEqual(play.call_args.args[-1], ["--no-mods"])
 
     def test_a_stopped_run_plays_no_more_routes(self):
         # Stop (SIGTERM, raised as KeyboardInterrupt in the main thread) once the first route ended:

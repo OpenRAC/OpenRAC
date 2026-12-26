@@ -1534,6 +1534,67 @@ openrac_host_fn openrac_guest_function(gaddr address) {
     return unknown_function;
 }
 
+gaddr openrac_link(const uint32_t* targets, int count) {
+    const int program = loaded_overlay();
+
+    // The programs mostly follow one another: the target is where the first one's number says.
+    const int guess = program + 1 - static_cast<int>(targets[0] >> 24);
+    const auto is_program = [&](int i) {
+        return static_cast<int>(targets[i] >> 24) == program + 1;
+    };
+
+    if (guess >= 0 && guess < count && is_program(guess)) {
+        return targets[guess] & 0x00FFFFFFu;
+    }
+
+    for (int i = 0; i < count; ++i) {
+        if (is_program(i)) {
+            return targets[i] & 0x00FFFFFFu;
+        }
+    }
+
+    // The caller has no copy in this program (another level's code that a mod runs here).
+    const int home = static_cast<int>(targets[0] >> 24) - 1;
+    const gaddr address = targets[0] & 0x00FFFFFFu;
+
+    return home < 0 ? OPENRAC_CODE(address) : openrac_relocate_level_code(home, address);
+}
+
+int openrac_link_has(const uint32_t* targets, int count) {
+    const auto program = static_cast<std::uint32_t>(loaded_overlay() + 1);
+
+    return std::any_of(targets, targets + count, [program](std::uint32_t target) {
+        return target >> 24 == program;
+    });
+}
+
+gaddr openrac_link_copy(const uint32_t* copies, const uint32_t* targets, int count, gaddr self) {
+    const int program = loaded_overlay();
+    int first = -1;
+
+    for (int i = 0; i < count; ++i) {
+        // Another program's copy.
+        if (static_cast<int>(copies[i] >> 24) != program + 1) {
+            continue;
+        }
+
+        if ((copies[i] & 0x00FFFFFFu) == self) {
+            return targets[i];
+        }
+
+        first = first < 0 ? i : first;
+    }
+
+    if (first >= 0) {
+        return targets[first];
+    }
+
+    // As openrac_link.
+    const int home = static_cast<int>(copies[0] >> 24) - 1;
+
+    return home < 0 ? OPENRAC_CODE(targets[0]) : openrac_relocate_level_code(home, targets[0]);
+}
+
 gaddr openrac_guest_nearest(const uint32_t* places, int count, gaddr caller) {
     // places: (overlay + 1) << 24 | address; the loaded program's place nearest the caller (the
     // caller and the copy it calls come from one object file, so they sit together).

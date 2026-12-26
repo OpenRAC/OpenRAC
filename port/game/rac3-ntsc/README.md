@@ -5,7 +5,7 @@ through the NTSC-U view of [games/rac3](../../../games/rac3/decomp) (`src/` and 
 Commando's PAL and USA v2.00 are rac2-ntsc's ([rac2: carried releases](../rac2/README.md#carried-releases)).
 PAL is the primary release. The port's tables and host C use PAL address keys.
 For rac3-decomp revisions with readable multiplayer identifiers, hostgen reads the
-[PAL address view](../../tools/hostgen/README.md#preparing-the-sources) before applying
+[PAL address view](../../trespasser/README.md#preparing-the-sources) before applying
 the NTSC-U names. The same keys work with older checkouts.
 
 **Runs as far as PAL does**: the boot screens (the legal notice, the credit screen), the main
@@ -27,7 +27,7 @@ SDL_AUDIODRIVER=dummy port/build/release/openrac-rac3-ntsc --data <data> --windo
 The launcher builds and plays it from a player's NTSC-U disc as it does PAL's (launcher/actions.json,
 `rac3/ntsc`).
 
-Installers and the Android APK carry the whole game: there is no part to build from the player's disc.
+Installers and the Android APK carry the whole game.
 hostgen stops when the C of either program reaches a function that has none
 (`checks/assembly_allow.tsv`, `mp/checks/assembly_allow.tsv`). The interfaces (`asm_interface.json`,
 `mp/asm_interface.json`) keep the parameters the disc gives functions with C; they are written with the
@@ -54,7 +54,7 @@ Nothing of PAL's port is copied here. The NTSC-U program is built from:
 
 - **the shared host C**, rac3-pal's [`host/`](../rac3-pal/host) (hostgen.json `host_shared`), each
   file written once in PAL's names and compiled again for NTSC-U with them renamed
-  (`host/rac3_names.tsv`, tools/hostgen/release_host.py) and with this folder's
+  (`host/rac3_names.tsv`, trespasser/translator/match/release_host.py) and with this folder's
   [`host/rac3_version.h`](host/rac3_version.h) first on the include path. An address of the game's
   memory the shared C reads is written `RAC3_ADDR(0x...u)`, PAL's value; NTSC-U's is in
   `host/rac3_addresses.h`. A fix written in rac3-pal's host C holds for both discs;
@@ -66,7 +66,7 @@ Nothing of PAL's port is copied here. The NTSC-U program is built from:
   The functions PAL runs as C since its check against its own disc (`hand/c_checks.tsv`) are checked
   against NTSC-U's too; `hand/todo.tsv` lists what NTSC-U still takes from its disc;
 - **the tables**, carried from rac3-pal's by
-  [`release_carry_rac3.py`](../../tools/hostgen/release_carry_rac3.py), never written by hand.
+  [`release_carry_rac3.py`](../../trespasser/translator/match/release_carry_rac3.py), never written by hand.
 
 | File | |
 |---|---|
@@ -81,13 +81,13 @@ Nothing of PAL's port is copied here. The NTSC-U program is built from:
 | `hand/names.tsv` | what each file of rac3-pal's hand C names, where NTSC-U has it elsewhere, and the addresses in the seed file of a check of `c_checks.tsv` |
 | `hand/units.tsv` | rac3-pal's C for functions the decompilation has no file for, in NTSC-U's names |
 | `hand/todo.tsv` | what NTSC-U's main game still takes from the disc, and why (by hand): nothing now |
-| `release/hand_pairs.json` | where those names and addresses are on NTSC-U's disc, each with its evidence: the same instruction of the same code forms it on both discs ([`rac3_hand_pairs.py`](../../tools/hostgen/rac3_hand_pairs.py), which reads both discs) |
+| `release/hand_pairs.json` | where those names and addresses are on NTSC-U's disc, each with its evidence: the same instruction of the same code forms it on both discs ([`rac3_hand_pairs.py`](../../trespasser/translator/match/rac3_hand_pairs.py), which reads both discs) |
 | `tables/call_copies.tsv` | calls that go to the running level's own copy of a function (call_copies_rac3.py), from NTSC-U's level programs |
-| `tables/never_run.tsv` | the functions without C that nothing the program runs reaches ([`never_run.py`](../../tools/hostgen/never_run.py)), from NTSC-U's disc: hostgen leaves them stubs that log a call |
-| `tables/frontbin_copies.tsv` | the levels' copies of front-end functions that run the front end's C ([`frontbin_copies_rac3.py`](../../tools/hostgen/frontbin_copies_rac3.py)), from NTSC-U's level programs |
+| `tables/never_run.tsv` | the functions without C that nothing the program runs reaches ([`never_run.py`](../../trespasser/translator/checks/never_run.py)), from NTSC-U's disc: hostgen leaves them stubs that log a call |
+| `tables/frontbin_copies.tsv` | the levels' copies of front-end functions that run the front end's C ([`frontbin_copies_rac3.py`](../../trespasser/translator/match/frontbin_copies_rac3.py)), from NTSC-U's level programs |
 | `mp/` | the same files for the multiplayer program, carried from `rac3-pal/mp`; `mp/release_names.json` is its `release_names.json`, and release.json's `mp_twins` and `release/mp_pairs.json` its pairs |
-| `mp/game_copies.tsv` | the multiplayer levels' functions with the same code as one of the main game's that has C, whose C they run ([`game_copies_rac3.py`](../../tools/hostgen/game_copies_rac3.py)), from NTSC-U's programs |
-| `release/release.json` `level_addresses` | a level's own globals the shared C writes as `RAC3_LADDR(level, 0x...u)`, from the same instruction of the same code ([`rac3_level_pairs.py`](../../tools/hostgen/rac3_level_pairs.py), which reads both discs' level dumps) |
+| `mp/game_copies.tsv` | the multiplayer levels' functions with the same code as one of the main game's that has C, whose C they run ([`game_copies_rac3.py`](../../trespasser/translator/match/game_copies_rac3.py)), from NTSC-U's programs |
+| `release/release.json` `level_addresses` | a level's own globals the shared C writes as `RAC3_LADDR(level, 0x...u)`, from the same instruction of the same code ([`rac3_level_pairs.py`](../../trespasser/translator/match/rac3_level_pairs.py), which reads both discs' level dumps) |
 
 After a change to rac3-pal's hostgen.json, libraries.tsv or the addresses its host C wraps, or a
 sync of `games/rac3/decomp`, write them again (the second needs both discs' level dumps in the
@@ -95,9 +95,9 @@ decompilation's `baserom/`, for a new `RAC3_LADDR`; the third writes `tables/cal
 NTSC-U's level dumps, `baserom/us/levels`, and leaves it as it is without them):
 
 ```sh
-python3 port/tools/hostgen/release_rac3.py --game port/game/rac3-ntsc/hostgen.json --source games/rac3/decomp
-python3 port/tools/hostgen/rac3_level_pairs.py --source games/rac3/decomp --write
-python3 port/tools/hostgen/release_carry_rac3.py --source games/rac3/decomp
+python3 port/trespasser/translator/match/release_rac3.py --game port/game/rac3-ntsc/hostgen.json --source games/rac3/decomp
+python3 port/trespasser/translator/match/rac3_level_pairs.py --source games/rac3/decomp --write
+python3 port/trespasser/translator/match/release_carry_rac3.py --source games/rac3/decomp
 ```
 
 After a change to rac3-pal's hand C (a row, or a name one of its files did not have), pair it on both
@@ -116,10 +116,10 @@ func_L39_004B7548, func_L39_004B7A20 and func_L39_004D6288 call functions with r
 from before, which those do not read and the C leaves out.
 
 ```sh
-python3 port/tools/hostgen/rac3_hand_pairs.py --baserom <rac3-decomp>/baserom
-python3 port/tools/hostgen/release_carry_rac3.py --source games/rac3/decomp
-python3 port/tools/hostgen/discdiff.py --baserom <rac3-decomp>/baserom --game port/game/rac3-ntsc
-python3 port/tools/hostgen/discdiff.py --baserom <rac3-decomp>/baserom --game port/game/rac3-ntsc \
+python3 port/trespasser/translator/match/rac3_hand_pairs.py --baserom <rac3-decomp>/baserom
+python3 port/trespasser/translator/match/release_carry_rac3.py --source games/rac3/decomp
+python3 port/trespasser/translator/proof/discdiff.py --baserom <rac3-decomp>/baserom --game port/game/rac3-ntsc
+python3 port/trespasser/translator/proof/discdiff.py --baserom <rac3-decomp>/baserom --game port/game/rac3-ntsc \
     --gen <hostgen out, made with the disc>
 ```
 
@@ -127,7 +127,7 @@ After a sync of `games/rac3/decomp`, write the level copies' table again. It rea
 NTSC-U's names, so it needs the prepared copy (`prep/`) of a hostgen run for NTSC-U:
 
 ```sh
-python3 port/tools/hostgen/frontbin_copies_rac3.py --source games/rac3/decomp \
+python3 port/trespasser/translator/match/frontbin_copies_rac3.py --source games/rac3/decomp \
     --baserom <rac3-decomp>/baserom --game port/game/rac3-ntsc/hostgen.json \
     --prep <hostgen out>/prep --out port/game/rac3-ntsc/tables/frontbin_copies.tsv
 ```
@@ -211,7 +211,7 @@ Run the disc comparison with the images in the decompilation's `baserom/` direct
 or set `OPENRAC_RAC3_PAL_RETAIL_IMAGE` and `OPENRAC_RAC3_NTSC_RETAIL_IMAGE`.
 
 ```sh
-python3 -m unittest discover -s port/tools/hostgen -p test_rac3_mp_discs.py
+python3 -m unittest discover -s port/trespasser/tests -p test_rac3_mp_discs.py
 ```
 
 ## What is left

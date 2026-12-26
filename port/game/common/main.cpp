@@ -1514,9 +1514,6 @@ int main(int argc, char** argv) {
     // A play the launcher started: its session, and a game that outlives a closed launcher.
     platform::launcher_session::start();
 #endif
-    // The part of the game built from the disc, before any of its code runs, and after the log is
-    // open so that one that does not load says why there.
-    load_asm_part(g_options);
     // The disc's files and their sector map (tools/openrac_common/disc_files.py): the game reads
     // its sectors from them, never from the image. A set-up made before the map was written
     // (or with --boot-only) has to be made again.
